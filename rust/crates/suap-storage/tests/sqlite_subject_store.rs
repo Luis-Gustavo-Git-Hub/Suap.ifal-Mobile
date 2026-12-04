@@ -16,9 +16,9 @@ fn subject(id: &str, name: &str) -> Subject {
 #[test]
 fn cache_is_partitioned_by_account_and_academic_period() {
     let mut store = SqliteSubjectStore::open_in_memory().unwrap();
-    let student_a = CacheScope::new("matricula-a", "2026.1").unwrap();
-    let student_b = CacheScope::new("matricula-b", "2026.1").unwrap();
-    let next_period = CacheScope::new("matricula-a", "2026.2").unwrap();
+    let student_a = CacheScope::new("account-a", "2026.1").unwrap();
+    let student_b = CacheScope::new("account-b", "2026.1").unwrap();
+    let next_period = CacheScope::new("account-a", "2026.2").unwrap();
 
     store
         .sync_subjects(&student_a, &[subject("101", "Matemática")])
@@ -82,7 +82,7 @@ fn cache_survives_reopening_the_sqlite_file() {
 fn scope_requires_account_and_period() {
     assert!(matches!(
         CacheScope::new(" ", "2026.1"),
-        Err(StorageError::EmptyScopeField("account_id"))
+        Err(StorageError::EmptyScopeField("account_scope"))
     ));
     assert!(matches!(
         CacheScope::new("student", " "),

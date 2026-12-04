@@ -8,27 +8,29 @@ const SUBJECT_COLUMNS: &str = "id, name, url, grade1, grade2, grade3, grade4, \
 class_grade1, class_grade2, class_grade3, class_grade4, final_recovery, \
 final_grade, absences, status, detail_url, is_favorite";
 
+/// Opaque account key and academic period used to isolate cached rows.
+/// The account key must not be a matrícula, password, cookie, or session token.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CacheScope {
-    account_id: String,
+    account_scope: String,
     academic_period: String,
 }
 
 impl CacheScope {
     pub fn new(
-        account_id: impl Into<String>,
+        account_scope: impl Into<String>,
         academic_period: impl Into<String>,
     ) -> Result<Self, StorageError> {
-        let account_id = account_id.into();
+        let account_scope = account_scope.into();
         let academic_period = academic_period.into();
-        if account_id.trim().is_empty() {
-            return Err(StorageError::EmptyScopeField("account_id"));
+        if account_scope.trim().is_empty() {
+            return Err(StorageError::EmptyScopeField("account_scope"));
         }
         if academic_period.trim().is_empty() {
             return Err(StorageError::EmptyScopeField("academic_period"));
         }
         Ok(Self {
-            account_id: account_id.trim().to_owned(),
+            account_scope: account_scope.trim().to_owned(),
             academic_period: academic_period.trim().to_owned(),
         })
     }
@@ -84,7 +86,7 @@ impl SqliteSubjectStore {
         connection.execute_batch(
             "PRAGMA foreign_keys = ON;
              CREATE TABLE IF NOT EXISTS rust_subject_cache (
-                 account_id TEXT NOT NULL,
+                 account_scope TEXT NOT NULL,
                  academic_period TEXT NOT NULL,
                  id TEXT NOT NULL,
                  name TEXT NOT NULL,
@@ -103,7 +105,7 @@ impl SqliteSubjectStore {
                  status TEXT NOT NULL,
                  detail_url TEXT NOT NULL,
                  is_favorite INTEGER NOT NULL DEFAULT 0,
-                 PRIMARY KEY (account_id, academic_period, id)
+                 PRIMARY KEY (account_scope, academic_period, id)
              );",
         )?;
         Ok(Self { connection })
@@ -112,11 +114,11 @@ impl SqliteSubjectStore {
     pub fn load_subjects(&self, scope: &CacheScope) -> Result<Vec<Subject>, StorageError> {
         let mut statement = self.connection.prepare(&format!(
             "SELECT {SUBJECT_COLUMNS} FROM rust_subject_cache
-             WHERE account_id = ?1 AND academic_period = ?2 ORDER BY name COLLATE NOCASE"
+             WHERE account_scope = ?1 AND academic_period = ?2 ORDER BY name COLLATE NOCASE"
         ))?;
         let subjects = statement
             .query_map(
-                params![scope.account_id, scope.academic_period],
+                params![scope.account_scope, scope.academic_period],
                 read_subject,
             )?
             .collect::<Result<Vec<_>, _>>()?;
@@ -135,8 +137,8 @@ impl SqliteSubjectStore {
         let merged = merge_subjects(&existing, incoming);
         if !incoming.is_empty() {
             transaction.execute(
-                "DELETE FROM rust_subject_cache WHERE account_id = ?1 AND academic_period = ?2",
-                params![scope.account_id, scope.academic_period],
+                "DELETE FROM rust_subject_cache WHERE account_scope = ?1 AND academic_period = ?2",
+                params![scope.account_scope, scope.academic_period],
             )?;
             for subject in &merged {
                 insert_subject(&transaction, scope, subject)?;
@@ -154,10 +156,10 @@ impl SqliteSubjectStore {
     ) -> Result<bool, StorageError> {
         let changed = self.connection.execute(
             "UPDATE rust_subject_cache SET is_favorite = ?1
-             WHERE account_id = ?2 AND academic_period = ?3 AND id = ?4",
+             WHERE account_scope = ?2 AND academic_period = ?3 AND id = ?4",
             params![
                 is_favorite,
-                scope.account_id,
+                scope.account_scope,
                 scope.academic_period,
                 subject_id
             ],
@@ -172,11 +174,11 @@ fn load_from_transaction(
 ) -> Result<Vec<Subject>, rusqlite::Error> {
     let mut statement = transaction.prepare(&format!(
         "SELECT {SUBJECT_COLUMNS} FROM rust_subject_cache
-         WHERE account_id = ?1 AND academic_period = ?2 ORDER BY name COLLATE NOCASE"
+         WHERE account_scope = ?1 AND academic_period = ?2 ORDER BY name COLLATE NOCASE"
     ))?;
     let subjects = statement
         .query_map(
-            params![scope.account_id, scope.academic_period],
+            params![scope.account_scope, scope.academic_period],
             read_subject,
         )?
         .collect::<Result<Vec<_>, rusqlite::Error>>()?;
@@ -206,14 +208,14 @@ fn insert_subject(
 ) -> Result<(), rusqlite::Error> {
     transaction.execute(
         "INSERT INTO rust_subject_cache (
-             account_id, academic_period, id, name, url, grade1, grade2, grade3, grade4,
+             account_scope, academic_period, id, name, url, grade1, grade2, grade3, grade4,
              class_grade1, class_grade2, class_grade3, class_grade4, final_recovery,
              final_grade, absences, status, detail_url, is_favorite
          ) VALUES (
              ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19
          )",
         params![
-            scope.account_id,
+            scope.account_scope,
             scope.academic_period,
             subject.id,
             subject.name,
