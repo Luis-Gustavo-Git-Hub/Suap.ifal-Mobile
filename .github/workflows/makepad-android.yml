@@ -53,11 +53,27 @@ jobs:
           # Keep unstable features disabled while allowing that compatibility flag.
           RUSTC_BOOTSTRAP: "1"
         run: cargo makepad android --abi=aarch64 --package-name=org.ifal.suapmobile.prototype build -p suap-mobile --release
+      - name: Stage aligned Android APK
+        working-directory: rust/mobile-app
+        run: |
+          mkdir -p artifacts
+          mapfile -t apk_candidates < <(find target -type f -name '*.apk' ! -name '*.unaligned.apk' -print | sort)
+          if [ "${#apk_candidates[@]}" -ne 1 ]; then
+            echo "Expected one aligned Android APK; found ${#apk_candidates[@]}:"
+            find target -type f -name '*.apk' -print
+            exit 1
+          fi
+          cp "${apk_candidates[0]}" artifacts/suap_mobile.apk
+          manifest_path="$(find target -type f -path '*/makepad-android-apk/*/tmp/AndroidManifest.xml' -print -quit)"
+          if [ -n "$manifest_path" ]; then
+            cp "$manifest_path" artifacts/AndroidManifest.xml
+          fi
+          sha256sum artifacts/suap_mobile.apk
       - name: Upload Android prototype APK
         uses: actions/upload-artifact@v4
         with:
           name: suap-mobile-android-arm64
-          path: rust/mobile-app/target/makepad-android-apk/suap_mobile/apk/suap_mobile.apk
+          path: rust/mobile-app/artifacts/suap_mobile.apk
           if-no-files-found: error
           retention-days: 7
       - name: Enable KVM access for emulator
