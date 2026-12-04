@@ -6,15 +6,17 @@ cd "$workspace"
 
 app_id=org.ifal.suapmobile.prototype
 apk_dir="$workspace/rust/mobile-app/target/android/makepad-android-apk/suap_mobile/apk"
-apk_path="$(find "$apk_dir" -maxdepth 1 -type f -name '*.apk' -print -quit)"
-if [ -z "$apk_path" ]; then
-  echo "No APK found in $apk_dir. APK files visible in the workspace:"
+apk_path="$apk_dir/suap_mobile.apk"
+if [ ! -s "$apk_path" ]; then
+  echo "Aligned release APK not found at $apk_path. APK files visible in the workspace:"
   find "$workspace" -maxdepth 10 -type f -name '*.apk' -print
   exit 1
 fi
 
+echo "Installing aligned release APK: $apk_path"
+sha256sum "$apk_path"
 adb install "$apk_path"
-adb logcat -c
+adb logcat -b all -c
 manifest_path="$workspace/rust/mobile-app/target/android/makepad-android-apk/suap_mobile/tmp/AndroidManifest.xml"
 echo "Generated manifest launcher entry:"
 grep -n -B 2 -A 8 'intent-filter' "$manifest_path" || true
@@ -26,15 +28,15 @@ printf '%s\n' "$resolver_output"
 echo "Installed activity records:"
 adb shell dumpsys package "$app_id" | grep -E -C 2 'Activity|MAIN|LAUNCHER|MakepadApp' | head -n 80 || true
 
-launcher_output="$(timeout 20s adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$app_id" 2>&1 || true)"
-printf 'Launcher start result:\n%s\n' "$launcher_output"
-launcher_resolved=false
-if printf '%s\n' "$launcher_output" | grep -q 'Status: ok'; then
-  launcher_resolved=true
-else
-  direct_output="$(timeout 20s adb shell am start -W -n "$app_id/.MakepadApp" 2>&1 || true)"
-  printf 'Direct MakepadApp start result:\n%s\n' "$direct_output"
+resolved_activity="$(printf '%s\n' "$resolver_output" | grep -E '^[[:alnum:]_.]+/[[:alnum:]_.$]+' | tail -n 1 | tr -d '\r')"
+if [ -z "$resolved_activity" ]; then
+  echo "Package Manager did not return a launchable activity for $app_id."
+  exit 1
 fi
+echo "Starting resolved launcher activity: $resolved_activity"
+adb shell am force-stop "$app_id"
+start_output="$(timeout 30s adb shell am start -W -n "$resolved_activity" 2>&1 || true)"
+printf 'Activity start result:\n%s\n' "$start_output"
 
 for attempt in $(seq 1 30); do
   resumed_activity="$(adb shell dumpsys activity activities | tr -d '\r' | grep -E 'mResumedActivity|topResumedActivity' | grep -F "$app_id" || true)"
@@ -44,10 +46,6 @@ for attempt in $(seq 1 30); do
     mkdir -p "$workspace/artifacts"
     adb shell screencap -p /sdcard/suap-makepad.png
     adb pull /sdcard/suap-makepad.png "$workspace/artifacts/suap-makepad-emulator.png"
-    if [ "$launcher_resolved" != true ]; then
-      echo "MakepadApp opened directly, but Android did not resolve a launcher intent."
-      exit 1
-    fi
     exit 0
   fi
   sleep 1
@@ -56,10 +54,15 @@ done
 echo "No foreground activity detected for $app_id."
 echo "App process:"
 adb shell pidof "$app_id" || true
+echo "Recent process exit info:"
+adb shell dumpsys activity exit-info "$app_id" 2>&1 | tail -n 80 || true
 echo "Matching activity/window state:"
 adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity|org\.ifal\.suapmobile' || true
 adb shell dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp|org\.ifal\.suapmobile' || true
 adb shell dumpsys package "$app_id" | grep -E -C 2 'Activity|MAIN|LAUNCHER|MakepadApp' | head -n 80 || true
 echo "Relevant Android logcat entries:"
-adb logcat -d -v threadtime -t 1000 | grep -E 'AndroidRuntime|FATAL EXCEPTION|Fatal signal|am_crash|am_proc_died|org\.ifal\.suapmobile|ActivityTaskManager' | tail -n 200 || true
+mkdir -p "$workspace/artifacts"
+adb logcat -b all -d -v threadtime -t 3000 > "$workspace/artifacts/android-logcat.txt" 2>&1 || true
+grep -E 'AndroidRuntime|FATAL EXCEPTION|Fatal signal|am_crash|am_proc_died|org\.ifal\.suapmobile|ActivityTaskManager|libmakepad|linker|EGL' "$workspace/artifacts/android-logcat.txt" | tail -n 300 || true
+echo "Full Android log saved to artifacts/android-logcat.txt"
 exit 1

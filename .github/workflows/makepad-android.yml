@@ -57,7 +57,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: suap-mobile-android-arm64
-          path: rust/mobile-app/target/android/makepad-android-apk/suap_mobile/apk/*.apk
+          path: rust/mobile-app/target/android/makepad-android-apk/suap_mobile/apk/suap_mobile.apk
           if-no-files-found: error
           retention-days: 7
       - name: Enable KVM access for emulator
@@ -88,7 +88,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: suap-mobile-android-emulator-smoke
-          path: artifacts/suap-makepad-emulator.png
+          path: |
+            artifacts/suap-makepad-emulator.png
+            artifacts/android-logcat.txt
           if-no-files-found: warn
           retention-days: 7
       - name: Check Makepad Android UI
