@@ -83,8 +83,13 @@ jobs:
             # Keep the flags POSIX-compatible so the app install/launch runs.
             set -eu
             app_id=org.ifal.suapmobile.prototype
-            apk_path="$(find rust/mobile-app/target/android/makepad-android-apk/suap_mobile/apk -maxdepth 1 -name '*.apk' -print -quit)"
-            test -n "$apk_path"
+            apk_dir="$GITHUB_WORKSPACE/rust/mobile-app/target/android/makepad-android-apk/suap_mobile/apk"
+            apk_path="$(find "$apk_dir" -maxdepth 1 -type f -name '*.apk' -print -quit)"
+            if [ -z "$apk_path" ]; then
+              echo "No APK found in $apk_dir. APK files visible in the workspace:"
+              find "$GITHUB_WORKSPACE" -maxdepth 10 -type f -name '*.apk' -print
+              exit 1
+            fi
             adb install "$apk_path"
             adb shell monkey -p "$app_id" 1
             for attempt in $(seq 1 30); do
