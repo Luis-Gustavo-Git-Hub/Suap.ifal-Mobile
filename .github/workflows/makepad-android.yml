@@ -69,14 +69,14 @@ jobs:
           else
             echo "KVM is unavailable on this runner; the emulator will use software acceleration."
           fi
-      - name: Install and launch ARM64 APK in Android 11 emulator
+      - name: Install ARM64 APK in Android 11 x86_64 emulator
         uses: reactivecircus/android-emulator-runner@v2.38.0
         with:
-          # Match the Galaxy A17's ARM64 ABI so the emulator tests the same
-          # native library that is shipped in the APK.
+          # Google APIs x86_64 images include the ARM64 native bridge. The
+          # artifact stays ARM64; this is the available hosted emulator.
           api-level: 30
           target: google_apis
-          arch: arm64-v8a
+          arch: x86_64
           profile: pixel_2
           emulator-boot-timeout: 600
           disable-animations: true

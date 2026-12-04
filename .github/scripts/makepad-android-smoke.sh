@@ -27,6 +27,9 @@ echo "Generated manifest launcher entry:"
 grep -n -B 2 -A 8 'intent-filter' "$manifest_path" || true
 echo "Installed package path:"
 adb shell pm path "$app_id" || true
+echo "Emulator ABI and native bridge:"
+adb shell getprop ro.product.cpu.abi || true
+adb shell getprop ro.dalvik.vm.native.bridge || true
 echo "Package-manager launcher resolution:"
 resolver_output="$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$app_id" 2>&1 || true)"
 printf '%s\n' "$resolver_output"
