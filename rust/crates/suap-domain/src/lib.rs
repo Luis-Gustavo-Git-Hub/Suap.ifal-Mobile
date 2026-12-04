@@ -162,6 +162,84 @@ pub struct Subject {
     pub absences: Option<String>,
     pub status: String,
     pub detail_url: String,
+    pub is_favorite: bool,
+}
+
+/// Merges a refreshed bulletin with locally stored subject state.
+///
+/// An empty response is treated as an invalid/unknown refresh and keeps the
+/// existing cache. For a non-empty response, only returned subjects remain;
+/// favorites, URLs, detail links, and class averages survive missing fields.
+pub fn merge_subjects(existing: &[Subject], incoming: &[Subject]) -> Vec<Subject> {
+    if incoming.is_empty() {
+        return existing.to_vec();
+    }
+
+    incoming
+        .iter()
+        .cloned()
+        .map(|mut subject| {
+            if subject.id.trim().is_empty() {
+                subject.id = stable_subject_id(&subject.name, &subject.url);
+            }
+
+            let incoming_name = normalized_subject_name(&subject.name);
+            let previous = existing
+                .iter()
+                .find(|old| old.id == subject.id)
+                .or_else(|| {
+                    existing
+                        .iter()
+                        .find(|old| stable_subject_id(&old.name, &old.url) == subject.id)
+                })
+                .or_else(|| {
+                    existing
+                        .iter()
+                        .find(|old| normalized_subject_name(&old.name) == incoming_name)
+                });
+
+            if let Some(previous) = previous {
+                subject.is_favorite = previous.is_favorite;
+                subject.url = keep_nonblank(subject.url, &previous.url);
+                subject.detail_url = keep_nonblank(subject.detail_url, &previous.detail_url);
+                for (new_grade, old_grade) in subject
+                    .class_grades
+                    .iter_mut()
+                    .zip(previous.class_grades.iter())
+                {
+                    if new_grade
+                        .as_deref()
+                        .map_or(true, |value| value.trim().is_empty())
+                    {
+                        *new_grade = old_grade.clone();
+                    }
+                }
+            }
+
+            subject
+        })
+        .collect()
+}
+
+fn stable_subject_id(name: &str, url: &str) -> String {
+    let url = url.trim();
+    if url.is_empty() {
+        name.trim().to_owned()
+    } else {
+        url.to_owned()
+    }
+}
+
+fn normalized_subject_name(name: &str) -> String {
+    name.trim().to_lowercase()
+}
+
+fn keep_nonblank(incoming: String, previous: &str) -> String {
+    if incoming.trim().is_empty() {
+        previous.to_owned()
+    } else {
+        incoming
+    }
 }
 
 /// Estatísticas derivadas de uma disciplina.
