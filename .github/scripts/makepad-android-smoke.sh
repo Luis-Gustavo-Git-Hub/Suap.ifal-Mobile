@@ -17,6 +17,17 @@ if [ -z "$arm64_library" ]; then
   unzip -Z1 "$apk_path" | grep '^lib/' || true
   exit 1
 fi
+apk_entries="$(unzip -Z1 "$apk_path")"
+for asset in \
+  assets/makepad/makepad_widgets/resources/IBMPlexSans-Text.ttf \
+  assets/makepad/makepad_fonts_emoji/resources/NotoColorEmoji.ttf \
+  assets/makepad/makepad_fonts_chinese_regular/resources/LXGWWenKaiRegular.ttf \
+  assets/makepad/makepad_fonts_chinese_regular_2/resources/LXGWWenKaiRegular.ttf.2; do
+  if ! grep -Fxq "$asset" <<<"$apk_entries"; then
+    echo "Makepad APK is missing a required font asset: $asset"
+    exit 1
+  fi
+done
 
 echo "Installing aligned release APK: $apk_path"
 sha256sum "$apk_path"
@@ -110,9 +121,9 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   kill "$logcat_pid" 2>/dev/null || true
   wait "$logcat_pid" 2>/dev/null || true
   trap - EXIT
-  if grep -Eq 'Error parsing live file|Custom panic hook|FATAL EXCEPTION|Fatal signal' "$live_log_path"; then
+  if grep -Eq 'Android asset failed|Error parsing live file|Custom panic hook|FATAL EXCEPTION|Fatal signal' "$live_log_path"; then
     echo "Makepad reported a live-design error or crashed while rendering/navigating."
-    grep -E 'Error parsing live file|Custom panic hook|FATAL EXCEPTION|Fatal signal' "$live_log_path" | tail -n 40
+    grep -E 'Android asset failed|Error parsing live file|Custom panic hook|FATAL EXCEPTION|Fatal signal' "$live_log_path" | tail -n 40
     exit 1
   fi
   exit 0

@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +72,7 @@ fun HorariosScreen(
 
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
     val syncTimes by viewModel.syncCoordinator.lastSyncedAt.collectAsStateWithLifecycle()
+    val locale = LocalLocale.current.platformLocale
 
     val isRefreshing = syncState is com.example.sync.SyncState.Syncing || if (selectedTab == 0) isLoadingSchedule else isLoadingCalendar
     val errorMessage = (if (selectedTab == 0) scheduleError else calendarError)
@@ -129,7 +131,7 @@ fun HorariosScreen(
             ) {
                 if (isRefreshing) Text("Sincronizando...", style = MaterialTheme.typography.labelSmall)
                 else syncTimes[if (selectedTab == 0) com.example.sync.SyncModule.SCHEDULE else com.example.sync.SyncModule.CALENDAR]?.let {
-                    com.example.ui.components.SyncTimestampBadge(java.text.SimpleDateFormat("dd/MM/yy HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it)))
+                    com.example.ui.components.SyncTimestampBadge(java.text.SimpleDateFormat("dd/MM/yy HH:mm", locale).format(java.util.Date(it)))
                 }
                 if (errorMessage != null && !isRefreshing && !hasSavedData) {
                     com.example.ui.components.AppFeedbackCard(

@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -69,6 +70,7 @@ fun AvisosScreen(viewModel: SuapViewModel) {
     
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
+    val locale = LocalLocale.current.platformLocale
 
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
     val errorMessage = rawErrorMessage ?: (syncState as? com.example.sync.SyncState.Failed)?.let {
@@ -93,7 +95,7 @@ fun AvisosScreen(viewModel: SuapViewModel) {
                 .padding(horizontal = AppDimens.ScreenPadding, vertical = AppDimens.Spacing12)
         ) {
         val lastSyncTime = syncTimes[com.example.sync.SyncModule.AVISOS]?.let {
-            java.text.SimpleDateFormat("dd/MM/yy HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it))
+            java.text.SimpleDateFormat("dd/MM/yy HH:mm", locale).format(java.util.Date(it))
         }.orEmpty()
         com.example.ui.components.AppPageHeader(
             eyebrow = "SUAP",

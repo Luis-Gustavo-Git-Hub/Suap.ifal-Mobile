@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Remove unused Makepad Android features and permissions from its pinned packager."""
+"""Harden the pinned Makepad Android manifest and resource packager."""
 
 import re
 import sys
@@ -7,7 +7,8 @@ from pathlib import Path
 
 
 def main(makepad_root):
-    manifest_source = Path(makepad_root) / "tools/cargo_makepad/src/android/mod.rs"
+    makepad_root = Path(makepad_root)
+    manifest_source = makepad_root / "tools/cargo_makepad/src/android/mod.rs"
     source = manifest_source.read_text(encoding="utf-8")
     features = {"android.hardware.bluetooth_le", "android.software.midi"}
     permissions = {
@@ -76,13 +77,33 @@ def main(makepad_root):
     if 'android.permission.INTERNET' not in hardened:
         raise ValueError("network permission is missing from the Makepad manifest")
     manifest_source.write_text(hardened, encoding="utf-8")
-    print("Removed unused Makepad Android permissions/features; kept INTERNET and GLES.")
+
+    utils_source = makepad_root / "tools/cargo_makepad/src/utils.rs"
+    utils = utils_source.read_text(encoding="utf-8")
+    old_lookup = '''                    let dir_file = build_dir.join(format!("{}.path", name));
+                    if let Ok(path) = std::fs::read_to_string(&dir_file){
+                        dependencies.insert(name, Path::new(&path).into());
+                    }'''
+    new_lookup = '''                    let path_files = [
+                        build_dir.join(format!("{}.path", name)),
+                        build_dir.join("build").join(format!("{}.path", name)),
+                    ];
+                    for dir_file in path_files {
+                        if let Ok(path) = std::fs::read_to_string(&dir_file){
+                            dependencies.insert(name.clone(), Path::new(&path).into());
+                            break;
+                        }
+                    }'''
+    if utils.count(old_lookup) != 1:
+        raise ValueError("expected one Makepad dependency resource lookup to patch")
+    utils_source.write_text(utils.replace(old_lookup, new_lookup, 1), encoding="utf-8")
+    print("Hardened the Makepad manifest and enabled Android dependency resource lookup.")
 
 
 if __name__ == "__main__":
     try:
         if len(sys.argv) != 2:
-            raise ValueError("usage: harden-makepad-android-manifest.py MAKEPAD_ROOT")
+            raise ValueError("usage: patch-makepad-android-tooling.py MAKEPAD_ROOT")
         main(sys.argv[1])
     except (OSError, ValueError) as error:
         print(f"Failed to harden Makepad Android manifest: {error}", file=sys.stderr)
