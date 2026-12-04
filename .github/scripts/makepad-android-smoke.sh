@@ -12,6 +12,11 @@ if [ ! -s "$apk_path" ]; then
   find "$workspace" -maxdepth 10 -type f -name '*.apk' -print
   exit 1
 fi
+if ! unzip -Z1 "$apk_path" | grep -q '^lib/x86_64/libmakepad\.so$'; then
+  echo "The emulator smoke APK does not contain the x86_64 Makepad library."
+  unzip -Z1 "$apk_path" | grep '^lib/' || true
+  exit 1
+fi
 
 echo "Installing aligned release APK: $apk_path"
 sha256sum "$apk_path"

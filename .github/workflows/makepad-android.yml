@@ -43,7 +43,7 @@ jobs:
           git clone --depth 1 https://github.com/makepad/makepad.git "$RUNNER_TEMP/makepad"
           cargo install --path "$RUNNER_TEMP/makepad/tools/cargo_makepad" --locked
       - name: Install Makepad Android toolchain
-        run: cargo makepad android --abi=aarch64 --package-name=org.ifal.suapmobile.prototype install-toolchain
+        run: cargo makepad android --abi=aarch64,x86_64 --package-name=org.ifal.suapmobile.prototype install-toolchain
       - name: Build Android app
         working-directory: rust/mobile-app
         env:
@@ -60,6 +60,11 @@ jobs:
           path: rust/mobile-app/target/android/makepad-android-apk/suap_mobile/apk/suap_mobile.apk
           if-no-files-found: error
           retention-days: 7
+      - name: Build x86_64 APK for emulator smoke test
+        working-directory: rust/mobile-app
+        env:
+          RUSTC_BOOTSTRAP: "1"
+        run: cargo makepad android --abi=x86_64 --package-name=org.ifal.suapmobile.prototype --min-sdk-version=29 build -p suap-mobile --release
       - name: Enable KVM access for emulator
         run: |
           if [ -e /dev/kvm ]; then
@@ -69,11 +74,11 @@ jobs:
           else
             echo "KVM is unavailable on this runner; the emulator will use software acceleration."
           fi
-      - name: Install and launch ARM64 APK in Android 11 emulator
+      - name: Install and launch x86_64 APK in Android 11 emulator
         uses: reactivecircus/android-emulator-runner@v2.38.0
         with:
-          # Android 11 x86_64 images include ARM64 native-bridge support, while
-          # keeping the emulator hardware-accelerated on this x64 runner.
+          # The emulator runs x86_64 natively. The distributable ARM64 APK is
+          # uploaded separately; smoke-test a matching x86_64 build here.
           api-level: 30
           target: google_apis
           arch: x86_64
