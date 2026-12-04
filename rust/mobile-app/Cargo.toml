@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-only"
 
+[lib]
+name = "suap_mobile"
+path = "src/main.rs"
+crate-type = ["cdylib", "rlib"]
+
 [[bin]]
 name = "suap-mobile"
 path = "src/main.rs"

@@ -40,9 +40,7 @@ jobs:
           java-version: '17'
       - name: Install Makepad build command
         run: |
-          # Match Makepad's Android Java host to the 1.0.0 Rust crates pinned
-          # in rust/mobile-app/Cargo.lock. A newer host calls JNI methods that
-          # are absent from that native runtime and crashes during Activity.onCreate.
+          # Match the Java host to the Makepad 1.0.0 Rust crates in Cargo.lock.
           git clone --depth 1 --branch 1.0.0 https://github.com/makepad/makepad.git "$RUNNER_TEMP/makepad"
           test "$(git -C "$RUNNER_TEMP/makepad" rev-parse HEAD)" = "6a6466341c228c0f308a5992bd25ae9bbfed5a3c"
           cargo install --path "$RUNNER_TEMP/makepad/tools/cargo_makepad" --locked

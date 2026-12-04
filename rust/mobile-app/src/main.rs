@@ -514,6 +514,7 @@ impl AppMain for App {
 }
 
 #[cfg(not(target_os = "android"))]
+#[allow(dead_code)]
 fn main() {
     app_main();
 }
