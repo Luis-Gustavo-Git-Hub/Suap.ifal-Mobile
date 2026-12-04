@@ -1,35 +1,23 @@
-# Instruções do Projeto: Assistente Acadêmico IFAL (SUAP/SIGAA)
+# Assistente Acadêmico IFAL — instruções do repositório
 
-Estas são as diretrizes permanentes de arquitetura, design visual e comportamento para este aplicativo Android. Siga estas regras rigorosamente em todas as futuras manutenções e adições de código.
+## Objetivo e escopo
 
-## 🎨 UI & UX (Design Visual)
-- **Framework:** 100% Jetpack Compose com Material Design 3 (M3).
-- **Padrão de Layout (Dashboard):** Estilo "Bento Grid". O Dashboard deve usar cards com bordas arredondadas generosas (ex: 16dp a 24dp), espaçamento consistente (16dp) e ícones expressivos para criar uma interface moderna estilo widget.
-- **Componentes:** Utilize sempre os componentes oficiais do M3 (`Scaffold`, `TopAppBar`, `Card`, `ElevatedCard`, `FilledTonalButton`).
-- **Acessibilidade & Feedback:** Adicionar animações de transição suaves (ex: `animateContentSize`), ripples nos botões e suporte a navegação por gestos.
+- Reescreva o aplicativo mobile em Rust, com telas próprias em Makepad. Trabalhe primeiro no Android, plataforma do produto atual. Mantenha o núcleo portável para uma avaliação futura de iOS.
+- Use o aplicativo Kotlin/Compose como referência funcional durante a migração. Mantenha o build legado utilizável até a aprovação do corte. Consulte [o PRD](docs/PRD-RUST-MAKEPAD.md) para escopo, ordem, critérios e decisões pendentes.
+- Siga os fluxos ativos a partir de `MainActivity.kt`, `ui/AppNavigation.kt` e `ui/navigation/NavRoutes.kt`, sob `app/src/main/java/com/example/`. Confirme os chamadores de cada classe antes de portar código duplicado ou histórico.
 
-## 🖌️ Motor de Temas (Theme Engine)
-O aplicativo não usa apenas temas estáticos; ele possui um motor dinâmico gerido no pacote `ui/theme`.
-- **Enum `AppTheme`:** Controla as opções de temas globais.
-- **Temas Predefinidos:** O app suporta temas nativos (Dynamic, Light, Dark) e temas ultra-personalizados (AMOLED para telas OLED, Dracula, Cyberpunk, Sunset, Nature, Amber, Deep Purple, etc.).
-- **Temas Customizados:** O usuário pode montar seu próprio tema via `CustomThemeCreatorDialog.kt`. As paletas geradas interagem diretamente com o `ColorScheme` do Material 3.
-- **Ícones do Launcher Dinâmicos:** As cores dos ícones (mipmap) são geradas para combinar perfeitamente com a estética escolhida no app.
+## Arquitetura e comportamento
 
-## 📂 Estrutura de Telas (Mapeamento do Código Fonte)
-Para manter o limite de contexto saudável, não copie o código fonte inteiro aqui. Em vez disso, **sempre consulte** estes arquivos em `app/src/main/java/com/example/ui/` quando precisar de contexto:
+- Organize o Rust em domínio puro, integrações SUAP/SIGAA, armazenamento, casos de uso e UI Makepad. O domínio fica livre de widgets, HTTP, JNI e SQLite. Use fronteiras tipadas para as APIs do sistema.
+- Faça a UI observar estado e enviar ações. Execute rede, parsing e disco fora da thread gráfica. Use adaptadores Android pequenos para integração com WebView/autenticação, armazenamento seguro, tarefas, notificações, arquivos, câmera e serviços Google.
+- Leia o cache primeiro. Abrir Horários e Avisos no fluxo normal lê o estado existente. Atualizações passam pelo coordenador, com deduplicação, limite de concorrência, estado/timestamp por módulo e falhas parciais.
+- Valide o documento antes de persistir. Diferencie vazio explícito, dados válidos, sessão expirada e HTML incompatível. Preserve a última versão válida após falhas, favoritos na mesclagem e escopo por conta e período. Proteja commits contra respostas de uma sessão encerrada.
+- Separe SUAP, SIGAA e Google. Use validação de origem HTTPS em navegação, redirecionamentos, cookies, anexos e ações. Guarde credenciais opcionais no armazenamento seguro do sistema e mantenha senhas, cookies, tokens, matrículas e documentos fora de logs e fixtures. Mantenha gov.br e verificações em fluxo interativo.
+- Exija confirmação para ações institucionais. Após timeout de uma operação com efeitos, consulte o status antes de oferecer novo envio. Preserve o isolamento de demonstração e o controle de compartilhamento social.
+- Recrie as telas em pt-BR com os fluxos e a hierarquia visual atuais. Centralize tokens, estados, tipografia e componentes Makepad. Valide áreas seguras, teclado, retorno do Android, fonte ampliada, contraste e TalkBack em aparelho.
 
-1. **`AppNavigation.kt`**: O coração do app. Contém o `NavHost` e todas as rotas (Dashboard, Boletim, Login, SIGAA, Horários).
-2. **`DashboardScreen.kt`**: A tela principal em "Bento Grid", mostrando saudações, atalhos, frequência global e status de sincronização (`SyncWorker`).
-3. **`BoletimScreen.kt`**: Detalhamento de notas, faltas, e cálculo inteligente para exames finais.
-4. **Backend e Scraping (O Motor do SUAP/SIGAA)**:
-   - **`SuapParser.kt` & `SuapViewModel.kt`**: Aqui reside toda a lógica de web scraping com Jsoup e requisições HTTP (OkHttp). Sempre que precisar mexer na extração de dados do SUAP, leia o `SuapParser.kt`.
-   - **`SyncWorker.kt`**: Lógica de sincronização em background.
-5. **`FriendsScreen.kt` & `FriendsManager.kt`**: UI e lógica para a Rede Acadêmica via Firebase Firestore. Adição via QR Code e comparação de grades/notas.
-6. **`SigaaNativeMarcarAlmocoScreen.kt` & `AlmocoScreen.kt`**: Integração do refeitório, raspagem com JSoup para agendamento 100% nativo.
-7. **`HorariosScreen.kt`**: Grade semanal de aulas sincronizada do SUAP.
-8. **`LoginScreen.kt`**: Tela de autenticação baseada no web scraping oficial do SUAP.
+## Trabalho e verificação
 
-## ⚙️ Regras de Ouro do Desenvolvimento
-1. **Offline-First:** O app armazena dados acadêmicos usando Room (`AppDatabase`). Sempre leia do banco de dados local primeiro para garantir que o app funcione sem internet.
-2. **Atualização em Segundo Plano:** O pacote `com.example.worker` gerencia o WorkManager (`SyncWorker`) para buscar novas notas e emitir notificações locais em background.
-3. **Sem Código Obsoleto:** Mantenha o Kotlin atualizado (atualmente K2 / 2.2), use `collectAsStateWithLifecycle` para fluxos de estado e evite componentes legados do Android View (XML).
+- Implemente por fatias verticais, com exemplos sanitizados e resultados esperados derivados do legado. Compare cálculos, normalização, estados de sessão, mesclagem e navegação. Use servidores simulados para automação e contas autorizadas para homologação manual.
+- Após introduzir o workspace Rust, rode `cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings` e `cargo test --locked --workspace` nos membros compatíveis com o host. Compile o pacote Android no job com SDK/NDK fixados e teste os adaptadores em dispositivo. Se alterar o legado, execute as verificações pertinentes descritas em `COMO_COMPILAR.md`.
+- Teste atualização de uma instalação legada assinada de forma compatível, incluindo migração repetida e abertura offline, antes de substituir o APK distribuído. Preserve identificadores de distribuição e assinatura no corte. Use o ambiente de testes para validar rollback e efeitos remotos.
