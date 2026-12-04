@@ -79,7 +79,9 @@ jobs:
           emulator-boot-timeout: 600
           disable-animations: true
           script: |
-            set -euo pipefail
+            # android-emulator-runner executes this script with /bin/sh.
+            # Keep the flags POSIX-compatible so the app install/launch runs.
+            set -eu
             app_id=org.ifal.suapmobile.prototype
             apk_path="$(find rust/mobile-app/target/android/makepad-android-apk/suap_mobile/apk -maxdepth 1 -name '*.apk' -print -quit)"
             test -n "$apk_path"
