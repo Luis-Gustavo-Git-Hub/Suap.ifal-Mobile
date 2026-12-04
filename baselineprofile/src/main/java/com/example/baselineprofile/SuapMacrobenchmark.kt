@@ -68,7 +68,10 @@ class SuapMacrobenchmark {
     fun statisticsScrollFrameTiming() = benchmarkScreenScroll(By.text("Média geral"), route = "statistics")
 
     @Test
-    fun boletimScrollFrameTiming() = benchmarkScreenScroll(By.text("1 disciplinas"), route = "boletim")
+    fun boletimScrollFrameTiming() = benchmarkScreenScroll(
+        By.textContains("Programação de Sistemas Distribuídos"),
+        route = "boletim"
+    )
 
     private fun benchmarkScreenScroll(
         expectedScreenContent: androidx.test.uiautomator.BySelector,

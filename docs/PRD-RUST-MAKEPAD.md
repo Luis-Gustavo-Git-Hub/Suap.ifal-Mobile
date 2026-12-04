@@ -23,7 +23,7 @@ A primeira entrega técnica é uma fatia interna. A substituição da versão di
 - O app Makepad tem uma prévia mobile original com navegação principal. O painel e o boletim usam dados da fixture via parser e regras de domínio; todos são identificados na tela como demonstração.
 - Os atalhos do painel para Boletim, Horários e Avisos agora são ações navegáveis e abrem suas respectivas áreas; a navegação inferior continua disponível em todas as telas.
 - A prévia ainda não faz login SUAP, consulta rede, persiste cache no aparelho nem carrega horários ou avisos reais. Essas entregas dependem de sessão, adaptadores Android e armazenamento definidos nas fases seguintes.
-- O job Android do GitHub compila o APK ARM64 e publica `suap-mobile-android-arm64` para instalação de teste. A execução em emulador ainda não foi comprovada; a validação visual de abertura e navegação deve ocorrer em aparelho Android. API 24 permanece como requisito de distribuição a validar, não como compatibilidade já comprovada.
+- O job Android do GitHub compila o APK ARM64 e publica `suap-mobile-android-arm64` para instalação de teste. No primeiro aparelho real, a instalação terminou, mas o processo fechou ao abrir; o motivo do encerramento ainda precisa ser identificado antes de aprovar o gate runtime. API 24 permanece como requisito de distribuição a validar, não como compatibilidade já comprovada.
 - O scan OSV aponta `fxhash` e `ttf-parser` como dependências transitivas sem manutenção e sem versão corrigida publicada. Exceções temporárias, com validade até 4 de março de 2027, estão registradas em `osv-scanner.toml`; substituir ou remover essas dependências antes da distribuição.
 
 ## 2. Como o aplicativo funciona hoje
@@ -103,13 +103,13 @@ A fronteira Android deve cobrir lifecycle e morte do processo, Keystore, WebView
 
 ### Caminho crítico da implementação
 
-1. **Validar a prévia instalada.** Baixar o artefato `suap-mobile-android-arm64` do Actions, instalar em um Android ARM64 e registrar abertura a frio, navegação inferior, entrada no Boletim e retorno pelo gesto/botão Voltar. Esta verificação valida somente a prévia com dados de demonstração.
+1. **Diagnosticar e validar a prévia instalada.** Reproduzir o fechamento na abertura, obter a versão Android e a causa do crash, corrigir a inicialização e repetir no aparelho. Depois registrar abertura a frio, navegação inferior, entrada no Boletim e retorno pelo gesto/botão Voltar. Esta verificação valida somente a prévia com dados de demonstração.
 2. **Ligar o SQLite ao ciclo de vida Android.** Resolver o diretório privado do app por um adaptador pequeno, abrir o banco fora da thread gráfica, carregar o snapshot da conta ativa antes de renderizar o estado offline e fechar/reabrir com segurança após pausa ou morte do processo.
 3. **Comprovar persistência offline.** Gravar um boletim de fixture, encerrar o processo, reiniciar em modo avião e comparar valores, favoritos, período e timestamp. Repetir com duas contas, schema anterior, transação interrompida e cache vazio; nenhuma falha deve substituir silenciosamente o snapshot válido.
 4. **Adicionar uma sessão institucional real.** Homologar primeiro o fluxo de autenticação e cookies em conta de teste autorizada. Manter a demonstração isolada, modelar sessão expirada e verificação interativa e não armazenar segredos em logs ou fixtures.
 5. **Portar por módulos e fechar a migração.** Integrar boletim real antes de horários e avisos; depois avançar pelas fases 2–5 na ordem da tabela. Não iniciar distribuição até que a matriz de rotas, dados legados, assinatura, atualização e reversão estejam verificadas.
 
-**Gate atual:** o APK compila e é publicado pelo GitHub Actions, mas a abertura em dispositivo e a persistência Android ainda não têm evidência. O aceite da primeira fatia vertical requer evidência de instalação, início e navegação em aparelho; não tratar o sucesso de compilação como aceite funcional.
+**Gate atual:** o APK compila e é publicado pelo GitHub Actions; a instalação foi confirmada, mas o app fecha ao iniciar no aparelho de teste. A causa do crash, abertura e navegação ainda não foram aceitas; persistência Android também segue sem evidência. Não tratar o sucesso de compilação como aceite funcional.
 
 ## 5. Aceite e verificação
 
