@@ -12,4 +12,3 @@ test = false
 [dependencies]
 makepad-widgets = { version = "1.0.0", default-features = false }
 suap-domain = { path = "../crates/suap-domain" }
-
