@@ -57,7 +57,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: suap-mobile-android-arm64
-          path: rust/mobile-app/target/android/makepad-android-apk/suap_mobile/apk/suap_mobile.apk
+          path: rust/mobile-app/target/makepad-android-apk/suap_mobile/apk/suap_mobile.apk
           if-no-files-found: error
           retention-days: 7
       - name: Enable KVM access for emulator

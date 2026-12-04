@@ -5,7 +5,7 @@ workspace="${1:?GitHub workspace path required}"
 cd "$workspace"
 
 app_id=org.ifal.suapmobile.prototype
-apk_dir="$workspace/rust/mobile-app/target/android/makepad-android-apk/suap_mobile/apk"
+apk_dir="$workspace/rust/mobile-app/target/makepad-android-apk/suap_mobile/apk"
 apk_path="$apk_dir/suap_mobile.apk"
 if [ ! -s "$apk_path" ]; then
   echo "Aligned release APK not found at $apk_path. APK files visible in the workspace:"
@@ -23,7 +23,7 @@ echo "Installing aligned release APK: $apk_path"
 sha256sum "$apk_path"
 adb install "$apk_path"
 adb logcat -b all -c
-manifest_path="$workspace/rust/mobile-app/target/android/makepad-android-apk/suap_mobile/tmp/AndroidManifest.xml"
+manifest_path="$workspace/rust/mobile-app/target/makepad-android-apk/suap_mobile/tmp/AndroidManifest.xml"
 echo "Generated manifest launcher entry:"
 grep -n -B 2 -A 8 'intent-filter' "$manifest_path" || true
 echo "Installed package path:"
