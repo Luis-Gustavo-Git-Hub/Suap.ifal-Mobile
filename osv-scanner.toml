@@ -1,0 +1,9 @@
+[[IgnoredVulns]]
+id = "RUSTSEC-2025-0057"
+effectiveUntil = 2027-03-04
+reason = "Informational unmaintained notice for fxhash, pulled in by Makepad and scraper/selectors. No fixed version is published; replace or remove before release."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0192"
+effectiveUntil = 2027-03-04
+reason = "Informational unmaintained notice for ttf-parser, pulled in by Makepad 1.0.0. No fixed version is published; replace or remove before release."

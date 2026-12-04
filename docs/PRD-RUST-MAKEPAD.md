@@ -22,6 +22,7 @@ A primeira entrega técnica é uma fatia interna. A substituição da versão di
 - O app Makepad tem uma prévia mobile original com navegação principal. O painel e o boletim usam dados da fixture via parser e regras de domínio; todos são identificados na tela como demonstração.
 - A prévia ainda não faz login SUAP, consulta rede, persiste cache no aparelho nem carrega horários ou avisos reais. Essas entregas dependem de sessão, adaptadores Android e armazenamento definidos nas fases seguintes.
 - O job Android do GitHub é um smoke build ARM64. Por enquanto ele usa API 29 devido à dependência `libamidi` do Makepad; API 24 continua como requisito de distribuição a validar, não como compatibilidade já comprovada.
+- O scan OSV aponta `fxhash` e `ttf-parser` como dependências transitivas sem manutenção e sem versão corrigida publicada. Exceções temporárias, com validade até 4 de março de 2027, estão registradas em `osv-scanner.toml`; substituir ou remover essas dependências antes da distribuição.
 
 ## 2. Como o aplicativo funciona hoje
 
