@@ -23,7 +23,7 @@ A primeira entrega técnica é uma fatia interna. A substituição da versão di
 - O app Makepad tem uma prévia mobile original com navegação principal. O painel e o boletim usam dados da fixture via parser e regras de domínio; todos são identificados na tela como demonstração.
 - Os atalhos do painel para Boletim, Horários e Avisos agora são ações navegáveis e abrem suas respectivas áreas; a navegação inferior continua disponível em todas as telas.
 - A prévia ainda não faz login SUAP, consulta rede, persiste cache no aparelho nem carrega horários ou avisos reais. Essas entregas dependem de sessão, adaptadores Android e armazenamento definidos nas fases seguintes.
-- O job Android do GitHub compila APKs ARM64 e x86_64 e verifica a abertura da build x86_64 em um emulador API 29, com captura de tela como artefato. O APK ARM64 continua sendo o artefato de dispositivo. API 24 permanece como requisito de distribuição a validar, não como compatibilidade já comprovada.
+- O job Android do GitHub compila o APK ARM64 e verifica sua abertura em um emulador ARM64 API 29, com captura de tela como artefato. API 24 permanece como requisito de distribuição a validar, não como compatibilidade já comprovada.
 - O scan OSV aponta `fxhash` e `ttf-parser` como dependências transitivas sem manutenção e sem versão corrigida publicada. Exceções temporárias, com validade até 4 de março de 2027, estão registradas em `osv-scanner.toml`; substituir ou remover essas dependências antes da distribuição.
 
 ## 2. Como o aplicativo funciona hoje

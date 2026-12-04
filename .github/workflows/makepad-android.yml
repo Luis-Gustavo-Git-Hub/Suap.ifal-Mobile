@@ -58,19 +58,12 @@ jobs:
           path: rust/mobile-app/target/android/makepad-android-apk/suap_mobile/apk/*.apk
           if-no-files-found: error
           retention-days: 7
-      - name: Install Makepad x86_64 Android toolchain
-        run: cargo makepad android --abi=x86_64 --package-name=org.ifal.suapmobile.prototype install-toolchain
-      - name: Build Makepad Android app for emulator (x86_64)
-        working-directory: rust/mobile-app
-        env:
-          RUSTC_BOOTSTRAP: "1"
-        run: cargo makepad android --abi=x86_64 --package-name=org.ifal.suapmobile.prototype --min-sdk-version=29 build -p suap-mobile --release
       - name: Install and launch app in Android emulator
         uses: reactivecircus/android-emulator-runner@v2.38.0
         with:
           api-level: 29
           target: google_apis
-          arch: x86_64
+          arch: arm64-v8a
           profile: pixel_2
           disable-animations: true
           script: |
@@ -93,7 +86,7 @@ jobs:
             done
             adb logcat -d -t 500 | tail -n 160
             exit 1
-      - name: Upload emulator APK and launch screenshot
+      - name: Upload Android APK and emulator launch screenshot
         uses: actions/upload-artifact@v4
         with:
           name: suap-mobile-android-emulator-smoke
