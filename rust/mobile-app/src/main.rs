@@ -221,80 +221,26 @@ live_design! {
                             draw_text: { color: #x172b27 }
                             text_style: { font_size: 18 }
                         }
-                        <SurfaceCard> {
-                            flow: Right
-                            align: { y: 0.5 }
-                            <View> {
-                                width: Fill
-                                height: Fit
-                                flow: Down
-                                spacing: 4
-                                <Label> {
-                                    text: "Boletim"
-                                    draw_text: { color: #x183d37 }
-                                    text_style: { font_size: 15 }
-                                }
-                                <Label> {
-                                    text: "Notas e frequência por disciplina"
-                                    draw_text: { color: #x71807c }
-                                    text_style: { font_size: 11 }
-                                }
-                            }
-                            <Label> {
-                                text: ">"
-                                draw_text: { color: #x398171 }
-                                text_style: { font_size: 21 }
-                            }
+                        shortcut_bulletin = <Button> {
+                            text: "Boletim  ·  Notas e frequência"
+                            width: Fill
+                            height: 54
+                            draw_bg: { color: #xffffff border_radius: 16.0 }
+                            draw_text: { color: #x183d37 text_style: { font_size: 13 } }
                         }
-                        <SurfaceCard> {
-                            flow: Right
-                            align: { y: 0.5 }
-                            <View> {
-                                width: Fill
-                                height: Fit
-                                flow: Down
-                                spacing: 4
-                                <Label> {
-                                    text: "Horários"
-                                    draw_text: { color: #x183d37 }
-                                    text_style: { font_size: 15 }
-                                }
-                                <Label> {
-                                    text: "Aulas de hoje e semana"
-                                    draw_text: { color: #x71807c }
-                                    text_style: { font_size: 11 }
-                                }
-                            }
-                            <Label> {
-                                text: ">"
-                                draw_text: { color: #x398171 }
-                                text_style: { font_size: 21 }
-                            }
+                        shortcut_schedule = <Button> {
+                            text: "Horários  ·  Aulas da semana"
+                            width: Fill
+                            height: 54
+                            draw_bg: { color: #xffffff border_radius: 16.0 }
+                            draw_text: { color: #x183d37 text_style: { font_size: 13 } }
                         }
-                        <SurfaceCard> {
-                            flow: Right
-                            align: { y: 0.5 }
-                            <View> {
-                                width: Fill
-                                height: Fit
-                                flow: Down
-                                spacing: 4
-                                <Label> {
-                                    text: "Avisos"
-                                    draw_text: { color: #x183d37 }
-                                    text_style: { font_size: 15 }
-                                }
-                                <Label> {
-                                    text: "Comunicados importantes"
-                                    draw_text: { color: #x71807c }
-                                    text_style: { font_size: 11 }
-                                }
-                            }
-                            <Label> {
-                                text: ">"
-                                draw_text: { color: #x398171 }
-                                text_style: { font_size: 21 }
-                            }
+                        shortcut_notices = <Button> {
+                            text: "Avisos  ·  Comunicados recentes"
+                            width: Fill
+                            height: 54
+                            draw_bg: { color: #xffffff border_radius: 16.0 }
+                            draw_text: { color: #x183d37 text_style: { font_size: 13 } }
                         }
                         <Label> {
                             text: "Os dados desta tela são demonstrativos."
@@ -499,6 +445,12 @@ impl MatchEvent for App {
         } else if self.ui.button(id!(tab_schedule)).clicked(actions) {
             Some(2)
         } else if self.ui.button(id!(tab_notices)).clicked(actions) {
+            Some(3)
+        } else if self.ui.button(id!(shortcut_bulletin)).clicked(actions) {
+            Some(1)
+        } else if self.ui.button(id!(shortcut_schedule)).clicked(actions) {
+            Some(2)
+        } else if self.ui.button(id!(shortcut_notices)).clicked(actions) {
             Some(3)
         } else {
             None
