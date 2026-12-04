@@ -19,6 +19,7 @@ A primeira entrega técnica é uma fatia interna. A substituição da versão di
 ### Estado atual da implementação
 
 - O workspace Rust já contém o domínio acadêmico, o parser do boletim com fixture sanitizada e a coordenação de sincronização em primeiro plano, com testes unitários.
+- O crate SQLite inicial salva o cache de boletim por conta e período, protege o cache contra respostas vazias e preserva favoritos. Ainda falta conectá-lo ao diretório privado Android e comprovar leitura após reinício do app.
 - O app Makepad tem uma prévia mobile original com navegação principal. O painel e o boletim usam dados da fixture via parser e regras de domínio; todos são identificados na tela como demonstração.
 - A prévia ainda não faz login SUAP, consulta rede, persiste cache no aparelho nem carrega horários ou avisos reais. Essas entregas dependem de sessão, adaptadores Android e armazenamento definidos nas fases seguintes.
 - O job Android do GitHub é um smoke build ARM64. Por enquanto ele usa API 29 devido à dependência `libamidi` do Makepad; API 24 continua como requisito de distribuição a validar, não como compatibilidade já comprovada.

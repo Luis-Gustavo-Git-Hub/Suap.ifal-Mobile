@@ -4,6 +4,7 @@ members = [
     "rust/crates/suap-application",
     "rust/crates/suap-domain",
     "rust/crates/suap-integrations",
+    "rust/crates/suap-storage",
 ]
 exclude = ["rust/mobile-app"]
 

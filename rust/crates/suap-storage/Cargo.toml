@@ -1,0 +1,14 @@
+[package]
+name = "suap-storage"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Cache SQLite por conta e período para o aplicativo Suap.ifal Mobile"
+
+[dependencies]
+rusqlite = { version = "0.32.1", features = ["bundled"] }
+suap-domain = { path = "../suap-domain" }
+
+[lints]
+workspace = true
