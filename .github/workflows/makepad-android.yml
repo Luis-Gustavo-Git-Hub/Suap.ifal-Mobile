@@ -53,7 +53,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: suap-mobile-android-prototype
-          path: rust/mobile-app/target/makepad-android-apk/suap_mobile/apk/*.apk
+          path: rust/mobile-app/target/android/makepad-android-apk/suap_mobile/apk/*.apk
           if-no-files-found: error
           retention-days: 7
       - name: Check Makepad Android UI
