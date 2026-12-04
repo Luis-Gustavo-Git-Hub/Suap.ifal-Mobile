@@ -8,13 +8,8 @@ use suap_domain::Subject;
 pub enum BulletinParseError {
     TableNotFoundOrEmpty,
     NoValidSubjects,
-    IncompleteSubjectRow {
-        row: usize,
-        cells: usize,
-    },
-    MissingSubjectName {
-        row: usize,
-    },
+    IncompleteSubjectRow { row: usize, cells: usize },
+    MissingSubjectName { row: usize },
 }
 
 impl fmt::Display for BulletinParseError {

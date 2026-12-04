@@ -181,10 +181,7 @@ fn credential_change_invalidates_old_login_and_old_failures() {
     );
     assert_eq!(sync.session_accepted(1), Err(SyncRejection::StaleSession));
     assert_eq!(
-        sync.fail_for_session(
-            1,
-            SyncFailure::new(FailureReason::InvalidCredentials, true)
-        ),
+        sync.fail_for_session(1, SyncFailure::new(FailureReason::InvalidCredentials, true)),
         Err(SyncRejection::StaleSession)
     );
     assert_eq!(sync.session_accepted(3), Ok(3));
