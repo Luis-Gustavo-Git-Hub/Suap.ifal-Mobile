@@ -78,8 +78,8 @@ android {
   testOptions { unitTests { isIncludeAndroidResources = true } }
   lint {
     lintConfig = file("lint.xml")
-    abortOnError = false
-    checkReleaseBuilds = false
+    abortOnError = true
+    checkReleaseBuilds = true
     disable += "InvalidFragmentVersionForActivityResult"
     baseline = file("lint-baseline.xml")
   }

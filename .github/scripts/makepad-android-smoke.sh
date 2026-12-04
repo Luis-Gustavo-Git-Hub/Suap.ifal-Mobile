@@ -58,16 +58,51 @@ for attempt in $(seq 1 30); do
   focused_window="$(adb shell dumpsys window windows | tr -d '\r' | grep -E 'mCurrentFocus|mFocusedApp' | grep -F "$app_id" || true)"
   if [ -n "$resumed_activity" ] || [ -n "$focused_window" ]; then
     printf '%s\n%s\n' "$resumed_activity" "$focused_window"
-    mkdir -p "$workspace/artifacts"
-    adb shell screencap -p /sdcard/suap-makepad.png
-    adb pull /sdcard/suap-makepad.png "$workspace/artifacts/suap-makepad-emulator.png"
-    kill "$logcat_pid" 2>/dev/null || true
-    wait "$logcat_pid" 2>/dev/null || true
-    trap - EXIT
-    exit 0
+    break
   fi
   sleep 1
 done
+
+if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
+  capture_screen() {
+    local destination="$1"
+    adb shell screencap -p /sdcard/suap-makepad.png
+    adb pull /sdcard/suap-makepad.png "$destination" >/dev/null
+  }
+
+  sleep 2
+  capture_screen "$workspace/artifacts/suap-makepad-emulator.png"
+
+  screen_size="$(adb shell wm size | tr -d '\r' | awk -F': ' '/Physical size/ { print $2 }' | tail -n 1)"
+  density="$(adb shell wm density | tr -d '\r' | awk -F': ' '/Physical density/ { print $2 }' | tail -n 1)"
+  screen_width="${screen_size%x*}"
+  screen_height="${screen_size#*x}"
+  if [[ ! "$screen_width" =~ ^[0-9]+$ || ! "$screen_height" =~ ^[0-9]+$ || ! "$density" =~ ^[0-9]+$ ]]; then
+    echo "Could not read emulator dimensions/density: size='$screen_size' density='$density'"
+    exit 1
+  fi
+  tab_y=$((screen_height - (58 * density / 160)))
+  # Visit the three content tabs, then return to the dashboard to exercise all
+  # four targets and confirm the home tab restores the dashboard.
+  for tab in 1 2 3 0; do
+    tab_x=$(((2 * tab + 1) * screen_width / 8))
+    adb shell input tap "$tab_x" "$tab_y"
+    sleep 1
+    capture_screen "$workspace/artifacts/suap-makepad-tab-$tab.png"
+  done
+
+  python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+    "$workspace/artifacts/suap-makepad-emulator.png" \
+    "$workspace/artifacts/suap-makepad-tab-0.png" \
+    "$workspace/artifacts/suap-makepad-tab-1.png" \
+    "$workspace/artifacts/suap-makepad-tab-2.png" \
+    "$workspace/artifacts/suap-makepad-tab-3.png"
+
+  kill "$logcat_pid" 2>/dev/null || true
+  wait "$logcat_pid" 2>/dev/null || true
+  trap - EXIT
+  exit 0
+fi
 
 echo "No foreground activity detected for $app_id."
 echo "App process:"

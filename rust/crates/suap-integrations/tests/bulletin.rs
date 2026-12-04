@@ -83,6 +83,20 @@ fn reports_a_bulletin_table_without_valid_subject_rows() {
 
     assert_eq!(
         parse_subjects(html),
-        Err(BulletinParseError::NoValidSubjects)
+        Err(BulletinParseError::IncompleteSubjectRow { row: 1, cells: 1 })
+    );
+}
+
+#[test]
+fn rejects_a_partial_bulletin_instead_of_returning_a_destructive_snapshot() {
+    let html = BULLETIN.replacen(
+        "</tbody>",
+        "<tr><td>QUI004</td><td>QUÍMICA</td></tr></tbody>",
+        1,
+    );
+
+    assert_eq!(
+        parse_subjects(&html),
+        Err(BulletinParseError::IncompleteSubjectRow { row: 4, cells: 2 })
     );
 }

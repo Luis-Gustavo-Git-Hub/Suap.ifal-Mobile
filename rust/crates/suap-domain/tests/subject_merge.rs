@@ -98,3 +98,38 @@ fn nonempty_refresh_drops_subjects_that_are_no_longer_returned() {
     assert_eq!(merged.len(), 1);
     assert_eq!(merged[0].id, "1");
 }
+
+#[test]
+fn duplicate_names_do_not_copy_state_to_an_ambiguous_subject() {
+    let existing = vec![
+        Subject {
+            id: "/old/section-a/".to_owned(),
+            name: "Matemática I".to_owned(),
+            is_favorite: true,
+            ..Subject::default()
+        },
+        Subject {
+            id: "/old/section-b/".to_owned(),
+            name: "MATEMÁTICA I".to_owned(),
+            is_favorite: false,
+            ..Subject::default()
+        },
+    ];
+    let incoming = vec![
+        Subject {
+            id: "/new/section-a/".to_owned(),
+            name: "Matemática I".to_owned(),
+            ..Subject::default()
+        },
+        Subject {
+            id: "/new/section-b/".to_owned(),
+            name: "Matemática I".to_owned(),
+            ..Subject::default()
+        },
+    ];
+
+    let merged = merge_subjects(&existing, &incoming);
+
+    assert_eq!(merged.len(), 2);
+    assert!(merged.iter().all(|subject| !subject.is_favorite));
+}

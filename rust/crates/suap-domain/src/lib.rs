@@ -175,6 +175,19 @@ pub fn merge_subjects(existing: &[Subject], incoming: &[Subject]) -> Vec<Subject
         return existing.to_vec();
     }
 
+    let mut existing_name_counts = std::collections::HashMap::new();
+    for subject in existing {
+        *existing_name_counts
+            .entry(normalized_subject_name(&subject.name))
+            .or_insert(0usize) += 1;
+    }
+    let mut incoming_name_counts = std::collections::HashMap::new();
+    for subject in incoming {
+        *incoming_name_counts
+            .entry(normalized_subject_name(&subject.name))
+            .or_insert(0usize) += 1;
+    }
+
     incoming
         .iter()
         .cloned()
@@ -193,9 +206,15 @@ pub fn merge_subjects(existing: &[Subject], incoming: &[Subject]) -> Vec<Subject
                         .find(|old| stable_subject_id(&old.name, &old.url) == subject.id)
                 })
                 .or_else(|| {
-                    existing
-                        .iter()
-                        .find(|old| normalized_subject_name(&old.name) == incoming_name)
+                    let unambiguous = existing_name_counts.get(&incoming_name) == Some(&1)
+                        && incoming_name_counts.get(&incoming_name) == Some(&1);
+                    unambiguous
+                        .then(|| {
+                            existing
+                                .iter()
+                                .find(|old| normalized_subject_name(&old.name) == incoming_name)
+                        })
+                        .flatten()
                 });
 
             if let Some(previous) = previous {

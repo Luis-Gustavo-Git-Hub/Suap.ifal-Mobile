@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Reject blank Makepad smoke screenshots and verify each navigation tap changes the UI."""
+
+import hashlib
+import struct
+import sys
+import zlib
+
+
+def read_png(path):
+    data = open(path, "rb").read()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError(f"{path}: not a PNG image")
+    offset = 8
+    compressed = bytearray()
+    width = height = color_type = bit_depth = None
+    while offset < len(data):
+        length = struct.unpack_from(">I", data, offset)[0]
+        chunk_type = data[offset + 4 : offset + 8]
+        chunk = data[offset + 8 : offset + 8 + length]
+        offset += 12 + length
+        if chunk_type == b"IHDR":
+            width, height, bit_depth, color_type, compression, filtering, interlace = struct.unpack(
+                ">IIBBBBB", chunk
+            )
+            if bit_depth != 8 or color_type not in (2, 6) or interlace != 0:
+                raise ValueError(f"{path}: unsupported PNG format")
+        elif chunk_type == b"IDAT":
+            compressed.extend(chunk)
+        elif chunk_type == b"IEND":
+            break
+    if width is None:
+        raise ValueError(f"{path}: missing PNG header")
+
+    channels = 3 if color_type == 2 else 4
+    stride = width * channels
+    raw = zlib.decompress(compressed)
+    previous = bytearray(stride)
+    pixels = bytearray()
+    cursor = 0
+
+    def paeth(left, above, upper_left):
+        estimate = left + above - upper_left
+        distances = (abs(estimate - left), abs(estimate - above), abs(estimate - upper_left))
+        return (left, above, upper_left)[distances.index(min(distances))]
+
+    for _ in range(height):
+        filter_type = raw[cursor]
+        cursor += 1
+        row = bytearray(raw[cursor : cursor + stride])
+        cursor += stride
+        for index in range(stride):
+            left = row[index - channels] if index >= channels else 0
+            above = previous[index]
+            upper_left = previous[index - channels] if index >= channels else 0
+            if filter_type == 1:
+                row[index] = (row[index] + left) & 255
+            elif filter_type == 2:
+                row[index] = (row[index] + above) & 255
+            elif filter_type == 3:
+                row[index] = (row[index] + ((left + above) // 2)) & 255
+            elif filter_type == 4:
+                row[index] = (row[index] + paeth(left, above, upper_left)) & 255
+            elif filter_type != 0:
+                raise ValueError(f"{path}: unsupported PNG filter {filter_type}")
+        pixels.extend(row)
+        previous = row
+    return width, height, channels, pixels
+
+
+def visual_summary(path):
+    width, height, channels, pixels = read_png(path)
+    if width < 320 or height < 600:
+        raise ValueError(f"{path}: screenshot is too small ({width}x{height})")
+    visible = 0
+    green_card = 0
+    for index in range(0, len(pixels), channels):
+        red, green, blue = pixels[index : index + 3]
+        if max(red, green, blue) > 30:
+            visible += 1
+        if abs(red - 23) <= 8 and abs(green - 63) <= 8 and abs(blue - 57) <= 8:
+            green_card += 1
+    total = width * height
+    if visible < total // 5:
+        raise ValueError(f"{path}: screen appears blank ({visible}/{total} visible pixels)")
+    return hashlib.sha256(pixels).hexdigest(), green_card
+
+
+def main(paths):
+    if len(paths) != 5:
+        raise ValueError("expected the home image followed by screenshots of all four tabs")
+    summaries = [visual_summary(path) for path in paths]
+    if summaries[0][1] < 500:
+        raise ValueError("home screen did not render its expected green dashboard card")
+    # Paths are passed in tab order: initial home, home-after-tap, bulletin,
+    # schedule, and notices. The final home tap must restore the dashboard.
+    if summaries[1][1] < 500:
+        raise ValueError("tapping the home tab did not restore the dashboard")
+    content_tabs = summaries[2:]
+    if any(green_card >= 500 for _, green_card in content_tabs):
+        raise ValueError("a content tab tap left the dashboard visible")
+    if len({digest for digest, _ in content_tabs}) != len(content_tabs):
+        raise ValueError("one or more content tabs rendered the same screen")
+    if any(digest == summaries[0][0] for digest, _ in content_tabs):
+        raise ValueError("one or more content tabs did not change the rendered screen")
+    print("Makepad smoke screenshots passed: dashboard rendered and all four tabs changed the screen.")
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except (OSError, ValueError, zlib.error) as error:
+        print(f"Makepad screenshot validation failed: {error}", file=sys.stderr)
+        raise SystemExit(1)

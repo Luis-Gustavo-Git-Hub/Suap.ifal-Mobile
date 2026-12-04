@@ -52,12 +52,19 @@ class SyncCoordinator(private val now: () -> Long = { android.os.SystemClock.ela
         true
     }
     fun credentialsChanged() = synchronized(lock) {
+        pipelineJob?.cancel()
+        completion?.complete(false)
+        completion = null
+        sessionVersion++
         blocked = false; sessionReady = false; lastManual = null; recoveryUsed = false
-        if (mutableState.value is SyncState.Failed) mutableState.value = SyncState.Idle
+        mutableLogin.value = false
+        mutableState.value = SyncState.Idle
     }
     fun reset() = synchronized(lock) {
         pipelineJob?.cancel()
         completion?.complete(false)
+        completion = null
+        sessionVersion++
         sessionReady = false; blocked = false; recoveryUsed = false; lastManual = null
         mutableLogin.value = false; userActions.value = 0; times.value = emptyMap()
         mutableState.value = SyncState.Idle
@@ -86,7 +93,9 @@ class SyncCoordinator(private val now: () -> Long = { android.os.SystemClock.ela
                     mutableState.value = SyncState.Synced(System.currentTimeMillis(), failures)
                 }
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { fail(SuapError.fromException(e)) }
+            catch (e: Exception) {
+                if (pipelineVersion == sessionVersion) fail(SuapError.fromException(e))
+            }
         }
     }
     fun markSynced(module: SyncModule) = synchronized(lock) {
@@ -107,6 +116,9 @@ class SyncCoordinator(private val now: () -> Long = { android.os.SystemClock.ela
         true
     }
     fun fail(error: SuapError) = synchronized(lock) {
+        pipelineJob?.cancel()
+        completion?.complete(false)
+        completion = null
         sessionReady = false
         blocked = error.requiresUserAction
         mutableLogin.value = false

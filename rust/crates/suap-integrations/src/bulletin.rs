@@ -8,6 +8,13 @@ use suap_domain::Subject;
 pub enum BulletinParseError {
     TableNotFoundOrEmpty,
     NoValidSubjects,
+    IncompleteSubjectRow {
+        row: usize,
+        cells: usize,
+    },
+    MissingSubjectName {
+        row: usize,
+    },
 }
 
 impl fmt::Display for BulletinParseError {
@@ -19,6 +26,13 @@ impl fmt::Display for BulletinParseError {
             Self::NoValidSubjects => {
                 formatter.write_str("no valid subjects could be parsed from the bulletin")
             }
+            Self::IncompleteSubjectRow { row, cells } => write!(
+                formatter,
+                "bulletin row {row} has {cells} cells; expected at least 16"
+            ),
+            Self::MissingSubjectName { row } => {
+                write!(formatter, "bulletin row {row} has no subject name")
+            }
         }
     }
 }
@@ -27,9 +41,9 @@ impl Error for BulletinParseError {}
 
 /// Parses the active bulletin table while ignoring unrelated tables in the page.
 ///
-/// The selectors and column positions match the legacy SUAP parser. Rows that do
-/// not contain enough cells or have no subject name are skipped. A failed parse
-/// is returned as an error so callers can keep the last valid cached bulletin.
+/// The selectors and column positions match the legacy SUAP parser. Empty
+/// placeholder rows are ignored; any malformed non-empty row fails the whole
+/// parse so callers can keep the last valid cached bulletin.
 pub fn parse_subjects(html: &str) -> Result<Vec<Subject>, BulletinParseError> {
     let document = Html::parse_document(html);
     let table_selector = selector("table");
@@ -66,18 +80,28 @@ pub fn parse_subjects(html: &str) -> Result<Vec<Subject>, BulletinParseError> {
     }
 
     let mut subjects = Vec::new();
-    for row in rows {
+    for (row_index, row) in rows.into_iter().enumerate() {
         let cells = row
             .select(&cell_selector)
             .map(text_content)
             .collect::<Vec<_>>();
-        if cells.len() < 8 {
+
+        // Ignore truly empty placeholders. A non-empty row in the selected
+        // bulletin table must have the columns used below; skipping a broken
+        // row would turn a partial parse into a destructive cache refresh.
+        if cells.iter().all(String::is_empty) {
             continue;
+        }
+        if cells.len() < 16 {
+            return Err(BulletinParseError::IncompleteSubjectRow {
+                row: row_index + 1,
+                cells: cells.len(),
+            });
         }
 
         let mut name = cells.get(1).cloned().unwrap_or_default();
         if name.is_empty() {
-            continue;
+            return Err(BulletinParseError::MissingSubjectName { row: row_index + 1 });
         }
         if name.starts_with("INT") {
             if let Some((_, subject_name)) = name.split_once(" - ") {
@@ -85,7 +109,7 @@ pub fn parse_subjects(html: &str) -> Result<Vec<Subject>, BulletinParseError> {
             }
         }
         if name.is_empty() {
-            continue;
+            return Err(BulletinParseError::MissingSubjectName { row: row_index + 1 });
         }
 
         let url = row

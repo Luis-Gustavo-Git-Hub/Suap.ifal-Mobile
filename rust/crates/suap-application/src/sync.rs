@@ -80,7 +80,9 @@ pub enum SyncRejection {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SyncCommand {
-    Authenticate,
+    Authenticate {
+        session_version: u64,
+    },
     RunModules {
         module: Option<SyncModule>,
         session_version: u64,
@@ -156,8 +158,11 @@ impl SyncCoordinator {
                 self.fail(failure);
                 return SyncCommand::Failed(failure);
             }
+            self.session_version = self.session_version.wrapping_add(1);
             self.status = SyncStatus::Syncing(SyncStage::Authenticating);
-            SyncCommand::Authenticate
+            SyncCommand::Authenticate {
+                session_version: self.session_version,
+            }
         } else {
             self.status = SyncStatus::Syncing(SyncStage::Updating);
             SyncCommand::RunModules {
@@ -168,23 +173,35 @@ impl SyncCoordinator {
     }
 
     /// Completes an interactive login and starts reading the protected bulletin.
-    pub fn session_accepted(&mut self) -> Result<u64, SyncRejection> {
+    pub fn session_accepted(
+        &mut self,
+        expected_session_version: u64,
+    ) -> Result<u64, SyncRejection> {
+        if expected_session_version != self.session_version {
+            return Err(SyncRejection::StaleSession);
+        }
         if self.status != SyncStatus::Syncing(SyncStage::Authenticating) {
             return Err(SyncRejection::NotSyncing);
         }
-        self.session_version = self.session_version.wrapping_add(1);
         self.session_ready = true;
         self.status = SyncStatus::Syncing(SyncStage::ReadingBulletin);
         Ok(self.session_version)
     }
 
-    /// Commits successful bulletin and schedule reads, then schedules the other modules.
-    pub fn bulletin_parsed(&mut self, now_ms: u64) -> Result<SyncCommand, SyncCommand> {
-        if self.status != SyncStatus::Syncing(SyncStage::ReadingBulletin) {
-            return Err(SyncCommand::Rejected(SyncRejection::NotReadingBulletin));
+    /// Advances after the bulletin has been validated and persisted.
+    ///
+    /// The caller records timestamps separately with `record_module_persisted`
+    /// after each module's storage transaction commits.
+    pub fn bulletin_persisted(
+        &mut self,
+        expected_session_version: u64,
+    ) -> Result<SyncCommand, SyncRejection> {
+        if expected_session_version != self.session_version {
+            return Err(SyncRejection::StaleSession);
         }
-        self.last_synced_at.insert(SyncModule::Bulletin, now_ms);
-        self.last_synced_at.insert(SyncModule::Schedule, now_ms);
+        if self.status != SyncStatus::Syncing(SyncStage::ReadingBulletin) {
+            return Err(SyncRejection::NotReadingBulletin);
+        }
         self.status = SyncStatus::Syncing(SyncStage::Updating);
         Ok(SyncCommand::RunModules {
             module: None,
@@ -202,7 +219,7 @@ impl SyncCoordinator {
         if expected_session_version != self.session_version {
             return Err(SyncRejection::StaleSession);
         }
-        if !self.is_syncing() {
+        if self.status != SyncStatus::Syncing(SyncStage::Updating) {
             return Err(SyncRejection::NotSyncing);
         }
         self.last_synced_at.insert(module, at_ms);
@@ -219,7 +236,7 @@ impl SyncCoordinator {
         if expected_session_version != self.session_version {
             return Err(SyncRejection::StaleSession);
         }
-        if !self.session_ready || !self.is_syncing() {
+        if !self.session_ready || self.status != SyncStatus::Syncing(SyncStage::Updating) {
             return Err(SyncRejection::NotSyncing);
         }
         self.status = SyncStatus::Synced {
@@ -241,6 +258,9 @@ impl SyncCoordinator {
         if self.blocked {
             return SyncCommand::Rejected(SyncRejection::BlockedUntilCredentialsChange);
         }
+        if !self.is_syncing() {
+            return SyncCommand::Rejected(SyncRejection::NotSyncing);
+        }
         if self.status == SyncStatus::Syncing(SyncStage::Authenticating) {
             return SyncCommand::Rejected(SyncRejection::AlreadyRunning);
         }
@@ -257,8 +277,11 @@ impl SyncCoordinator {
         }
 
         self.recovery_used = true;
+        self.session_version = self.session_version.wrapping_add(1);
         self.status = SyncStatus::Syncing(SyncStage::Authenticating);
-        SyncCommand::Authenticate
+        SyncCommand::Authenticate {
+            session_version: self.session_version,
+        }
     }
 
     pub fn fail(&mut self, failure: SyncFailure) {
@@ -267,15 +290,30 @@ impl SyncCoordinator {
         self.status = SyncStatus::Failed(failure);
     }
 
+    /// Applies an asynchronous failure only if it belongs to the active session.
+    pub fn fail_for_session(
+        &mut self,
+        expected_session_version: u64,
+        failure: SyncFailure,
+    ) -> Result<(), SyncRejection> {
+        if expected_session_version != self.session_version {
+            return Err(SyncRejection::StaleSession);
+        }
+        if !self.is_syncing() {
+            return Err(SyncRejection::NotSyncing);
+        }
+        self.fail(failure);
+        Ok(())
+    }
+
     /// Credentials changed, so a prior action-required failure may be retried.
     pub fn credentials_changed(&mut self) {
+        self.session_version = self.session_version.wrapping_add(1);
         self.blocked = false;
         self.session_ready = false;
         self.last_manual_refresh = None;
         self.recovery_used = false;
-        if matches!(self.status, SyncStatus::Failed(_)) {
-            self.status = SyncStatus::Idle;
-        }
+        self.status = SyncStatus::Idle;
     }
 
     /// Clears state for logout/account change and invalidates all in-flight work.
