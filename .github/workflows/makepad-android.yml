@@ -54,7 +54,7 @@ jobs:
           # Keep unstable features disabled while allowing that compatibility flag.
           RUSTC_BOOTSTRAP: "1"
           # Use OpenGL ES 3 uniform buffers; GLES 2 uniforms exceed mobile GPU limits.
-          MAKEPAD: use_gles_3
+          MAKEPAD: lines+use_gles_3
         run: cargo makepad android --abi=aarch64 --package-name=org.ifal.suapmobile.prototype build -p suap-mobile --release
       - name: Stage aligned Android APK
         working-directory: rust/mobile-app
