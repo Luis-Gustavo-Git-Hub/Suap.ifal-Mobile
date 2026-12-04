@@ -15,12 +15,14 @@ fi
 
 adb install "$apk_path"
 adb logcat -c
-adb shell monkey -p "$app_id" 1
+start_output="$(adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$app_id" 2>&1 || true)"
+printf '%s\n' "$start_output"
 
 for attempt in $(seq 1 30); do
-  resumed_activity="$(adb shell dumpsys activity activities | tr -d '\r' | grep -F 'mResumedActivity' | grep -F "$app_id" || true)"
-  if [ -n "$resumed_activity" ]; then
-    printf '%s\n' "$resumed_activity"
+  resumed_activity="$(adb shell dumpsys activity activities | tr -d '\r' | grep -E 'mResumedActivity|topResumedActivity' | grep -F "$app_id" || true)"
+  focused_window="$(adb shell dumpsys window windows | tr -d '\r' | grep -E 'mCurrentFocus|mFocusedApp' | grep -F "$app_id" || true)"
+  if [ -n "$resumed_activity" ] || [ -n "$focused_window" ]; then
+    printf '%s\n%s\n' "$resumed_activity" "$focused_window"
     mkdir -p "$workspace/artifacts"
     adb shell screencap -p /sdcard/suap-makepad.png
     adb pull /sdcard/suap-makepad.png "$workspace/artifacts/suap-makepad-emulator.png"
@@ -29,5 +31,12 @@ for attempt in $(seq 1 30); do
   sleep 1
 done
 
-adb logcat -d -t 500 | tail -n 160
+echo "No foreground activity detected for $app_id."
+echo "App process:"
+adb shell pidof "$app_id" || true
+echo "Matching activity/window state:"
+adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity|org\.ifal\.suapmobile' || true
+adb shell dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp|org\.ifal\.suapmobile' || true
+echo "Relevant Android logcat entries:"
+adb logcat -d -v threadtime -t 1000 | grep -E 'AndroidRuntime|FATAL EXCEPTION|Fatal signal|am_crash|am_proc_died|org\.ifal\.suapmobile|ActivityTaskManager' | tail -n 200 || true
 exit 1
