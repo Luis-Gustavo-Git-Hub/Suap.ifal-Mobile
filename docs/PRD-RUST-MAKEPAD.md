@@ -3,7 +3,7 @@
 | Campo | Definição |
 | --- | --- |
 | Status | Em implementação incremental (fase 0 e base da fase 1) |
-| Referência | Branch `main`, commit `de9b37b` |
+| Referência da análise funcional | Branch `main`, commit `de9b37b` |
 | Público | Estudantes do IFAL que consultam dados acadêmicos e utilizam serviços SUAP/SIGAA pelo celular |
 | Plataforma inicial | Android. Compatibilidade atual a preservar a partir da API 24, sujeita à validação técnica do Makepad |
 | Idioma | Português do Brasil |
@@ -23,7 +23,7 @@ A primeira entrega técnica é uma fatia interna. A substituição da versão di
 - O app Makepad tem uma prévia mobile original com navegação principal. O painel e o boletim usam dados da fixture via parser e regras de domínio; todos são identificados na tela como demonstração.
 - Os atalhos do painel para Boletim, Horários e Avisos agora são ações navegáveis e abrem suas respectivas áreas; a navegação inferior continua disponível em todas as telas.
 - A prévia ainda não faz login SUAP, consulta rede, persiste cache no aparelho nem carrega horários ou avisos reais. Essas entregas dependem de sessão, adaptadores Android e armazenamento definidos nas fases seguintes.
-- O job Android do GitHub compila o APK ARM64 e verifica sua abertura em um emulador ARM64 API 29, com captura de tela como artefato. API 24 permanece como requisito de distribuição a validar, não como compatibilidade já comprovada.
+- O job Android do GitHub compila o APK ARM64 e publica `suap-mobile-android-arm64` para instalação de teste. A execução em emulador ainda não foi comprovada; a validação visual de abertura e navegação deve ocorrer em aparelho Android. API 24 permanece como requisito de distribuição a validar, não como compatibilidade já comprovada.
 - O scan OSV aponta `fxhash` e `ttf-parser` como dependências transitivas sem manutenção e sem versão corrigida publicada. Exceções temporárias, com validade até 4 de março de 2027, estão registradas em `osv-scanner.toml`; substituir ou remover essas dependências antes da distribuição.
 
 ## 2. Como o aplicativo funciona hoje
@@ -101,6 +101,16 @@ A fronteira Android deve cobrir lifecycle e morte do processo, Keystore, WebView
 | 4. Rede acadêmica | Integrar Google/Firebase, convites, QR, amizade, perfil, foto opcional, boletim compartilhado, revogação e exclusão. Testar regras antes de dirigir a versão nova ao projeto utilizado pelo app. | Emulador ou ambiente de teste comprova permissões para dono, amigos aceitos e terceiros; alterações de consentimento e exclusão validadas. |
 | 5. Migração e distribuição | Concluir importação, compatibilidade de assinatura, testes de instalação e atualização, acessibilidade, desempenho, créditos e diagnósticos. Liberar primeiro a um grupo de teste e ensaiar reversão. | Critérios de aceite aprovados, atualização offline comprovada, logs higienizados e regressões de severidade alta resolvidas. |
 
+### Caminho crítico da implementação
+
+1. **Validar a prévia instalada.** Baixar o artefato `suap-mobile-android-arm64` do Actions, instalar em um Android ARM64 e registrar abertura a frio, navegação inferior, entrada no Boletim e retorno pelo gesto/botão Voltar. Esta verificação valida somente a prévia com dados de demonstração.
+2. **Ligar o SQLite ao ciclo de vida Android.** Resolver o diretório privado do app por um adaptador pequeno, abrir o banco fora da thread gráfica, carregar o snapshot da conta ativa antes de renderizar o estado offline e fechar/reabrir com segurança após pausa ou morte do processo.
+3. **Comprovar persistência offline.** Gravar um boletim de fixture, encerrar o processo, reiniciar em modo avião e comparar valores, favoritos, período e timestamp. Repetir com duas contas, schema anterior, transação interrompida e cache vazio; nenhuma falha deve substituir silenciosamente o snapshot válido.
+4. **Adicionar uma sessão institucional real.** Homologar primeiro o fluxo de autenticação e cookies em conta de teste autorizada. Manter a demonstração isolada, modelar sessão expirada e verificação interativa e não armazenar segredos em logs ou fixtures.
+5. **Portar por módulos e fechar a migração.** Integrar boletim real antes de horários e avisos; depois avançar pelas fases 2–5 na ordem da tabela. Não iniciar distribuição até que a matriz de rotas, dados legados, assinatura, atualização e reversão estejam verificadas.
+
+**Gate atual:** o APK compila e é publicado pelo GitHub Actions, mas a abertura em dispositivo e a persistência Android ainda não têm evidência. O aceite da primeira fatia vertical requer evidência de instalação, início e navegação em aparelho; não tratar o sucesso de compilação como aceite funcional.
+
 ## 5. Aceite e verificação
 
 - **Domínio e parsing.** Portar casos de `AcademicCalculatorTest.kt`, `StatisticsCalculatorTest.kt` e `SuapParserTest.kt`. Reutilizar fixtures sanitizadas de boletim, aulas, horários e avisos e incluir layout alterado, login disfarçado de página de dados, documentos vazios, categorias desconhecidas e contextos anual e semestral.
@@ -115,6 +125,7 @@ A fronteira Android deve cobrir lifecycle e morte do processo, Keystore, WebView
 | Risco ou decisão | Validação necessária |
 | --- | --- |
 | API Android, ABI e toolchain do Makepad | Confirmar API 24 e arquiteturas usando a revisão fixada e o APK de teste. Compatibilidade inferior à atual exige decisão explícita antes do corte. |
+| Host Linux ARM para `cargo-makepad` | O instalador atual de toolchain Makepad encerra com panic no host Linux ARM por não reconhecer essa arquitetura. Manter o build no runner Linux x64 produzindo alvo APK ARM64; revisar esta decisão quando o Makepad oferecer suporte de host ARM. |
 | API mínima do Makepad no Android | O smoke build ARM64 atual precisa de API 29 porque o link nativo inclui `libamidi`, indisponível no alvo API 26 padrão do empacotador. O APK do CI usa API 29 apenas para validar a compilação. Antes do corte, investigar uma integração sem MIDI ou outra solução compatível e provar API 24; não elevar a API mínima de distribuição sem decisão de produto. |
 | Login gov.br e continuidade dos cookies | Provar o fluxo interativo e a leitura autorizada após retomada/morte do processo. Documentar limitações do portal e selecionar WebView ou fluxo do sistema conforme homologação. |
 | Mudança de HTML/JSF | Manter fixtures sanitizadas e detecção de contrato. Tratar mudança de layout como falha de módulo, com cache disponível e rota institucional quando aplicável. |
