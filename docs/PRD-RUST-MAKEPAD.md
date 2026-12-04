@@ -105,6 +105,7 @@ A fronteira Android deve cobrir lifecycle e morte do processo, Keystore, WebView
 | Risco ou decisão | Validação necessária |
 | --- | --- |
 | API Android, ABI e toolchain do Makepad | Confirmar API 24 e arquiteturas usando a revisão fixada e o APK de teste. Compatibilidade inferior à atual exige decisão explícita antes do corte. |
+| API mínima do Makepad no Android | O smoke build ARM64 atual precisa de API 29 porque o link nativo inclui `libamidi`, indisponível no alvo API 26 padrão do empacotador. O APK do CI usa API 29 apenas para validar a compilação. Antes do corte, investigar uma integração sem MIDI ou outra solução compatível e provar API 24; não elevar a API mínima de distribuição sem decisão de produto. |
 | Login gov.br e continuidade dos cookies | Provar o fluxo interativo e a leitura autorizada após retomada/morte do processo. Documentar limitações do portal e selecionar WebView ou fluxo do sistema conforme homologação. |
 | Mudança de HTML/JSF | Manter fixtures sanitizadas e detecção de contrato. Tratar mudança de layout como falha de módulo, com cache disponível e rota institucional quando aplicável. |
 | Regras Firebase em produção | Confirmar regras implantadas e propriedade do projeto. Cobrir acesso e exclusão no emulador antes de ativar compartilhamento. |

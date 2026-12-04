@@ -4,56 +4,413 @@ live_design! {
     import makepad_widgets::base::*;
     import makepad_widgets::theme::*;
 
+    SurfaceCard = <RoundedView> {
+        width: Fill
+        height: Fit
+        padding: 18
+        flow: Down
+        spacing: 10
+        draw_bg: { color: #xffffff border_radius: 18.0 }
+    }
+
+    DemoBadge = <RoundedView> {
+        width: Fit
+        height: Fit
+        padding: 8
+        flow: Right
+        align: { x: 0.5, y: 0.5 }
+        draw_bg: { color: #xe8f2ef border_radius: 999.0 }
+        <Label> {
+            text: "PRÉVIA COM DADOS DE EXEMPLO"
+            draw_text: { color: #x276257 }
+            text_style: { font_size: 10 }
+        }
+    }
+
     App = {{App}} {
         ui: <Root> {
             main_window = <Window> {
                 window: {
                     title: "SUAP IFAL"
-                    inner_size: (400, 800)
+                    inner_size: (400, 820)
                 }
                 body = <View> {
                     width: Fill
                     height: Fill
                     flow: Down
-                    spacing: 16
-                    padding: 24
                     show_bg: true
-                    draw_bg: { color: #f4f7f6 }
+                    draw_bg: { color: #xf4f6f5 }
 
-                    <Label> {
-                        text: "SUAP IFAL"
-                        draw_text: { color: #123d36 }
-                        text_style: { font_size: 28 }
+                    home_page = <ScrollYView> {
+                        width: Fill
+                        height: Fill
+                        flow: Down
+                        spacing: 18
+                        padding: 22
+
+                        <View> {
+                            width: Fill
+                            height: Fit
+                            flow: Right
+                            align: { y: 0.5 }
+                            spacing: 12
+                            <View> {
+                                width: Fill
+                                height: Fit
+                                flow: Down
+                                spacing: 3
+                                <Label> {
+                                    text: "SUAP IFAL"
+                                    draw_text: { color: #x183d37 }
+                                    text_style: { font_size: 13 }
+                                }
+                                <Label> {
+                                    text: "ACOMPANHAMENTO ACADÊMICO"
+                                    draw_text: { color: #x71807c }
+                                    text_style: { font_size: 9 }
+                                }
+                            }
+                            <RoundedView> {
+                                width: 42
+                                height: 42
+                                align: { x: 0.5, y: 0.5 }
+                                draw_bg: { color: #xdcebe6 border_radius: 21.0 }
+                                <Label> {
+                                    text: "IF"
+                                    draw_text: { color: #x183d37 }
+                                    text_style: { font_size: 13 }
+                                }
+                            }
+                        }
+
+                        <View> {
+                            width: Fill
+                            height: Fit
+                            flow: Down
+                            spacing: 4
+                            <Label> {
+                                text: "Olá, estudante"
+                                draw_text: { color: #x172b27 }
+                                text_style: { font_size: 28 }
+                            }
+                            <Label> {
+                                text: "Seu dia acadêmico, em um só lugar."
+                                draw_text: { color: #x71807c }
+                                text_style: { font_size: 14 }
+                            }
+                        }
+
+                        <DemoBadge> {}
+
+                        <RoundedView> {
+                            width: Fill
+                            height: Fit
+                            padding: 20
+                            flow: Down
+                            spacing: 12
+                            draw_bg: { color: #x173f39 border_radius: 22.0 }
+                            <Label> {
+                                text: "PRÓXIMA AULA"
+                                draw_text: { color: #xb6d8ce }
+                                text_style: { font_size: 10 }
+                            }
+                            <Label> {
+                                text: "Matemática"
+                                draw_text: { color: #xffffff }
+                                text_style: { font_size: 23 }
+                            }
+                            <View> {
+                                width: Fill
+                                height: Fit
+                                flow: Right
+                                spacing: 8
+                                <Label> {
+                                    text: "Funções  ·  Sala 04"
+                                    draw_text: { color: #xd2e4df }
+                                    text_style: { font_size: 13 }
+                                }
+                            }
+                            <View> {
+                                width: Fill
+                                height: 1
+                                show_bg: true
+                                draw_bg: { color: #x3d655f }
+                            }
+                            <View> {
+                                width: Fill
+                                height: Fit
+                                flow: Right
+                                align: { y: 0.5 }
+                                <Label> {
+                                    text: "09:40  ·  começa em breve"
+                                    draw_text: { color: #xffffff }
+                                    text_style: { font_size: 13 }
+                                }
+                            }
+                        }
+
+                        <View> {
+                            width: Fill
+                            height: Fit
+                            flow: Right
+                            spacing: 12
+                            <RoundedView> {
+                                width: Fill
+                                height: Fit
+                                padding: 15
+                                flow: Down
+                                spacing: 5
+                                draw_bg: { color: #xffffff border_radius: 18.0 }
+                                <Label> {
+                                    text: "MÉDIA GERAL"
+                                    draw_text: { color: #x71807c }
+                                    text_style: { font_size: 9 }
+                                }
+                                average_value = <Label> {
+                                    text: "8,4"
+                                    draw_text: { color: #x183d37 }
+                                    text_style: { font_size: 25 }
+                                }
+                                <Label> {
+                                    text: "Boletim atual"
+                                    draw_text: { color: #x71807c }
+                                    text_style: { font_size: 11 }
+                                }
+                            }
+                            <RoundedView> {
+                                width: Fill
+                                height: Fit
+                                padding: 15
+                                flow: Down
+                                spacing: 5
+                                draw_bg: { color: #xffffff border_radius: 18.0 }
+                                <Label> {
+                                    text: "FREQUÊNCIA"
+                                    draw_text: { color: #x71807c }
+                                    text_style: { font_size: 9 }
+                                }
+                                <Label> {
+                                    text: "92%"
+                                    draw_text: { color: #x183d37 }
+                                    text_style: { font_size: 25 }
+                                }
+                                <Label> {
+                                    text: "Neste período"
+                                    draw_text: { color: #x71807c }
+                                    text_style: { font_size: 11 }
+                                }
+                            }
+                        }
+
+                        <Label> {
+                            text: "Acesso rápido"
+                            draw_text: { color: #x172b27 }
+                            text_style: { font_size: 18 }
+                        }
+                        <SurfaceCard> {
+                            flow: Right
+                            align: { y: 0.5 }
+                            <View> {
+                                width: Fill
+                                height: Fit
+                                flow: Down
+                                spacing: 4
+                                <Label> {
+                                    text: "Boletim"
+                                    draw_text: { color: #x183d37 }
+                                    text_style: { font_size: 15 }
+                                }
+                                <Label> {
+                                    text: "Notas e frequência por disciplina"
+                                    draw_text: { color: #x71807c }
+                                    text_style: { font_size: 11 }
+                                }
+                            }
+                            <Label> {
+                                text: ">"
+                                draw_text: { color: #x398171 }
+                                text_style: { font_size: 21 }
+                            }
+                        }
+                        <SurfaceCard> {
+                            flow: Right
+                            align: { y: 0.5 }
+                            <View> {
+                                width: Fill
+                                height: Fit
+                                flow: Down
+                                spacing: 4
+                                <Label> {
+                                    text: "Horários"
+                                    draw_text: { color: #x183d37 }
+                                    text_style: { font_size: 15 }
+                                }
+                                <Label> {
+                                    text: "Aulas de hoje e semana"
+                                    draw_text: { color: #x71807c }
+                                    text_style: { font_size: 11 }
+                                }
+                            }
+                            <Label> {
+                                text: ">"
+                                draw_text: { color: #x398171 }
+                                text_style: { font_size: 21 }
+                            }
+                        }
+                        <SurfaceCard> {
+                            flow: Right
+                            align: { y: 0.5 }
+                            <View> {
+                                width: Fill
+                                height: Fit
+                                flow: Down
+                                spacing: 4
+                                <Label> {
+                                    text: "Avisos"
+                                    draw_text: { color: #x183d37 }
+                                    text_style: { font_size: 15 }
+                                }
+                                <Label> {
+                                    text: "Comunicados importantes"
+                                    draw_text: { color: #x71807c }
+                                    text_style: { font_size: 11 }
+                                }
+                            }
+                            <Label> {
+                                text: ">"
+                                draw_text: { color: #x398171 }
+                                text_style: { font_size: 21 }
+                            }
+                        }
+                        <Label> {
+                            text: "Os dados desta tela são demonstrativos."
+                            draw_text: { color: #x89938f }
+                            text_style: { font_size: 10 }
+                        }
                     }
-                    <Label> {
-                        text: "Assistente acadêmico"
-                        draw_text: { color: #53645f }
-                        text_style: { font_size: 16 }
+
+                    grades_page = <ScrollYView> {
+                        visible: false
+                        width: Fill
+                        height: Fill
+                        flow: Down
+                        spacing: 16
+                        padding: 22
+                        <Label> {
+                            text: "Boletim"
+                            draw_text: { color: #x172b27 }
+                            text_style: { font_size: 28 }
+                        }
+                        <DemoBadge> {}
+                        <SurfaceCard> {
+                            <Label> { text: "PERÍODO LETIVO" draw_text: { color: #x71807c } text_style: { font_size: 10 } }
+                            <Label> { text: "1º semestre  ·  2026" draw_text: { color: #x183d37 } text_style: { font_size: 18 } }
+                            <Label> { text: "Média geral" draw_text: { color: #x71807c } text_style: { font_size: 12 } }
+                            <Label> { text: "8,4" draw_text: { color: #x183d37 } text_style: { font_size: 32 } }
+                        }
+                        <Label> { text: "Disciplinas" draw_text: { color: #x172b27 } text_style: { font_size: 18 } }
+                        <SurfaceCard> {
+                            <Label> { text: "Matemática" draw_text: { color: #x183d37 } text_style: { font_size: 15 } }
+                            <Label> { text: "Média 8,4  ·  Frequência 92%" draw_text: { color: #x71807c } text_style: { font_size: 12 } }
+                        }
+                        <SurfaceCard> {
+                            <Label> { text: "Programação I" draw_text: { color: #x183d37 } text_style: { font_size: 15 } }
+                            <Label> { text: "Média 9,1  ·  Frequência 96%" draw_text: { color: #x71807c } text_style: { font_size: 12 } }
+                        }
+                        <SurfaceCard> {
+                            <Label> { text: "Física" draw_text: { color: #x183d37 } text_style: { font_size: 15 } }
+                            <Label> { text: "Média 7,8  ·  Frequência 88%" draw_text: { color: #x71807c } text_style: { font_size: 12 } }
+                        }
+                        <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x89938f } text_style: { font_size: 10 } }
                     }
+
+                    schedule_page = <ScrollYView> {
+                        visible: false
+                        width: Fill
+                        height: Fill
+                        flow: Down
+                        spacing: 16
+                        padding: 22
+                        <Label> { text: "Horários" draw_text: { color: #x172b27 } text_style: { font_size: 28 } }
+                        <DemoBadge> {}
+                        <Label> { text: "Hoje  ·  Sexta-feira" draw_text: { color: #x71807c } text_style: { font_size: 14 } }
+                        <SurfaceCard> {
+                            <Label> { text: "08:00 — 09:30" draw_text: { color: #x398171 } text_style: { font_size: 11 } }
+                            <Label> { text: "Programação I" draw_text: { color: #x183d37 } text_style: { font_size: 17 } }
+                            <Label> { text: "Laboratório 02" draw_text: { color: #x71807c } text_style: { font_size: 12 } }
+                        }
+                        <SurfaceCard> {
+                            <Label> { text: "09:40 — 11:10" draw_text: { color: #x398171 } text_style: { font_size: 11 } }
+                            <Label> { text: "Matemática" draw_text: { color: #x183d37 } text_style: { font_size: 17 } }
+                            <Label> { text: "Sala 04" draw_text: { color: #x71807c } text_style: { font_size: 12 } }
+                        }
+                        <SurfaceCard> {
+                            <Label> { text: "11:20 — 12:50" draw_text: { color: #x398171 } text_style: { font_size: 11 } }
+                            <Label> { text: "Física" draw_text: { color: #x183d37 } text_style: { font_size: 17 } }
+                            <Label> { text: "Sala 08" draw_text: { color: #x71807c } text_style: { font_size: 12 } }
+                        }
+                        <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x89938f } text_style: { font_size: 10 } }
+                    }
+
+                    notices_page = <ScrollYView> {
+                        visible: false
+                        width: Fill
+                        height: Fill
+                        flow: Down
+                        spacing: 16
+                        padding: 22
+                        <Label> { text: "Avisos" draw_text: { color: #x172b27 } text_style: { font_size: 28 } }
+                        <DemoBadge> {}
+                        <Label> { text: "Comunicados recentes" draw_text: { color: #x71807c } text_style: { font_size: 14 } }
+                        <SurfaceCard> {
+                            <Label> { text: "ACADÊMICO  ·  HOJE" draw_text: { color: #x398171 } text_style: { font_size: 10 } }
+                            <Label> { text: "Calendário de avaliações" draw_text: { color: #x183d37 } text_style: { font_size: 16 } }
+                            <Label> { text: "Confira as datas das próximas avaliações no portal acadêmico." draw_text: { color: #x71807c } text_style: { font_size: 12 } }
+                        }
+                        <SurfaceCard> {
+                            <Label> { text: "CAMPUS  ·  ONTEM" draw_text: { color: #x398171 } text_style: { font_size: 10 } }
+                            <Label> { text: "Funcionamento da biblioteca" draw_text: { color: #x183d37 } text_style: { font_size: 16 } }
+                            <Label> { text: "Veja os horários de atendimento desta semana." draw_text: { color: #x71807c } text_style: { font_size: 12 } }
+                        }
+                        <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x89938f } text_style: { font_size: 10 } }
+                    }
+
                     <View> {
                         width: Fill
                         height: Fit
-                        flow: Down
-                        spacing: 8
-                        padding: 18
+                        flow: Right
+                        spacing: 4
+                        padding: 8
                         show_bg: true
-                        draw_bg: { color: #ffffff }
-
-                        <Label> {
+                        draw_bg: { color: #xffffff }
+                        tab_home = <Button> {
+                            text: "• Painel"
+                            width: Fill
+                            height: 48
+                            draw_bg: { color: #xe8f2ef border_radius: 14.0 }
+                            draw_text: { color: #x183d37 text_style: { font_size: 10 } }
+                        }
+                        tab_grades = <Button> {
                             text: "Boletim"
-                            draw_text: { color: #123d36 }
-                            text_style: { font_size: 20 }
+                            width: Fill
+                            height: 48
+                            draw_bg: { color: #xffffff border_radius: 14.0 }
+                            draw_text: { color: #x71807c text_style: { font_size: 10 } }
                         }
-                        <Label> {
-                            text: "Entre para carregar suas notas e frequência."
-                            draw_text: { color: #53645f }
-                            text_style: { font_size: 14 }
+                        tab_schedule = <Button> {
+                            text: "Horários"
+                            width: Fill
+                            height: 48
+                            draw_bg: { color: #xffffff border_radius: 14.0 }
+                            draw_text: { color: #x71807c text_style: { font_size: 10 } }
                         }
-                    }
-                    <Label> {
-                        text: "Versão inicial em desenvolvimento"
-                        draw_text: { color: #53645f }
-                        text_style: { font_size: 13 }
+                        tab_notices = <Button> {
+                            text: "Avisos"
+                            width: Fill
+                            height: 48
+                            draw_bg: { color: #xffffff border_radius: 14.0 }
+                            draw_text: { color: #x71807c text_style: { font_size: 10 } }
+                        }
                     }
                 }
             }
@@ -76,8 +433,81 @@ pub struct App {
     ui: WidgetRef,
 }
 
+impl MatchEvent for App {
+    fn handle_startup(&mut self, cx: &mut Cx) {
+        // Keep the prototype value consistent with the academic rules in the domain crate.
+        let grades = [Some(8.0), Some(8.5), Some(8.8), Some(8.2)];
+        let average = suap_domain::calculate_weighted_average(grades, false);
+        let formatted = suap_domain::format_grade(Some(average)).replace('.', ",");
+        self.ui.widget(id!(average_value)).set_text(cx, &formatted);
+    }
+
+    fn handle_actions(&mut self, cx: &mut Cx, actions: &Actions) {
+        let selected = if self.ui.button(id!(tab_home)).clicked(actions) {
+            Some(0)
+        } else if self.ui.button(id!(tab_grades)).clicked(actions) {
+            Some(1)
+        } else if self.ui.button(id!(tab_schedule)).clicked(actions) {
+            Some(2)
+        } else if self.ui.button(id!(tab_notices)).clicked(actions) {
+            Some(3)
+        } else {
+            None
+        };
+
+        if let Some(selected) = selected {
+            self.ui
+                .widget(id!(home_page))
+                .set_visible(cx, selected == 0);
+            self.ui
+                .widget(id!(grades_page))
+                .set_visible(cx, selected == 1);
+            self.ui
+                .widget(id!(schedule_page))
+                .set_visible(cx, selected == 2);
+            self.ui
+                .widget(id!(notices_page))
+                .set_visible(cx, selected == 3);
+
+            self.ui.widget(id!(tab_home)).set_text(
+                cx,
+                if selected == 0 {
+                    "• Painel"
+                } else {
+                    "Painel"
+                },
+            );
+            self.ui.widget(id!(tab_grades)).set_text(
+                cx,
+                if selected == 1 {
+                    "• Boletim"
+                } else {
+                    "Boletim"
+                },
+            );
+            self.ui.widget(id!(tab_schedule)).set_text(
+                cx,
+                if selected == 2 {
+                    "• Horários"
+                } else {
+                    "Horários"
+                },
+            );
+            self.ui.widget(id!(tab_notices)).set_text(
+                cx,
+                if selected == 3 {
+                    "• Avisos"
+                } else {
+                    "Avisos"
+                },
+            );
+        }
+    }
+}
+
 impl AppMain for App {
     fn handle_event(&mut self, cx: &mut Cx, event: &Event) {
+        self.match_event(cx, event);
         self.ui.handle_event(cx, event, &mut Scope::empty());
     }
 }
