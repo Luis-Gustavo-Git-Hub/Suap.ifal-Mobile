@@ -91,6 +91,9 @@ jobs:
           path: |
             artifacts/suap-makepad-emulator.png
             artifacts/android-logcat.txt
+            artifacts/android-logcat-live.txt
+            artifacts/android-crash-log.txt
+            artifacts/android-exit-info.txt
             artifacts/tombstones/
           if-no-files-found: warn
           retention-days: 7

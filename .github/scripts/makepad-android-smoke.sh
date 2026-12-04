@@ -42,6 +42,13 @@ if [ -z "$resolved_activity" ]; then
   echo "Package Manager did not return a launchable activity for $app_id."
   exit 1
 fi
+
+mkdir -p "$workspace/artifacts"
+live_log_path="$workspace/artifacts/android-logcat-live.txt"
+adb logcat -b all -v threadtime > "$live_log_path" 2>&1 &
+logcat_pid=$!
+trap 'kill "$logcat_pid" 2>/dev/null || true; wait "$logcat_pid" 2>/dev/null || true' EXIT
+
 echo "Starting resolved launcher activity: $resolved_activity"
 adb shell am force-stop "$app_id"
 start_output="$(timeout 30s adb shell am start -W -n "$resolved_activity" 2>&1 || true)"
@@ -55,6 +62,9 @@ for attempt in $(seq 1 30); do
     mkdir -p "$workspace/artifacts"
     adb shell screencap -p /sdcard/suap-makepad.png
     adb pull /sdcard/suap-makepad.png "$workspace/artifacts/suap-makepad-emulator.png"
+    kill "$logcat_pid" 2>/dev/null || true
+    wait "$logcat_pid" 2>/dev/null || true
+    trap - EXIT
     exit 0
   fi
   sleep 1
@@ -67,7 +77,14 @@ echo "Emulator ABI:"
 adb shell getprop ro.product.cpu.abi || true
 adb shell getprop ro.product.cpu.abilist || true
 echo "Recent process exit info:"
-adb shell dumpsys activity exit-info "$app_id" 2>&1 | tail -n 80 || true
+adb shell dumpsys activity exit-info "$app_id" > "$workspace/artifacts/android-exit-info.txt" 2>&1 || true
+tail -n 80 "$workspace/artifacts/android-exit-info.txt" || true
+echo "Capturing Android logs before collecting root-only tombstones."
+kill "$logcat_pid" 2>/dev/null || true
+wait "$logcat_pid" 2>/dev/null || true
+trap - EXIT
+adb logcat -b all -d -v threadtime > "$workspace/artifacts/android-logcat.txt" 2>&1 || true
+adb logcat -b crash -d -v threadtime > "$workspace/artifacts/android-crash-log.txt" 2>&1 || true
 echo "Native tombstones:"
 mkdir -p "$workspace/artifacts/tombstones"
 adb root 2>&1 || true
@@ -77,8 +94,6 @@ adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActi
 adb shell dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp|org\.ifal\.suapmobile' || true
 adb shell dumpsys package "$app_id" | grep -E -C 2 'Activity|MAIN|LAUNCHER|MakepadApp' | head -n 80 || true
 echo "Relevant Android logcat entries:"
-mkdir -p "$workspace/artifacts"
-adb logcat -b all -d -v threadtime -t 3000 > "$workspace/artifacts/android-logcat.txt" 2>&1 || true
 grep -E 'AndroidRuntime|FATAL EXCEPTION|Fatal signal|am_crash|am_proc_died|org\.ifal\.suapmobile|ActivityTaskManager|libmakepad|linker|EGL' "$workspace/artifacts/android-logcat.txt" | tail -n 300 || true
-echo "Full Android log saved to artifacts/android-logcat.txt"
+echo "Full Android logs saved to artifacts/android-logcat*.txt"
 exit 1
