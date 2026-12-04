@@ -30,6 +30,20 @@ fn parses_the_legacy_bulletin_fixture() {
 }
 
 #[test]
+fn parsed_bulletin_produces_academic_statistics_for_the_mobile_view() {
+    let subjects = parse_subjects(BULLETIN).expect("fixture is a valid bulletin");
+    let statistics = suap_domain::calculate_statistics(&subjects, None, None, None, None);
+
+    assert_eq!(suap_domain::format_grade(statistics.overall_average), "7.8");
+    let averages = statistics
+        .subjects
+        .iter()
+        .map(|subject| suap_domain::format_grade(subject.average))
+        .collect::<Vec<_>>();
+    assert_eq!(averages, ["8.3", "5.8", "9.3"]);
+}
+
+#[test]
 fn skips_unrelated_wide_tables_and_keeps_detail_links() {
     let html = format!(
         "<table><tbody><tr>{}</tr></tbody></table>{}",
