@@ -136,3 +136,306 @@ pub fn calculate_level(xp: i32) -> u8 {
         _ => 1,
     }
 }
+
+/// Situação acadêmica normalizada para apresentação e filtros.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AcademicStatus {
+    Approved,
+    Ongoing,
+    AtRisk,
+    Recovery,
+    Other,
+}
+
+/// Dados necessários do boletim para calcular estatísticas.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Subject {
+    pub name: String,
+    pub grades: [Option<String>; 4],
+    pub class_grades: [Option<String>; 4],
+    pub final_recovery: Option<String>,
+    pub absences: Option<String>,
+    pub status: String,
+}
+
+/// Estatísticas derivadas de uma disciplina.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SubjectStatistics {
+    pub subject: Subject,
+    pub grades: [Option<f64>; 4],
+    pub class_grades: [Option<f64>; 4],
+    pub average: Option<f64>,
+    pub semester: bool,
+    pub absences: i32,
+    pub status: AcademicStatus,
+    pub needed_average: Option<f64>,
+    pub best_case_average: f64,
+    pub worst_case_average: f64,
+    pub xp: i32,
+}
+
+/// Média de estudantes e turma para uma etapa.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StageStatistics {
+    pub stage: usize,
+    pub student_average: Option<f64>,
+    pub class_average: Option<f64>,
+}
+
+/// Resumo calculado sem dependência de UI ou armazenamento.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StatisticsSnapshot {
+    pub subjects: Vec<SubjectStatistics>,
+    pub stages: [StageStatistics; 4],
+    pub overall_average: Option<f64>,
+    pub class_average: Option<f64>,
+    pub global_frequency: Option<f64>,
+    pub global_absences: Option<i32>,
+    pub total_classes: Option<i32>,
+    pub passed_classes: Option<i32>,
+    pub approved_count: usize,
+    pub ongoing_count: usize,
+    pub at_risk_count: usize,
+    pub recovery_count: usize,
+    pub above_class_percent: Option<f64>,
+    pub total_xp: i32,
+    pub level: u8,
+}
+
+impl StatisticsSnapshot {
+    /// Informa se há disciplinas no resumo.
+    pub fn has_data(&self) -> bool {
+        !self.subjects.is_empty()
+    }
+}
+
+/// Calcula o resumo das disciplinas e da frequência a partir dos dados disponíveis.
+pub fn calculate_statistics(
+    subjects: &[Subject],
+    global_frequency: Option<&str>,
+    global_absences: Option<&str>,
+    total_classes: Option<&str>,
+    passed_classes: Option<&str>,
+) -> StatisticsSnapshot {
+    let rows: Vec<_> = subjects.iter().map(subject_statistics).collect();
+    let averages: Vec<_> = rows.iter().filter_map(|row| row.average).collect();
+    let class_averages: Vec<_> = rows
+        .iter()
+        .filter_map(|row| {
+            average(
+                &row.class_grades
+                    .iter()
+                    .flatten()
+                    .copied()
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    let stages = std::array::from_fn(|index| StageStatistics {
+        stage: index + 1,
+        student_average: average(
+            &rows
+                .iter()
+                .filter_map(|row| row.grades[index])
+                .collect::<Vec<_>>(),
+        ),
+        class_average: average(
+            &rows
+                .iter()
+                .filter_map(|row| row.class_grades[index])
+                .collect::<Vec<_>>(),
+        ),
+    });
+    let pairs: Vec<_> = rows
+        .iter()
+        .flat_map(|row| {
+            row.grades
+                .iter()
+                .zip(row.class_grades.iter())
+                .filter_map(|(student, classroom)| Some(((*student)?, (*classroom)?)))
+        })
+        .collect();
+    let absences = parse_nonnegative(global_absences);
+    let passed = parse_positive(passed_classes);
+    let frequency = parse_percent(global_frequency).or_else(|| {
+        let (Some(absences), Some(total)) = (absences, passed) else {
+            return None;
+        };
+        Some(((total - absences).max(0) as f64 / total as f64 * 100.0).clamp(0.0, 100.0))
+    });
+    let total_xp = rows.iter().map(|row| row.xp).sum();
+    StatisticsSnapshot {
+        subjects: rows.clone(),
+        stages,
+        overall_average: average(&averages),
+        class_average: average(&class_averages),
+        global_frequency: frequency,
+        global_absences: absences,
+        total_classes: parse_positive(total_classes),
+        passed_classes: passed,
+        approved_count: rows
+            .iter()
+            .filter(|row| row.status == AcademicStatus::Approved)
+            .count(),
+        ongoing_count: rows
+            .iter()
+            .filter(|row| row.status == AcademicStatus::Ongoing)
+            .count(),
+        at_risk_count: rows
+            .iter()
+            .filter(|row| row.status == AcademicStatus::AtRisk)
+            .count(),
+        recovery_count: rows
+            .iter()
+            .filter(|row| row.status == AcademicStatus::Recovery)
+            .count(),
+        above_class_percent: (!pairs.is_empty()).then(|| {
+            pairs
+                .iter()
+                .filter(|(student, classroom)| student > classroom)
+                .count() as f64
+                * 100.0
+                / pairs.len() as f64
+        }),
+        total_xp,
+        level: calculate_level(total_xp),
+    }
+}
+
+/// Calcula a nota média necessária para uma disciplina.
+pub fn required_average(subject: &Subject, target: f64) -> Option<f64> {
+    let mut grades = subject
+        .grades
+        .each_ref()
+        .map(|grade| parse_grade(grade.as_deref()));
+    if let Some(recovery) = parse_grade(subject.final_recovery.as_deref()) {
+        grades = apply_recovery_grades(grades, Some(recovery));
+    }
+    grades = grades.map(|grade| grade.filter(|value| *value <= MAX_GRADE_SCALE));
+    if grades.iter().all(Option::is_none) {
+        return Some(target.clamp(0.0, MAX_GRADE_SCALE));
+    }
+    let semester = is_semester(&subject.status, &grades);
+    let completed = if semester {
+        grades[..2].iter().all(Option::is_some)
+    } else {
+        grades.iter().all(Option::is_some)
+    };
+    if completed {
+        return None;
+    }
+    Some(calculate_points_needed(grades, semester, target))
+}
+
+fn subject_statistics(subject: &Subject) -> SubjectStatistics {
+    let raw = subject
+        .grades
+        .each_ref()
+        .map(|grade| parse_grade(grade.as_deref()));
+    let mut grades = apply_recovery_grades(raw, parse_grade(subject.final_recovery.as_deref()));
+    grades = grades.map(|grade| grade.filter(|value| *value <= MAX_GRADE_SCALE));
+    let class_grades = subject
+        .class_grades
+        .each_ref()
+        .map(|grade| parse_grade(grade.as_deref()).filter(|value| *value <= MAX_GRADE_SCALE));
+    let semester = is_semester(&subject.status, &grades);
+    let average_grade = grades
+        .iter()
+        .any(Option::is_some)
+        .then(|| calculate_weighted_average(grades, semester));
+    let completed = if semester {
+        grades[..2].iter().all(Option::is_some)
+    } else {
+        grades.iter().all(Option::is_some)
+    };
+    let needed_average =
+        (!completed).then(|| calculate_points_needed(grades, semester, PASSING_AVERAGE));
+    let projected = |remaining| {
+        calculate_weighted_average(
+            [
+                Some(grades[0].unwrap_or(remaining)),
+                Some(grades[1].unwrap_or(remaining)),
+                if semester {
+                    None
+                } else {
+                    Some(grades[2].unwrap_or(remaining))
+                },
+                if semester {
+                    None
+                } else {
+                    Some(grades[3].unwrap_or(remaining))
+                },
+            ],
+            semester,
+        )
+    };
+    let xp = calculate_subject_xp(grades);
+    SubjectStatistics {
+        subject: subject.clone(),
+        grades,
+        class_grades,
+        average: average_grade,
+        semester,
+        absences: parse_nonnegative(subject.absences.as_deref()).unwrap_or(0),
+        status: classify_status(&subject.status, average_grade, completed),
+        needed_average,
+        best_case_average: projected(MAX_GRADE_SCALE),
+        worst_case_average: projected(0.0),
+        xp,
+    }
+}
+
+fn is_semester(status: &str, grades: &[Option<f64>; 4]) -> bool {
+    let status_lower = status.to_lowercase();
+    ["consolidado", "aprovado", "reprovado"]
+        .iter()
+        .any(|term| status_lower.contains(term))
+        || (grades[2].is_none()
+            && grades[3].is_none()
+            && grades[..2].iter().filter(|grade| grade.is_some()).count() == 2
+            && !status_lower.contains("cursando"))
+}
+
+fn classify_status(status: &str, average: Option<f64>, completed: bool) -> AcademicStatus {
+    let status = status.to_lowercase();
+    if status.contains("recuper") || status.contains("exame") {
+        AcademicStatus::Recovery
+    } else if status.contains("aprov")
+        || (completed && average.is_some_and(|value| value >= PASSING_AVERAGE))
+    {
+        AcademicStatus::Approved
+    } else if status.contains("reprov")
+        || (average.is_some_and(|value| value < PASSING_AVERAGE) && !completed)
+    {
+        AcademicStatus::AtRisk
+    } else if average.is_some() && !completed {
+        AcademicStatus::Ongoing
+    } else {
+        AcademicStatus::Other
+    }
+}
+
+fn parse_percent(value: Option<&str>) -> Option<f64> {
+    let text = value?;
+    let start = text.find(|character: char| character.is_ascii_digit())?;
+    let suffix = &text[start..];
+    let end = suffix
+        .find(|character: char| {
+            !(character.is_ascii_digit() || character == '.' || character == ',')
+        })
+        .unwrap_or(suffix.len());
+    let number = suffix[..end].replace(',', ".").parse::<f64>().ok()?;
+    (0.0..=100.0).contains(&number).then_some(number)
+}
+
+fn parse_nonnegative(value: Option<&str>) -> Option<i32> {
+    value?.parse::<i32>().ok().filter(|number| *number >= 0)
+}
+
+fn parse_positive(value: Option<&str>) -> Option<i32> {
+    value?.parse::<i32>().ok().filter(|number| *number > 0)
+}
+
+fn average(values: &[f64]) -> Option<f64> {
+    (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
+}
