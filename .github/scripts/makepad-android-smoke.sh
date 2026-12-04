@@ -12,8 +12,8 @@ if [ ! -s "$apk_path" ]; then
   find "$workspace" -maxdepth 10 -type f -name '*.apk' -print
   exit 1
 fi
-if ! unzip -Z1 "$apk_path" | grep -q '^lib/x86_64/libmakepad\.so$'; then
-  echo "The emulator smoke APK does not contain the x86_64 Makepad library."
+if ! unzip -Z1 "$apk_path" | grep -q '^lib/arm64-v8a/libmakepad\.so$'; then
+  echo "The emulator smoke APK does not contain the ARM64 Makepad library."
   unzip -Z1 "$apk_path" | grep '^lib/' || true
   exit 1
 fi
@@ -59,8 +59,15 @@ done
 echo "No foreground activity detected for $app_id."
 echo "App process:"
 adb shell pidof "$app_id" || true
+echo "Emulator ABI:"
+adb shell getprop ro.product.cpu.abi || true
+adb shell getprop ro.product.cpu.abilist || true
 echo "Recent process exit info:"
 adb shell dumpsys activity exit-info "$app_id" 2>&1 | tail -n 80 || true
+echo "Native tombstones:"
+mkdir -p "$workspace/artifacts/tombstones"
+adb root 2>&1 || true
+adb pull /data/tombstones "$workspace/artifacts/tombstones" 2>&1 || true
 echo "Matching activity/window state:"
 adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity|org\.ifal\.suapmobile' || true
 adb shell dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp|org\.ifal\.suapmobile' || true
