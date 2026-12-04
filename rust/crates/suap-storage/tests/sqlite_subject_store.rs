@@ -21,13 +21,21 @@ fn cache_is_partitioned_by_account_and_academic_period() {
     let next_period = CacheScope::new("account-a", "2026.2").unwrap();
 
     store
-        .sync_subjects(&student_a, &[subject("101", "Matemática")])
+        .sync_subjects(
+            &student_a,
+            &[subject("101", "Matemática")],
+            1_750_000_000_000,
+        )
         .unwrap();
     store
-        .sync_subjects(&student_b, &[subject("202", "Física")])
+        .sync_subjects(&student_b, &[subject("202", "Física")], 1_750_000_000_001)
         .unwrap();
     store
-        .sync_subjects(&next_period, &[subject("303", "História")])
+        .sync_subjects(
+            &next_period,
+            &[subject("303", "História")],
+            1_750_000_000_002,
+        )
         .unwrap();
 
     assert_eq!(
@@ -35,6 +43,14 @@ fn cache_is_partitioned_by_account_and_academic_period() {
         "Matemática"
     );
     assert_eq!(store.load_subjects(&student_b).unwrap()[0].name, "Física");
+    assert_eq!(
+        store.last_synced_at_ms(&student_a).unwrap(),
+        Some(1_750_000_000_000)
+    );
+    assert_eq!(
+        store.last_synced_at_ms(&student_b).unwrap(),
+        Some(1_750_000_000_001)
+    );
     assert_eq!(
         store.load_subjects(&next_period).unwrap()[0].name,
         "História"
@@ -47,13 +63,31 @@ fn empty_refresh_preserves_last_valid_rows_and_favorites() {
     let scope = CacheScope::new("student", "2026.1").unwrap();
     let mut row = subject("101", "Matemática");
     row.is_favorite = true;
-    store.sync_subjects(&scope, &[row]).unwrap();
+    store
+        .sync_subjects(&scope, &[row], 1_750_000_000_000)
+        .unwrap();
 
-    let retained = store.sync_subjects(&scope, &[]).unwrap();
+    let retained = store.sync_subjects(&scope, &[], 1_750_000_000_100).unwrap();
 
     assert_eq!(retained.len(), 1);
     assert!(retained[0].is_favorite);
+    assert_eq!(
+        store.last_synced_at_ms(&scope).unwrap(),
+        Some(1_750_000_000_000)
+    );
     assert!(!store.set_favorite(&scope, "missing", true).unwrap());
+}
+
+#[test]
+fn empty_refresh_without_cache_does_not_create_a_success_timestamp() {
+    let mut store = SqliteSubjectStore::open_in_memory().unwrap();
+    let scope = CacheScope::new("student", "2026.1").unwrap();
+
+    assert!(store
+        .sync_subjects(&scope, &[], 1_750_000_000_000)
+        .unwrap()
+        .is_empty());
+    assert_eq!(store.last_synced_at_ms(&scope).unwrap(), None);
 }
 
 #[test]
@@ -68,12 +102,16 @@ fn cache_survives_reopening_the_sqlite_file() {
     {
         let mut store = SqliteSubjectStore::open(&path).unwrap();
         store
-            .sync_subjects(&scope, &[subject("101", "Matemática")])
+            .sync_subjects(&scope, &[subject("101", "Matemática")], 1_750_000_000_000)
             .unwrap();
     }
     let store = SqliteSubjectStore::open(&path).unwrap();
 
     assert_eq!(store.load_subjects(&scope).unwrap()[0].name, "Matemática");
+    assert_eq!(
+        store.last_synced_at_ms(&scope).unwrap(),
+        Some(1_750_000_000_000)
+    );
     drop(store);
     std::fs::remove_file(path).unwrap();
 }

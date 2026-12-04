@@ -1,6 +1,6 @@
 //! Local SQLite cache for the Rust mobile application.
 
-use rusqlite::{params, Connection, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::{error::Error, fmt, path::Path};
 use suap_domain::{merge_subjects, Subject};
 
@@ -106,6 +106,12 @@ impl SqliteSubjectStore {
                  detail_url TEXT NOT NULL,
                  is_favorite INTEGER NOT NULL DEFAULT 0,
                  PRIMARY KEY (account_scope, academic_period, id)
+             );
+             CREATE TABLE IF NOT EXISTS rust_cache_metadata (
+                 account_scope TEXT NOT NULL,
+                 academic_period TEXT NOT NULL,
+                 last_synced_at_ms INTEGER NOT NULL,
+                 PRIMARY KEY (account_scope, academic_period)
              );",
         )?;
         Ok(Self { connection })
@@ -125,12 +131,27 @@ impl SqliteSubjectStore {
         Ok(subjects)
     }
 
-    /// Merges remote rows with local state and commits them atomically.
-    /// An empty response keeps the previous cache, matching the legacy behavior.
+    /// Returns the timestamp of the last non-empty bulletin refresh for this scope.
+    pub fn last_synced_at_ms(&self, scope: &CacheScope) -> Result<Option<i64>, StorageError> {
+        let timestamp = self
+            .connection
+            .query_row(
+                "SELECT last_synced_at_ms FROM rust_cache_metadata
+                 WHERE account_scope = ?1 AND academic_period = ?2",
+                params![scope.account_scope, scope.academic_period],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(timestamp)
+    }
+
+    /// Merges remote rows with local state and records their successful sync time atomically.
+    /// An empty response keeps the previous cache and timestamp.
     pub fn sync_subjects(
         &mut self,
         scope: &CacheScope,
         incoming: &[Subject],
+        synced_at_ms: i64,
     ) -> Result<Vec<Subject>, StorageError> {
         let transaction = self.connection.transaction()?;
         let existing = load_from_transaction(&transaction, scope)?;
@@ -143,6 +164,13 @@ impl SqliteSubjectStore {
             for subject in &merged {
                 insert_subject(&transaction, scope, subject)?;
             }
+            transaction.execute(
+                "INSERT INTO rust_cache_metadata (account_scope, academic_period, last_synced_at_ms)
+                 VALUES (?1, ?2, ?3)
+                 ON CONFLICT (account_scope, academic_period) DO UPDATE
+                 SET last_synced_at_ms = excluded.last_synced_at_ms",
+                params![scope.account_scope, scope.academic_period, synced_at_ms],
+            )?;
         }
         transaction.commit()?;
         Ok(merged)
