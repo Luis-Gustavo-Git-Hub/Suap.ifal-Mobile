@@ -381,7 +381,6 @@ live_design! {
 impl LiveRegister for App {
     fn live_register(cx: &mut Cx) {
         makepad_widgets::live_design(cx);
-        live_design(cx);
     }
 }
 
