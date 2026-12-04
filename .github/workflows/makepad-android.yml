@@ -58,6 +58,15 @@ jobs:
           path: rust/mobile-app/target/android/makepad-android-apk/suap_mobile/apk/*.apk
           if-no-files-found: error
           retention-days: 7
+      - name: Enable KVM access for emulator
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+          else
+            echo "KVM is unavailable on this runner; the emulator will use software acceleration."
+          fi
       - name: Install and launch ARM64 APK in Android 11 emulator
         uses: reactivecircus/android-emulator-runner@v2.38.0
         with:
@@ -67,6 +76,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
+          emulator-boot-timeout: 600
           disable-animations: true
           script: |
             set -euo pipefail
