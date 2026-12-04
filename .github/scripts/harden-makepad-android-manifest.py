@@ -66,9 +66,12 @@ def main(makepad_root):
     hardened = "".join(kept_lines)
     if 'android:allowBackup="true"' not in hardened:
         raise ValueError("expected Makepad's default allowBackup=true setting")
+    if 'android:debuggable="true"' not in hardened:
+        raise ValueError("expected Makepad's default debuggable=true setting")
     if 'android:largeHeap="true"' not in hardened:
         raise ValueError("expected Makepad's default largeHeap setting")
     hardened = hardened.replace('android:allowBackup="true"', 'android:allowBackup="false"', 1)
+    hardened = hardened.replace('android:debuggable="true"', 'android:debuggable="false"', 1)
     hardened = hardened.replace('                    android:largeHeap="true"\n', "", 1)
     if 'android.permission.INTERNET' not in hardened:
         raise ValueError("network permission is missing from the Makepad manifest")

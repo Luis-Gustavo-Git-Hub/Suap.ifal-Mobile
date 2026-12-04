@@ -46,7 +46,7 @@ live_design! {
             main_window = <Window> {
                 window: {
                     title: "SUAP IFAL"
-                    inner_size: (400, 820)
+                    inner_size: vec2(400, 820)
                 }
                 body = <View> {
                     width: Fill

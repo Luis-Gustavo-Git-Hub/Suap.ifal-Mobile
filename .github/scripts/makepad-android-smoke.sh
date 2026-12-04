@@ -25,9 +25,9 @@ adb logcat -b all -c
 manifest_path="$workspace/rust/mobile-app/artifacts/AndroidManifest.xml"
 echo "Generated manifest launcher entry:"
 grep -n -B 2 -A 8 'intent-filter' "$manifest_path" || true
-if grep -Eq 'android.permission.(READ_EXTERNAL_STORAGE|READ_MEDIA_VIDEO|READ_MEDIA_IMAGES|ACCESS_NETWORK_STATE|BLUETOOTH|BLUETOOTH_CONNECT|CAMERA|ACCESS_COARSE_LOCATION|ACCESS_FINE_LOCATION|USE_BIOMETRIC|QUERY_ALL_PACKAGES)|android.hardware.bluetooth_le|android.software.midi|android:allowBackup="true"|android:largeHeap="true"' "$manifest_path"; then
-  echo "Generated manifest still contains an unused permission, required device feature, or backup setting."
-  grep -nE 'android.permission.|android.hardware.bluetooth_le|android.software.midi|android:allowBackup|android:largeHeap' "$manifest_path" || true
+if grep -Eq 'android.permission.(READ_EXTERNAL_STORAGE|READ_MEDIA_VIDEO|READ_MEDIA_IMAGES|ACCESS_NETWORK_STATE|BLUETOOTH|BLUETOOTH_CONNECT|CAMERA|ACCESS_COARSE_LOCATION|ACCESS_FINE_LOCATION|USE_BIOMETRIC|QUERY_ALL_PACKAGES)|android.hardware.bluetooth_le|android.software.midi|android:allowBackup="true"|android:debuggable="true"|android:largeHeap="true"' "$manifest_path"; then
+  echo "Generated manifest still contains an unused permission, required device feature, or unsafe app setting."
+  grep -nE 'android.permission.|android.hardware.bluetooth_le|android.software.midi|android:allowBackup|android:debuggable|android:largeHeap' "$manifest_path" || true
   exit 1
 fi
 grep -q 'android.permission.INTERNET' "$manifest_path" || {
