@@ -15,7 +15,7 @@ fi
 
 adb install "$apk_path"
 adb logcat -c
-start_output="$(adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$app_id" 2>&1 || true)"
+start_output="$(timeout 20s adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$app_id" 2>&1 || true)"
 printf '%s\n' "$start_output"
 
 for attempt in $(seq 1 30); do
