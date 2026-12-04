@@ -13,3 +13,4 @@ test = false
 makepad-widgets = { version = "1.0.0", default-features = false }
 suap-integrations = { path = "../crates/suap-integrations" }
 suap-domain = { path = "../crates/suap-domain" }
+suap-application = { path = "../crates/suap-application" }

@@ -1134,6 +1134,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "suap-application"
+version = "0.1.0"
+
+[[package]]
 name = "suap-domain"
 version = "0.1.0"
 
@@ -1150,6 +1154,7 @@ name = "suap-mobile"
 version = "0.1.0"
 dependencies = [
  "makepad-widgets",
+ "suap-application",
  "suap-domain",
  "suap-integrations",
 ]

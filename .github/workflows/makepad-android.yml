@@ -5,12 +5,20 @@ on:
     paths:
       - 'rust/mobile-app/**'
       - 'rust/crates/suap-domain/**'
+      - 'rust/crates/suap-application/**'
+      - 'rust/crates/suap-integrations/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
       - '.github/workflows/makepad-android.yml'
   push:
     branches: [main]
     paths:
       - 'rust/mobile-app/**'
       - 'rust/crates/suap-domain/**'
+      - 'rust/crates/suap-application/**'
+      - 'rust/crates/suap-integrations/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
       - '.github/workflows/makepad-android.yml'
 
 jobs:
