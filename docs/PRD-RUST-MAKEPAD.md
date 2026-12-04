@@ -2,7 +2,7 @@
 
 | Campo | Definição |
 | --- | --- |
-| Status | Proposta para implementação |
+| Status | Em implementação incremental (fase 0 e base da fase 1) |
 | Referência | Branch `main`, commit `de9b37b` |
 | Público | Estudantes do IFAL que consultam dados acadêmicos e utilizam serviços SUAP/SIGAA pelo celular |
 | Plataforma inicial | Android. Compatibilidade atual a preservar a partir da API 24, sujeita à validação técnica do Makepad |
@@ -15,6 +15,13 @@
 Entregar o fluxo diário completo do app mobile com interface Makepad e lógica de domínio, parsing, sincronização e persistência em Rust. O aluno deve conseguir abrir o último boletim, horários e avisos sem rede, atualizar a conta com feedback por módulo e acessar os serviços institucionais que já usa. A interface será redesenhada do zero, com identidade visual própria, navegação intuitiva e foco em rapidez; o app antigo será referência de comportamento e conteúdo, não de aparência ou organização visual. O login continua ocorrendo com os serviços oficiais. A rede social permanece dependente de configuração Firebase e adesão do usuário.
 
 A primeira entrega técnica é uma fatia interna. A substituição da versão distribuída exige paridade dos fluxos ativos e atualização instalada comprovada. Novas funcionalidades acadêmicas, desktop, iOS e criação de servidor intermediário ficam fora desta entrega.
+
+### Estado atual da implementação
+
+- O workspace Rust já contém o domínio acadêmico, o parser do boletim com fixture sanitizada e a coordenação de sincronização em primeiro plano, com testes unitários.
+- O app Makepad tem uma prévia mobile original com navegação principal. O painel e o boletim usam dados da fixture via parser e regras de domínio; todos são identificados na tela como demonstração.
+- A prévia ainda não faz login SUAP, consulta rede, persiste cache no aparelho nem carrega horários ou avisos reais. Essas entregas dependem de sessão, adaptadores Android e armazenamento definidos nas fases seguintes.
+- O job Android do GitHub é um smoke build ARM64. Por enquanto ele usa API 29 devido à dependência `libamidi` do Makepad; API 24 continua como requisito de distribuição a validar, não como compatibilidade já comprovada.
 
 ## 2. Como o aplicativo funciona hoje
 

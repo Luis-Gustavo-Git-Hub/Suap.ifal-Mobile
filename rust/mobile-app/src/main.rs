@@ -320,20 +320,20 @@ live_design! {
                             <Label> { text: "PERÍODO LETIVO" draw_text: { color: #x71807c } text_style: { font_size: 10 } }
                             <Label> { text: "1º semestre  ·  2026" draw_text: { color: #x183d37 } text_style: { font_size: 18 } }
                             <Label> { text: "Média geral" draw_text: { color: #x71807c } text_style: { font_size: 12 } }
-                            <Label> { text: "8,4" draw_text: { color: #x183d37 } text_style: { font_size: 32 } }
+                            bulletin_average = <Label> { text: "—" draw_text: { color: #x183d37 } text_style: { font_size: 32 } }
                         }
                         <Label> { text: "Disciplinas" draw_text: { color: #x172b27 } text_style: { font_size: 18 } }
                         <SurfaceCard> {
-                            <Label> { text: "Matemática" draw_text: { color: #x183d37 } text_style: { font_size: 15 } }
-                            <Label> { text: "Média 8,4  ·  Frequência 92%" draw_text: { color: #x71807c } text_style: { font_size: 12 } }
+                            subject_1_name = <Label> { text: "—" draw_text: { color: #x183d37 } text_style: { font_size: 15 } }
+                            subject_1_summary = <Label> { text: "Prévia de demonstração" draw_text: { color: #x71807c } text_style: { font_size: 12 } }
                         }
                         <SurfaceCard> {
-                            <Label> { text: "Programação I" draw_text: { color: #x183d37 } text_style: { font_size: 15 } }
-                            <Label> { text: "Média 9,1  ·  Frequência 96%" draw_text: { color: #x71807c } text_style: { font_size: 12 } }
+                            subject_2_name = <Label> { text: "—" draw_text: { color: #x183d37 } text_style: { font_size: 15 } }
+                            subject_2_summary = <Label> { text: "Prévia de demonstração" draw_text: { color: #x71807c } text_style: { font_size: 12 } }
                         }
                         <SurfaceCard> {
-                            <Label> { text: "Física" draw_text: { color: #x183d37 } text_style: { font_size: 15 } }
-                            <Label> { text: "Média 7,8  ·  Frequência 88%" draw_text: { color: #x71807c } text_style: { font_size: 12 } }
+                            subject_3_name = <Label> { text: "—" draw_text: { color: #x183d37 } text_style: { font_size: 15 } }
+                            subject_3_summary = <Label> { text: "Prévia de demonstração" draw_text: { color: #x71807c } text_style: { font_size: 12 } }
                         }
                         <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x89938f } text_style: { font_size: 10 } }
                     }
@@ -449,11 +449,46 @@ pub struct App {
 
 impl MatchEvent for App {
     fn handle_startup(&mut self, cx: &mut Cx) {
-        // Keep the prototype value consistent with the academic rules in the domain crate.
-        let grades = [Some(8.0), Some(8.5), Some(8.8), Some(8.2)];
-        let average = suap_domain::calculate_weighted_average(grades, false);
-        let formatted = suap_domain::format_grade(Some(average)).replace('.', ",");
-        self.ui.widget(id!(average_value)).set_text(cx, &formatted);
+        const DEMO_BULLETIN: &str = include_str!(
+            "../../crates/suap-integrations/tests/fixtures/boletim.html"
+        );
+
+        if let Ok(subjects) = suap_integrations::bulletin::parse_subjects(DEMO_BULLETIN) {
+            let statistics =
+                suap_domain::calculate_statistics(&subjects, None, None, None, None);
+            let overall = statistics
+                .overall_average
+                .map(|value| suap_domain::format_grade(Some(value)))
+                .unwrap_or_else(|| "—".to_owned())
+                .replace('.', ",");
+            self.ui.widget(id!(average_value)).set_text(cx, &overall);
+            self.ui
+                .widget(id!(bulletin_average))
+                .set_text(cx, &overall);
+
+            let name_widgets = [
+                self.ui.widget(id!(subject_1_name)),
+                self.ui.widget(id!(subject_2_name)),
+                self.ui.widget(id!(subject_3_name)),
+            ];
+            let summary_widgets = [
+                self.ui.widget(id!(subject_1_summary)),
+                self.ui.widget(id!(subject_2_summary)),
+                self.ui.widget(id!(subject_3_summary)),
+            ];
+
+            for (index, subject) in subjects.iter().take(3).enumerate() {
+                name_widgets[index].set_text(cx, &subject.name);
+                let average = statistics.subjects[index]
+                    .average
+                    .map(|value| suap_domain::format_grade(Some(value)))
+                    .unwrap_or_else(|| "—".to_owned())
+                    .replace('.', ",");
+                let absences = subject.absences.as_deref().unwrap_or("—");
+                let summary = format!("Média {average}  ·  {absences} faltas");
+                summary_widgets[index].set_text(cx, &summary);
+            }
+        }
     }
 
     fn handle_actions(&mut self, cx: &mut Cx, actions: &Actions) {
