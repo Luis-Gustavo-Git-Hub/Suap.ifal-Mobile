@@ -1,0 +1,14 @@
+[package]
+name = "suap-integrations"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Integrações e parsers do aplicativo Suap.ifal Mobile"
+
+[dependencies]
+scraper = { version = "0.23.1", default-features = false }
+suap-domain = { path = "../suap-domain" }
+
+[lints]
+workspace = true

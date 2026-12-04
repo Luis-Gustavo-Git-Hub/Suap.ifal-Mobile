@@ -150,12 +150,18 @@ pub enum AcademicStatus {
 /// Dados necessários do boletim para calcular estatísticas.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Subject {
+    /// Identificador estável, derivado da URL ou do nome da disciplina.
+    pub id: String,
     pub name: String,
+    pub url: String,
     pub grades: [Option<String>; 4],
     pub class_grades: [Option<String>; 4],
     pub final_recovery: Option<String>,
+    /// Média final informada pelo SUAP, quando disponível.
+    pub final_grade: Option<String>,
     pub absences: Option<String>,
     pub status: String,
+    pub detail_url: String,
 }
 
 /// Estatísticas derivadas de uma disciplina.

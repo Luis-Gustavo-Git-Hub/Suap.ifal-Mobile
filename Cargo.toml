@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["rust/crates/suap-domain"]
+members = ["rust/crates/suap-domain", "rust/crates/suap-integrations"]
 exclude = ["rust/mobile-app"]
 
 [workspace.package]

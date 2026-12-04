@@ -1,5 +1,19 @@
 use makepad_widgets::*;
 
+// Keep this manifest compatible with makepad-widgets 1.0.0. The CI's current
+// cargo-makepad packaging tool reads the font list from the linked native app.
+#[used]
+#[cfg_attr(target_arch = "wasm32", link_section = "makepad.font-assets.v1")]
+#[cfg_attr(
+    all(not(target_arch = "wasm32"), target_vendor = "apple"),
+    link_section = "__DATA,__mp_font_v1"
+)]
+#[cfg_attr(
+    all(not(target_arch = "wasm32"), not(target_vendor = "apple")),
+    link_section = ".makepad.font-assets.v1"
+)]
+static MAKEPAD_FONT_ASSETS_V1: [u8; 485] = *b"format=makepad.font-assets.v1\nset=Latin\nasset=makepad_widgets/resources/IBMPlexSans-Text.ttf\nasset=makepad_widgets/resources/IBMPlexSans-SemiBold.ttf\nasset=makepad_widgets/resources/IBMPlexSans-Italic.ttf\nasset=makepad_widgets/resources/IBMPlexSans-BoldItalic.ttf\nasset=makepad_widgets/resources/LiberationMono-Regular.ttf\nasset=makepad_widgets/resources/fa-solid-900.ttf\nasset=makepad_widgets/resources/jetbrains_mono_variable.ttf\nasset=makepad_widgets/resources/NotoSans-Regular.ttf\n";
+
 live_design! {
     import makepad_widgets::base::*;
     import makepad_widgets::theme::*;

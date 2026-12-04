@@ -41,6 +41,13 @@ jobs:
         # Makepad's current Android MIDI link requires API 29. This is only the
         # phase-0 CI smoke APK; the shipping minimum remains subject to PRD validation.
         run: cargo makepad android --abi=aarch64 --package-name=org.ifal.suapmobile.prototype --min-sdk-version=29 build -p suap-mobile --release
+      - name: Upload Android prototype APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: suap-mobile-android-prototype
+          path: rust/mobile-app/target/makepad-android-apk/suap_mobile/apk/*.apk
+          if-no-files-found: error
+          retention-days: 7
       - name: Check Makepad Android UI
         run: cargo check --locked --manifest-path rust/mobile-app/Cargo.toml --bin suap-mobile
       - name: Test Rust domain
