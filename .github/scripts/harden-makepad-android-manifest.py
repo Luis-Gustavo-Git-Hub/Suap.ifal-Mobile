@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Remove unused Makepad Android features and permissions from its pinned packager."""
+
+import re
+import sys
+from pathlib import Path
+
+
+def main(makepad_root):
+    manifest_source = Path(makepad_root) / "tools/cargo_makepad/src/android/mod.rs"
+    source = manifest_source.read_text(encoding="utf-8")
+    features = {"android.hardware.bluetooth_le", "android.software.midi"}
+    permissions = {
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.BLUETOOTH",
+        "android.permission.BLUETOOTH_CONNECT",
+        "android.permission.CAMERA",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.QUERY_ALL_PACKAGES",
+    }
+    removed_features = set()
+    removed_permissions = set()
+    kept_lines = []
+    in_queries = False
+    saw_queries = False
+
+    for line in source.splitlines(keepends=True):
+        if re.match(r"\s*<queries>\s*$", line):
+            if in_queries:
+                raise ValueError("nested <queries> block in Makepad manifest source")
+            in_queries = True
+            saw_queries = True
+            continue
+        if in_queries:
+            if re.match(r"\s*</queries>\s*$", line):
+                in_queries = False
+            continue
+
+        feature_match = re.search(r'<uses-feature android:name="([^"]+)"', line)
+        if feature_match and feature_match.group(1) in features:
+            removed_features.add(feature_match.group(1))
+            continue
+
+        permission_match = re.search(r'<uses-permission android:name="([^"]+)"', line)
+        if permission_match and permission_match.group(1) in permissions:
+            removed_permissions.add(permission_match.group(1))
+            continue
+        kept_lines.append(line)
+
+    if in_queries:
+        raise ValueError("unclosed <queries> block in Makepad manifest source")
+    if removed_features != features:
+        raise ValueError(f"expected to remove Makepad features {features}, found {removed_features}")
+    if removed_permissions != permissions:
+        raise ValueError(
+            f"expected to remove Makepad permissions {permissions}, found {removed_permissions}"
+        )
+    if not saw_queries:
+        raise ValueError("expected Makepad's default <queries> block")
+
+    hardened = "".join(kept_lines)
+    if 'android:allowBackup="true"' not in hardened:
+        raise ValueError("expected Makepad's default allowBackup=true setting")
+    if 'android:largeHeap="true"' not in hardened:
+        raise ValueError("expected Makepad's default largeHeap setting")
+    hardened = hardened.replace('android:allowBackup="true"', 'android:allowBackup="false"', 1)
+    hardened = hardened.replace('                    android:largeHeap="true"\n', "", 1)
+    if 'android.permission.INTERNET' not in hardened:
+        raise ValueError("network permission is missing from the Makepad manifest")
+    manifest_source.write_text(hardened, encoding="utf-8")
+    print("Removed unused Makepad Android permissions/features; kept INTERNET and GLES.")
+
+
+if __name__ == "__main__":
+    try:
+        if len(sys.argv) != 2:
+            raise ValueError("usage: harden-makepad-android-manifest.py MAKEPAD_ROOT")
+        main(sys.argv[1])
+    except (OSError, ValueError) as error:
+        print(f"Failed to harden Makepad Android manifest: {error}", file=sys.stderr)
+        raise SystemExit(1)

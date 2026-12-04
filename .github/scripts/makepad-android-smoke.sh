@@ -25,6 +25,15 @@ adb logcat -b all -c
 manifest_path="$workspace/rust/mobile-app/artifacts/AndroidManifest.xml"
 echo "Generated manifest launcher entry:"
 grep -n -B 2 -A 8 'intent-filter' "$manifest_path" || true
+if grep -Eq 'android.permission.(READ_EXTERNAL_STORAGE|READ_MEDIA_VIDEO|READ_MEDIA_IMAGES|ACCESS_NETWORK_STATE|BLUETOOTH|BLUETOOTH_CONNECT|CAMERA|ACCESS_COARSE_LOCATION|ACCESS_FINE_LOCATION|USE_BIOMETRIC|QUERY_ALL_PACKAGES)|android.hardware.bluetooth_le|android.software.midi|android:allowBackup="true"|android:largeHeap="true"' "$manifest_path"; then
+  echo "Generated manifest still contains an unused permission, required device feature, or backup setting."
+  grep -nE 'android.permission.|android.hardware.bluetooth_le|android.software.midi|android:allowBackup|android:largeHeap' "$manifest_path" || true
+  exit 1
+fi
+grep -q 'android.permission.INTERNET' "$manifest_path" || {
+  echo "Generated manifest is missing INTERNET permission."
+  exit 1
+}
 echo "Installed package path:"
 adb shell pm path "$app_id" || true
 echo "Emulator ABI and native bridge:"
@@ -101,6 +110,11 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   kill "$logcat_pid" 2>/dev/null || true
   wait "$logcat_pid" 2>/dev/null || true
   trap - EXIT
+  if grep -Eq 'Error parsing live file|Custom panic hook|FATAL EXCEPTION|Fatal signal' "$live_log_path"; then
+    echo "Makepad reported a live-design error or crashed while rendering/navigating."
+    grep -E 'Error parsing live file|Custom panic hook|FATAL EXCEPTION|Fatal signal' "$live_log_path" | tail -n 40
+    exit 1
+  fi
   exit 0
 fi
 
