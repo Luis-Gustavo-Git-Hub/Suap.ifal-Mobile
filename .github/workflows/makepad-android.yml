@@ -33,7 +33,8 @@ jobs:
       - name: Install Makepad Android toolchain
         run: cargo makepad android --abi=aarch64 --package-name=org.ifal.suapmobile.prototype install-toolchain
       - name: Build Android app
-        run: cargo makepad android --abi=aarch64 --package-name=org.ifal.suapmobile.prototype build --manifest-path rust/mobile-app/Cargo.toml --release
+        working-directory: rust/mobile-app
+        run: cargo makepad android --abi=aarch64 --package-name=org.ifal.suapmobile.prototype build --release
       - name: Check Makepad Android UI
         run: cargo check --locked --manifest-path rust/mobile-app/Cargo.toml --bin suap-mobile
       - name: Test Rust domain
