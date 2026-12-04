@@ -10,6 +10,7 @@ on:
       - 'rust/crates/suap-storage/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - '.github/scripts/**'
       - '.github/workflows/makepad-android.yml'
   push:
     branches: [main]
@@ -21,6 +22,7 @@ on:
       - 'rust/crates/suap-storage/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - '.github/scripts/**'
       - '.github/workflows/makepad-android.yml'
 
 jobs:
