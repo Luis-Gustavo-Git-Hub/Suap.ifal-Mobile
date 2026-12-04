@@ -58,6 +58,44 @@ jobs:
           path: rust/mobile-app/target/android/makepad-android-apk/suap_mobile/apk/*.apk
           if-no-files-found: error
           retention-days: 7
+      - name: Install and launch ARM64 APK in Android 11 emulator
+        uses: reactivecircus/android-emulator-runner@v2.38.0
+        with:
+          # Android 11 x86_64 images include ARM64 native-bridge support, while
+          # keeping the emulator hardware-accelerated on this x64 runner.
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            app_id=org.ifal.suapmobile.prototype
+            apk_path="$(find rust/mobile-app/target/android/makepad-android-apk/suap_mobile/apk -maxdepth 1 -name '*.apk' -print -quit)"
+            test -n "$apk_path"
+            adb install "$apk_path"
+            adb shell monkey -p "$app_id" 1
+            for attempt in $(seq 1 30); do
+              resumed_activity="$(adb shell dumpsys activity activities | tr -d '\r' | grep -F 'mResumedActivity' | grep -F "$app_id" || true)"
+              if [ -n "$resumed_activity" ]; then
+                printf '%s\n' "$resumed_activity"
+                mkdir -p artifacts
+                adb shell screencap -p /sdcard/suap-makepad.png
+                adb pull /sdcard/suap-makepad.png artifacts/suap-makepad-emulator.png
+                exit 0
+              fi
+              sleep 1
+            done
+            adb logcat -d -t 500 | tail -n 160
+            exit 1
+      - name: Upload emulator launch screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: suap-mobile-android-emulator-smoke
+          path: artifacts/suap-makepad-emulator.png
+          if-no-files-found: warn
+          retention-days: 7
       - name: Check Makepad Android UI
         run: cargo check --locked --manifest-path rust/mobile-app/Cargo.toml --bin suap-mobile
       - name: Test Rust domain
