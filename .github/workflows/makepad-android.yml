@@ -1,0 +1,40 @@
+name: Makepad Android prototype
+
+on:
+  pull_request:
+    paths:
+      - 'rust/mobile-app/**'
+      - 'rust/crates/suap-domain/**'
+      - '.github/workflows/makepad-android.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'rust/mobile-app/**'
+      - 'rust/crates/suap-domain/**'
+      - '.github/workflows/makepad-android.yml'
+
+jobs:
+  android:
+    name: Build Makepad Android app (arm64)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Makepad build command
+        run: |
+          git clone --depth 1 https://github.com/makepad/makepad.git "$RUNNER_TEMP/makepad"
+          cargo install --path "$RUNNER_TEMP/makepad/tools/cargo_makepad" --locked
+      - name: Install Makepad Android toolchain
+        run: cargo makepad android --abi=aarch64 --package-name=org.ifal.suapmobile.prototype install-toolchain
+      - name: Build Android app
+        run: cargo makepad android --abi=aarch64 --package-name=org.ifal.suapmobile.prototype build --manifest-path rust/mobile-app/Cargo.toml --release
+      - name: Check Makepad Android UI
+        run: cargo check --locked --manifest-path rust/mobile-app/Cargo.toml --bin suap-mobile
+      - name: Test Rust domain
+        run: cargo test --locked --workspace

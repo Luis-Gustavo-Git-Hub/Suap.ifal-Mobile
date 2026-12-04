@@ -1,0 +1,16 @@
+[package]
+name = "suap-mobile"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "suap-mobile"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+makepad-widgets = { version = "1.0.0", default-features = false }
+suap-domain = { path = "../crates/suap-domain" }
+
+[workspace]

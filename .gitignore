@@ -17,3 +17,7 @@ local.properties
 .env
 debug.keystore
 /tools/
+
+# Rust build output
+/target/
+/rust/**/target/
