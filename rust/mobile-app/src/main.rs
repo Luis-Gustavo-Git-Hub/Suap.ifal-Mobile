@@ -36,8 +36,7 @@ live_design! {
         draw_bg: { color: #xe8f2ef border_radius: 999.0 }
         <Label> {
             text: "PRÉVIA COM DADOS DE EXEMPLO"
-            draw_text: { color: #x276257 }
-            text_style: { font_size: 10 }
+            draw_text: { color: #x276257 text_style: { font_size: 10 } }
         }
     }
 
@@ -75,13 +74,11 @@ live_design! {
                                 spacing: 3
                                 <Label> {
                                     text: "SUAP IFAL"
-                                    draw_text: { color: #x183d37 }
-                                    text_style: { font_size: 13 }
+                                    draw_text: { color: #x183d37 text_style: { font_size: 13 } }
                                 }
                                 <Label> {
                                     text: "ACOMPANHAMENTO ACADÊMICO"
-                                    draw_text: { color: #x71807c }
-                                    text_style: { font_size: 9 }
+                                    draw_text: { color: #x71807c text_style: { font_size: 9 } }
                                 }
                             }
                             <RoundedView> {
@@ -91,8 +88,7 @@ live_design! {
                                 draw_bg: { color: #xdcebe6 border_radius: 21.0 }
                                 <Label> {
                                     text: "IF"
-                                    draw_text: { color: #x183d37 }
-                                    text_style: { font_size: 13 }
+                                    draw_text: { color: #x183d37 text_style: { font_size: 13 } }
                                 }
                             }
                         }
@@ -104,13 +100,11 @@ live_design! {
                             spacing: 4
                             <Label> {
                                 text: "Olá, estudante"
-                                draw_text: { color: #x172b27 }
-                                text_style: { font_size: 28 }
+                                draw_text: { color: #x172b27 text_style: { font_size: 28 } }
                             }
                             <Label> {
                                 text: "Seu dia acadêmico, em um só lugar."
-                                draw_text: { color: #x71807c }
-                                text_style: { font_size: 14 }
+                                draw_text: { color: #x71807c text_style: { font_size: 14 } }
                             }
                         }
 
@@ -125,13 +119,11 @@ live_design! {
                             draw_bg: { color: #x173f39 border_radius: 22.0 }
                             <Label> {
                                 text: "PRÓXIMA AULA"
-                                draw_text: { color: #xb6d8ce }
-                                text_style: { font_size: 10 }
+                                draw_text: { color: #xb6d8ce text_style: { font_size: 10 } }
                             }
                             <Label> {
                                 text: "Matemática"
-                                draw_text: { color: #xffffff }
-                                text_style: { font_size: 23 }
+                                draw_text: { color: #xffffff text_style: { font_size: 23 } }
                             }
                             <View> {
                                 width: Fill
@@ -140,8 +132,7 @@ live_design! {
                                 spacing: 8
                                 <Label> {
                                     text: "Funções  ·  Sala 04"
-                                    draw_text: { color: #xd2e4df }
-                                    text_style: { font_size: 13 }
+                                    draw_text: { color: #xd2e4df text_style: { font_size: 13 } }
                                 }
                             }
                             <View> {
@@ -157,8 +148,7 @@ live_design! {
                                 align: { y: 0.5 }
                                 <Label> {
                                     text: "09:40  ·  começa em breve"
-                                    draw_text: { color: #xffffff }
-                                    text_style: { font_size: 13 }
+                                    draw_text: { color: #xffffff text_style: { font_size: 13 } }
                                 }
                             }
                         }
@@ -177,18 +167,15 @@ live_design! {
                                 draw_bg: { color: #xffffff border_radius: 18.0 }
                                 <Label> {
                                     text: "MÉDIA GERAL"
-                                    draw_text: { color: #x71807c }
-                                    text_style: { font_size: 9 }
+                                    draw_text: { color: #x71807c text_style: { font_size: 9 } }
                                 }
                                 average_value = <Label> {
                                     text: "8,4"
-                                    draw_text: { color: #x183d37 }
-                                    text_style: { font_size: 25 }
+                                    draw_text: { color: #x183d37 text_style: { font_size: 25 } }
                                 }
                                 <Label> {
                                     text: "Boletim atual"
-                                    draw_text: { color: #x71807c }
-                                    text_style: { font_size: 11 }
+                                    draw_text: { color: #x71807c text_style: { font_size: 11 } }
                                 }
                             }
                             <RoundedView> {
@@ -200,26 +187,22 @@ live_design! {
                                 draw_bg: { color: #xffffff border_radius: 18.0 }
                                 <Label> {
                                     text: "FREQUÊNCIA"
-                                    draw_text: { color: #x71807c }
-                                    text_style: { font_size: 9 }
+                                    draw_text: { color: #x71807c text_style: { font_size: 9 } }
                                 }
                                 <Label> {
                                     text: "92%"
-                                    draw_text: { color: #x183d37 }
-                                    text_style: { font_size: 25 }
+                                    draw_text: { color: #x183d37 text_style: { font_size: 25 } }
                                 }
                                 <Label> {
                                     text: "Neste período"
-                                    draw_text: { color: #x71807c }
-                                    text_style: { font_size: 11 }
+                                    draw_text: { color: #x71807c text_style: { font_size: 11 } }
                                 }
                             }
                         }
 
                         <Label> {
                             text: "Acesso rápido"
-                            draw_text: { color: #x172b27 }
-                            text_style: { font_size: 18 }
+                            draw_text: { color: #x172b27 text_style: { font_size: 18 } }
                         }
                         shortcut_bulletin = <Button> {
                             text: "Boletim  ·  Notas e frequência"
@@ -244,8 +227,7 @@ live_design! {
                         }
                         <Label> {
                             text: "Os dados desta tela são demonstrativos."
-                            draw_text: { color: #x89938f }
-                            text_style: { font_size: 10 }
+                            draw_text: { color: #x89938f text_style: { font_size: 10 } }
                         }
                     }
 
@@ -258,30 +240,29 @@ live_design! {
                         padding: 22
                         <Label> {
                             text: "Boletim"
-                            draw_text: { color: #x172b27 }
-                            text_style: { font_size: 28 }
+                            draw_text: { color: #x172b27 text_style: { font_size: 28 } }
                         }
                         <DemoBadge> {}
                         <SurfaceCard> {
-                            <Label> { text: "PERÍODO LETIVO" draw_text: { color: #x71807c } text_style: { font_size: 10 } }
-                            <Label> { text: "1º semestre  ·  2026" draw_text: { color: #x183d37 } text_style: { font_size: 18 } }
-                            <Label> { text: "Média geral" draw_text: { color: #x71807c } text_style: { font_size: 12 } }
-                            bulletin_average = <Label> { text: "—" draw_text: { color: #x183d37 } text_style: { font_size: 32 } }
+                            <Label> { text: "PERÍODO LETIVO" draw_text: { color: #x71807c text_style: { font_size: 10 } } }
+                            <Label> { text: "1º semestre  ·  2026" draw_text: { color: #x183d37 text_style: { font_size: 18 } } }
+                            <Label> { text: "Média geral" draw_text: { color: #x71807c text_style: { font_size: 12 } } }
+                            bulletin_average = <Label> { text: "—" draw_text: { color: #x183d37 text_style: { font_size: 32 } } }
                         }
-                        <Label> { text: "Disciplinas" draw_text: { color: #x172b27 } text_style: { font_size: 18 } }
+                        <Label> { text: "Disciplinas" draw_text: { color: #x172b27 text_style: { font_size: 18 } } }
                         <SurfaceCard> {
-                            subject_1_name = <Label> { text: "—" draw_text: { color: #x183d37 } text_style: { font_size: 15 } }
-                            subject_1_summary = <Label> { text: "Prévia de demonstração" draw_text: { color: #x71807c } text_style: { font_size: 12 } }
-                        }
-                        <SurfaceCard> {
-                            subject_2_name = <Label> { text: "—" draw_text: { color: #x183d37 } text_style: { font_size: 15 } }
-                            subject_2_summary = <Label> { text: "Prévia de demonstração" draw_text: { color: #x71807c } text_style: { font_size: 12 } }
+                            subject_1_name = <Label> { text: "—" draw_text: { color: #x183d37 text_style: { font_size: 15 } } }
+                            subject_1_summary = <Label> { text: "Prévia de demonstração" draw_text: { color: #x71807c text_style: { font_size: 12 } } }
                         }
                         <SurfaceCard> {
-                            subject_3_name = <Label> { text: "—" draw_text: { color: #x183d37 } text_style: { font_size: 15 } }
-                            subject_3_summary = <Label> { text: "Prévia de demonstração" draw_text: { color: #x71807c } text_style: { font_size: 12 } }
+                            subject_2_name = <Label> { text: "—" draw_text: { color: #x183d37 text_style: { font_size: 15 } } }
+                            subject_2_summary = <Label> { text: "Prévia de demonstração" draw_text: { color: #x71807c text_style: { font_size: 12 } } }
                         }
-                        <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x89938f } text_style: { font_size: 10 } }
+                        <SurfaceCard> {
+                            subject_3_name = <Label> { text: "—" draw_text: { color: #x183d37 text_style: { font_size: 15 } } }
+                            subject_3_summary = <Label> { text: "Prévia de demonstração" draw_text: { color: #x71807c text_style: { font_size: 12 } } }
+                        }
+                        <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x89938f text_style: { font_size: 10 } } }
                     }
 
                     schedule_page = <ScrollYView> {
@@ -291,25 +272,25 @@ live_design! {
                         flow: Down
                         spacing: 16
                         padding: 22
-                        <Label> { text: "Horários" draw_text: { color: #x172b27 } text_style: { font_size: 28 } }
+                        <Label> { text: "Horários" draw_text: { color: #x172b27 text_style: { font_size: 28 } } }
                         <DemoBadge> {}
-                        <Label> { text: "Hoje  ·  Sexta-feira" draw_text: { color: #x71807c } text_style: { font_size: 14 } }
+                        <Label> { text: "Hoje  ·  Sexta-feira" draw_text: { color: #x71807c text_style: { font_size: 14 } } }
                         <SurfaceCard> {
-                            <Label> { text: "08:00 — 09:30" draw_text: { color: #x398171 } text_style: { font_size: 11 } }
-                            <Label> { text: "Programação I" draw_text: { color: #x183d37 } text_style: { font_size: 17 } }
-                            <Label> { text: "Laboratório 02" draw_text: { color: #x71807c } text_style: { font_size: 12 } }
+                            <Label> { text: "08:00 — 09:30" draw_text: { color: #x398171 text_style: { font_size: 11 } } }
+                            <Label> { text: "Programação I" draw_text: { color: #x183d37 text_style: { font_size: 17 } } }
+                            <Label> { text: "Laboratório 02" draw_text: { color: #x71807c text_style: { font_size: 12 } } }
                         }
                         <SurfaceCard> {
-                            <Label> { text: "09:40 — 11:10" draw_text: { color: #x398171 } text_style: { font_size: 11 } }
-                            <Label> { text: "Matemática" draw_text: { color: #x183d37 } text_style: { font_size: 17 } }
-                            <Label> { text: "Sala 04" draw_text: { color: #x71807c } text_style: { font_size: 12 } }
+                            <Label> { text: "09:40 — 11:10" draw_text: { color: #x398171 text_style: { font_size: 11 } } }
+                            <Label> { text: "Matemática" draw_text: { color: #x183d37 text_style: { font_size: 17 } } }
+                            <Label> { text: "Sala 04" draw_text: { color: #x71807c text_style: { font_size: 12 } } }
                         }
                         <SurfaceCard> {
-                            <Label> { text: "11:20 — 12:50" draw_text: { color: #x398171 } text_style: { font_size: 11 } }
-                            <Label> { text: "Física" draw_text: { color: #x183d37 } text_style: { font_size: 17 } }
-                            <Label> { text: "Sala 08" draw_text: { color: #x71807c } text_style: { font_size: 12 } }
+                            <Label> { text: "11:20 — 12:50" draw_text: { color: #x398171 text_style: { font_size: 11 } } }
+                            <Label> { text: "Física" draw_text: { color: #x183d37 text_style: { font_size: 17 } } }
+                            <Label> { text: "Sala 08" draw_text: { color: #x71807c text_style: { font_size: 12 } } }
                         }
-                        <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x89938f } text_style: { font_size: 10 } }
+                        <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x89938f text_style: { font_size: 10 } } }
                     }
 
                     notices_page = <ScrollYView> {
@@ -319,20 +300,20 @@ live_design! {
                         flow: Down
                         spacing: 16
                         padding: 22
-                        <Label> { text: "Avisos" draw_text: { color: #x172b27 } text_style: { font_size: 28 } }
+                        <Label> { text: "Avisos" draw_text: { color: #x172b27 text_style: { font_size: 28 } } }
                         <DemoBadge> {}
-                        <Label> { text: "Comunicados recentes" draw_text: { color: #x71807c } text_style: { font_size: 14 } }
+                        <Label> { text: "Comunicados recentes" draw_text: { color: #x71807c text_style: { font_size: 14 } } }
                         <SurfaceCard> {
-                            <Label> { text: "ACADÊMICO  ·  HOJE" draw_text: { color: #x398171 } text_style: { font_size: 10 } }
-                            <Label> { text: "Calendário de avaliações" draw_text: { color: #x183d37 } text_style: { font_size: 16 } }
-                            <Label> { text: "Confira as datas das próximas avaliações no portal acadêmico." draw_text: { color: #x71807c } text_style: { font_size: 12 } }
+                            <Label> { text: "ACADÊMICO  ·  HOJE" draw_text: { color: #x398171 text_style: { font_size: 10 } } }
+                            <Label> { text: "Calendário de avaliações" draw_text: { color: #x183d37 text_style: { font_size: 16 } } }
+                            <Label> { text: "Confira as datas das próximas avaliações no portal acadêmico." draw_text: { color: #x71807c text_style: { font_size: 12 } } }
                         }
                         <SurfaceCard> {
-                            <Label> { text: "CAMPUS  ·  ONTEM" draw_text: { color: #x398171 } text_style: { font_size: 10 } }
-                            <Label> { text: "Funcionamento da biblioteca" draw_text: { color: #x183d37 } text_style: { font_size: 16 } }
-                            <Label> { text: "Veja os horários de atendimento desta semana." draw_text: { color: #x71807c } text_style: { font_size: 12 } }
+                            <Label> { text: "CAMPUS  ·  ONTEM" draw_text: { color: #x398171 text_style: { font_size: 10 } } }
+                            <Label> { text: "Funcionamento da biblioteca" draw_text: { color: #x183d37 text_style: { font_size: 16 } } }
+                            <Label> { text: "Veja os horários de atendimento desta semana." draw_text: { color: #x71807c text_style: { font_size: 12 } } }
                         }
-                        <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x89938f } text_style: { font_size: 10 } }
+                        <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x89938f text_style: { font_size: 10 } } }
                     }
 
                     <View> {

@@ -121,9 +121,9 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   kill "$logcat_pid" 2>/dev/null || true
   wait "$logcat_pid" 2>/dev/null || true
   trap - EXIT
-  if grep -Eq 'Android asset failed|Error parsing live file|Custom panic hook|FATAL EXCEPTION|Fatal signal' "$live_log_path"; then
+  if grep -Eq 'Android asset failed|Error parsing live file|Apply error: src/main.rs|SHADER::LINK::COMPILATION_FAILED|GL_MAX_FRAGMENT_UNIFORM|Custom panic hook|FATAL EXCEPTION|Fatal signal' "$live_log_path"; then
     echo "Makepad reported a live-design error or crashed while rendering/navigating."
-    grep -E 'Android asset failed|Error parsing live file|Custom panic hook|FATAL EXCEPTION|Fatal signal' "$live_log_path" | tail -n 40
+    grep -E 'Android asset failed|Error parsing live file|Apply error: src/main.rs|SHADER::LINK::COMPILATION_FAILED|GL_MAX_FRAGMENT_UNIFORM|Custom panic hook|FATAL EXCEPTION|Fatal signal' "$live_log_path" | tail -n 40
     exit 1
   fi
   exit 0
