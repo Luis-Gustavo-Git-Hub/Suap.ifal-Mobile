@@ -12,7 +12,8 @@ if [ ! -s "$apk_path" ]; then
   find "$workspace" -maxdepth 10 -type f -name '*.apk' -print
   exit 1
 fi
-if ! unzip -Z1 "$apk_path" | grep -q '^lib/arm64-v8a/libmakepad\.so$'; then
+arm64_library="$(unzip -Z1 "$apk_path" | grep -F 'lib/arm64-v8a/libmakepad.so' || true)"
+if [ -z "$arm64_library" ]; then
   echo "The emulator smoke APK does not contain the ARM64 Makepad library."
   unzip -Z1 "$apk_path" | grep '^lib/' || true
   exit 1
