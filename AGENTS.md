@@ -14,7 +14,7 @@
 - Valide o documento antes de persistir. Diferencie vazio explícito, dados válidos, sessão expirada e HTML incompatível. Preserve a última versão válida após falhas, favoritos na mesclagem e escopo por conta e período. Proteja commits contra respostas de uma sessão encerrada.
 - Separe SUAP, SIGAA e Google. Use validação de origem HTTPS em navegação, redirecionamentos, cookies, anexos e ações. Guarde credenciais opcionais no armazenamento seguro do sistema e mantenha senhas, cookies, tokens, matrículas e documentos fora de logs e fixtures. Mantenha gov.br e verificações em fluxo interativo.
 - Exija confirmação para ações institucionais. Após timeout de uma operação com efeitos, consulte o status antes de oferecer novo envio. Preserve o isolamento de demonstração e o controle de compartilhamento social.
-- Recrie as telas em pt-BR com os fluxos e a hierarquia visual atuais. Centralize tokens, estados, tipografia e componentes Makepad. Valide áreas seguras, teclado, retorno do Android, fonte ampliada, contraste e TalkBack em aparelho.
+- Recrie a experiência visual do zero em pt-BR: o app antigo é referência funcional, não modelo de aparência ou hierarquia de telas. Faça uma interface mobile atual, intuitiva e rápida, com navegação previsível, prioridade para as tarefas acadêmicas frequentes, composição visual própria e componentes Makepad consistentes. Centralize tokens, estados, tipografia e componentes; preserve os fluxos e regras funcionais documentados no PRD. Valide áreas seguras, teclado, retorno do Android, fonte ampliada, contraste, TalkBack e usabilidade em aparelho.
 
 ## Trabalho e verificação
 
