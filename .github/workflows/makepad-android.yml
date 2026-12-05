@@ -73,7 +73,7 @@ jobs:
           fi
           sha256sum artifacts/suap_mobile.apk
       - name: Upload Android prototype APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: suap-mobile-android-arm64
           path: rust/mobile-app/artifacts/suap_mobile.apk
@@ -104,7 +104,7 @@ jobs:
           script: bash ${{ github.workspace }}/.github/scripts/makepad-android-smoke.sh ${{ github.workspace }}
       - name: Upload emulator navigation screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: suap-mobile-android-emulator-smoke
           path: |
