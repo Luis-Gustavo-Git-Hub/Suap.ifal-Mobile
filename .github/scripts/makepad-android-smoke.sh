@@ -78,6 +78,27 @@ adb logcat -b all -v threadtime > "$live_log_path" 2>&1 &
 logcat_pid=$!
 trap 'kill "$logcat_pid" 2>/dev/null || true; wait "$logcat_pid" 2>/dev/null || true' EXIT
 
+capture_exit_info() {
+  echo "App process after failed foreground check:"
+  adb shell pidof "$app_id" || true
+  adb shell dumpsys activity exit-info "$app_id" > "$workspace/artifacts/android-exit-info.txt" 2>&1 || true
+  tail -n 80 "$workspace/artifacts/android-exit-info.txt" || true
+  adb logcat -b crash -d -v threadtime > "$workspace/artifacts/android-crash-log.txt" 2>&1 || true
+}
+
+assert_app_foreground() {
+  local step="$1"
+  local foreground
+  foreground="$(adb shell dumpsys activity activities | tr -d '\r' | grep -E 'mResumedActivity|topResumedActivity' | grep -F "$app_id" || true)"
+  if [ -z "$foreground" ]; then
+    echo "The app left the foreground $step."
+    echo "Recent Android process-exit information:"
+    capture_exit_info
+    return 1
+  fi
+  printf '%s\n' "$foreground"
+}
+
 echo "Starting resolved launcher activity: $resolved_activity"
 adb shell am force-stop "$app_id"
 start_output="$(timeout 30s adb shell am start -W -n "$resolved_activity" 2>&1 || true)"
@@ -126,13 +147,16 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
     exit 1
   fi
   # The bottom navigation sits above Android's system bar; tap its center.
-  tab_y=$((screen_height - (84 * density / 160)))
+  # The navigation row's button centers are about 36 dp above the bottom.
+  tab_y=$((screen_height - (36 * density / 160)))
   # Visit the three content tabs, then return to the dashboard to exercise all
   # four targets and confirm the home tab restores the dashboard.
   for tab in 1 2 3 0; do
+    assert_app_foreground "before tapping tab $tab" || exit 1
     tab_x=$(((2 * tab + 1) * screen_width / 8))
     adb shell input tap "$tab_x" "$tab_y"
     sleep 1
+    assert_app_foreground "after tapping tab $tab" || exit 1
     capture_screen "$workspace/artifacts/suap-makepad-tab-$tab.png"
   done
 
