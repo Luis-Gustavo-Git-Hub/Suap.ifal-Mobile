@@ -325,7 +325,7 @@ live_design! {
                         show_bg: true
                         draw_bg: { color: #xffffff }
                         tab_home = <Button> {
-                            text: "* Painel"
+                            text: "Painel"
                             width: Fill
                             height: 48
                             draw_bg: { color: #xffffff border_radius: 14.0 }
@@ -450,38 +450,6 @@ impl MatchEvent for App {
                 .widget(id!(notices_page))
                 .set_visible(cx, selected == 3);
 
-            self.ui.widget(id!(tab_home)).set_text(
-                cx,
-                if selected == 0 {
-                    "* Painel"
-                } else {
-                    "Painel"
-                },
-            );
-            self.ui.widget(id!(tab_grades)).set_text(
-                cx,
-                if selected == 1 {
-                    "* Boletim"
-                } else {
-                    "Boletim"
-                },
-            );
-            self.ui.widget(id!(tab_schedule)).set_text(
-                cx,
-                if selected == 2 {
-                    "* Horários"
-                } else {
-                    "Horários"
-                },
-            );
-            self.ui.widget(id!(tab_notices)).set_text(
-                cx,
-                if selected == 3 {
-                    "* Avisos"
-                } else {
-                    "Avisos"
-                },
-            );
         }
     }
 }
