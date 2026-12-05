@@ -56,7 +56,7 @@ class SuapMacrobenchmark {
     )
 
     @Test
-    fun friendsScrollFrameTiming() = benchmarkScreenScroll(By.text("Rede Acadêmica"), route = "friends")
+    fun friendsScrollFrameTiming() = benchmarkScreenScroll(By.textContains("Rede Acadêmica"), route = "friends")
 
     @Test
     fun horariosScrollFrameTiming() = benchmarkScreenScroll(By.textContains("Disciplina de teste"), route = "horarios")
