@@ -462,7 +462,10 @@ fn should_persist_android_diagnostic(message: &str, level: LogLevel) -> bool {
         """        android_jni::jni_set_activity(activity_handle);
         crate::log!("SUAP_DIAGNOSTIC: native Android entry started");
         std::panic::set_hook(Box::new(|info| {
-            crate::log!("Custom panic hook: {}", info);
+            let location = info.location().map(|location| {
+                format!("{}:{}:{}", location.file(), location.line(), location.column())
+            }).unwrap_or_else(|| "unknown".to_string());
+            crate::log!("SUAP_DIAGNOSTIC: rust_panic location={}", location);
         }));
         android_jni::jni_set_from_java_tx(from_java_tx);
 """,
