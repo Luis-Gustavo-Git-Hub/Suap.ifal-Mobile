@@ -71,9 +71,15 @@ def main(makepad_root):
         raise ValueError("expected Makepad's default debuggable=true setting")
     if 'android:largeHeap="true"' not in hardened:
         raise ValueError("expected Makepad's default largeHeap setting")
-    hardened = hardened.replace('android:allowBackup="true"', 'android:allowBackup="false"', 1)
+    hardened = hardened.replace(
+        'android:allowBackup="true"',
+        'android:allowBackup="false"\n                    android:extractNativeLibs="true"',
+        1,
+    )
     hardened = hardened.replace('android:debuggable="true"', 'android:debuggable="false"', 1)
     hardened = hardened.replace('                    android:largeHeap="true"\n', "", 1)
+    if hardened.count('android:extractNativeLibs="true"') != 1:
+        raise ValueError("failed to enable native library extraction in Makepad's manifest")
     if 'android.permission.INTERNET' not in hardened:
         raise ValueError("network permission is missing from the Makepad manifest")
     manifest_source.write_text(hardened, encoding="utf-8")
@@ -100,6 +106,12 @@ def main(makepad_root):
 
     android_compile_source = makepad_root / "tools/cargo_makepad/src/android/compile.rs"
     android_compile = android_compile_source.read_text(encoding="utf-8")
+    rustflags_marker = r'let cfg_flag = format!("--cfg android_target=\"{}\"", target_arch_str);'
+    rustflags_16kb = r'let cfg_flag = format!("--cfg android_target=\"{}\" -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384", target_arch_str);'
+    if android_compile.count(rustflags_marker) != 1:
+        raise ValueError("expected one Makepad Android RUSTFLAGS definition to patch for 16 KB pages")
+    android_compile = android_compile.replace(rustflags_marker, rustflags_16kb, 1)
+
     resource_marker = """    // FIX THIS PROPER
     // On quest remove most of the widget resourcse
 """
@@ -142,7 +154,7 @@ def main(makepad_root):
         android_compile.replace(resource_marker, explicit_resources + resource_marker, 1),
         encoding="utf-8",
     )
-    print("Hardened the Makepad manifest and added a direct Android font-resource fallback.")
+    print("Hardened the Makepad manifest, enabled 16 KB Android page alignment, and added a font-resource fallback.")
 
 
 if __name__ == "__main__":

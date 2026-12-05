@@ -17,6 +17,12 @@ if [ -z "$arm64_library" ]; then
   unzip -Z1 "$apk_path" | grep '^lib/' || true
   exit 1
 fi
+page_size="$(adb shell getconf PAGE_SIZE | tr -d '\r')"
+if [ "$page_size" != "16384" ]; then
+  echo "Expected a 16 KB Android emulator, but getconf PAGE_SIZE returned '$page_size'."
+  exit 1
+fi
+python3 "$workspace/.github/scripts/validate-makepad-android-16kb.py" "$apk_path"
 apk_entries="$(unzip -Z1 "$apk_path")"
 for asset in \
   assets/makepad/makepad_widgets/resources/IBMPlexSans-Text.ttf \
@@ -36,6 +42,10 @@ adb logcat -b all -c
 manifest_path="$workspace/rust/mobile-app/artifacts/AndroidManifest.xml"
 echo "Generated manifest launcher entry:"
 grep -n -B 2 -A 8 'intent-filter' "$manifest_path" || true
+if ! grep -Fq 'android:extractNativeLibs="true"' "$manifest_path"; then
+  echo "The generated manifest must extract compressed native libraries for 16 KB devices."
+  exit 1
+fi
 if grep -Eq 'android.permission.(READ_EXTERNAL_STORAGE|READ_MEDIA_VIDEO|READ_MEDIA_IMAGES|ACCESS_NETWORK_STATE|BLUETOOTH|BLUETOOTH_CONNECT|CAMERA|ACCESS_COARSE_LOCATION|ACCESS_FINE_LOCATION|USE_BIOMETRIC|QUERY_ALL_PACKAGES)|android.hardware.bluetooth_le|android.software.midi|android:allowBackup="true"|android:debuggable="true"|android:largeHeap="true"' "$manifest_path"; then
   echo "Generated manifest still contains an unused permission, required device feature, or unsafe app setting."
   grep -nE 'android.permission.|android.hardware.bluetooth_le|android.software.midi|android:allowBackup|android:debuggable|android:largeHeap' "$manifest_path" || true
