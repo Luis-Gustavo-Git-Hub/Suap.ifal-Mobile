@@ -50,6 +50,10 @@ if ! grep -Fq 'android:glEsVersion="0x00030000"' "$manifest_path"; then
   echo "The generated manifest must require GLES 3 for the Android renderer."
   exit 1
 fi
+if grep -Fq 'android:glEsVersion="0x00020000"' "$manifest_path"; then
+  echo "The generated manifest still declares GLES 2 for a GLES 3 renderer."
+  exit 1
+fi
 if grep -Eq 'android.permission.(READ_EXTERNAL_STORAGE|READ_MEDIA_VIDEO|READ_MEDIA_IMAGES|ACCESS_NETWORK_STATE|BLUETOOTH|BLUETOOTH_CONNECT|CAMERA|ACCESS_COARSE_LOCATION|ACCESS_FINE_LOCATION|USE_BIOMETRIC|QUERY_ALL_PACKAGES)|android.hardware.bluetooth_le|android.software.midi|android:allowBackup="true"|android:debuggable="true"|android:largeHeap="true"' "$manifest_path"; then
   echo "Generated manifest still contains an unused permission, required device feature, or unsafe app setting."
   grep -nE 'android.permission.|android.hardware.bluetooth_le|android.software.midi|android:allowBackup|android:debuggable|android:largeHeap' "$manifest_path" || true
