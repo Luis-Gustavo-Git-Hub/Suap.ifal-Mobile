@@ -1,0 +1,500 @@
+#!/usr/bin/env python3
+"""Add safe, automatic Android startup and renderer diagnostics to Makepad."""
+
+import sys
+from pathlib import Path
+
+
+def replace_once(source, old, new, description):
+    if source.count(old) != 1:
+        raise ValueError(f"expected exactly one {description} insertion point")
+    return source.replace(old, new, 1)
+
+
+def patch_activity(root):
+    path = root / "tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java"
+    source = path.read_text(encoding="utf-8")
+    source = replace_once(
+        source,
+        "import android.content.Context;\n",
+        """import android.content.Context;
+import android.content.ContentValues;
+import android.net.Uri;
+import android.os.Environment;
+import android.provider.MediaStore;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.lang.ref.WeakReference;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+""",
+        "diagnostic imports",
+    )
+
+    members = """    //% MAIN_ACTIVITY_BODY
+
+    private static final Object diagnosticsLock = new Object();
+    private static final long diagnosticsLimitBytes = 512 * 1024;
+    private static OutputStream diagnosticsOutput;
+    private static long diagnosticsBytes;
+    private static WeakReference<MakepadActivity> diagnosticsActivity = new WeakReference<>(null);
+    private static boolean diagnosticsExceptionHandlerInstalled;
+
+    private static final class DiagnosticsExceptionHandler implements Thread.UncaughtExceptionHandler {
+        private final Thread.UncaughtExceptionHandler previous;
+
+        DiagnosticsExceptionHandler(Thread.UncaughtExceptionHandler previous) {
+            this.previous = previous;
+        }
+
+        @Override
+        public void uncaughtException(Thread thread, Throwable error) {
+            MakepadActivity activity = null;
+            synchronized (diagnosticsLock) {
+                if (diagnosticsActivity != null) {
+                    activity = diagnosticsActivity.get();
+                }
+            }
+            if (activity != null && error != null) {
+                StringBuilder summary = new StringBuilder("JAVA_FATAL type=")
+                    .append(error.getClass().getName())
+                    .append(" thread=")
+                    .append(thread.getName());
+                StackTraceElement[] frames = error.getStackTrace();
+                for (int index = 0; index < frames.length && index < 32; index++) {
+                    summary.append("\\n at ").append(frames[index]);
+                }
+                activity.appendDiagnostic(summary.toString());
+            }
+            if (previous != null) {
+                previous.uncaughtException(thread, error);
+            }
+        }
+    }
+
+    private static void closeDiagnosticsOutput() {
+        if (diagnosticsOutput != null) {
+            try {
+                diagnosticsOutput.close();
+            } catch (IOException ignored) {
+            }
+            diagnosticsOutput = null;
+        }
+    }
+
+    private void initializeDiagnostics() {
+        synchronized (diagnosticsLock) {
+            closeDiagnosticsOutput();
+            diagnosticsBytes = 0;
+            String timestamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
+            String filename = "suap-mobile-diagnostics-" + timestamp + ".txt";
+            String location = "Documents/SUAP/" + filename;
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                Uri uri = null;
+                try {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
+                    values.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
+                    values.put(MediaStore.MediaColumns.RELATIVE_PATH,
+                        Environment.DIRECTORY_DOCUMENTS + "/SUAP/");
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                    uri = getContentResolver().insert(MediaStore.Files.getContentUri("external"), values);
+                    if (uri != null) {
+                        diagnosticsOutput = getContentResolver().openOutputStream(uri, "wa");
+                        if (diagnosticsOutput != null) {
+                            ContentValues published = new ContentValues();
+                            published.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                            getContentResolver().update(uri, published, null, null);
+                        } else {
+                            getContentResolver().delete(uri, null, null);
+                        }
+                    }
+                } catch (Exception error) {
+                    if (uri != null) {
+                        try {
+                            getContentResolver().delete(uri, null, null);
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    Log.w("SUAPDiagnostics", "Shared Documents unavailable; using app storage", error);
+                }
+            }
+
+            if (diagnosticsOutput == null) {
+                try {
+                    File base = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
+                    if (base == null) {
+                        base = new File(getFilesDir(), Environment.DIRECTORY_DOCUMENTS);
+                    }
+                    File directory = new File(base, "SUAP");
+                    if (!directory.exists() && !directory.mkdirs()) {
+                        throw new IOException("Could not create app diagnostics directory");
+                    }
+                    File output = new File(directory, filename);
+                    diagnosticsOutput = new FileOutputStream(output, false);
+                    location = output.getAbsolutePath();
+                } catch (IOException error) {
+                    Log.e("SUAPDiagnostics", "Could not create diagnostics file", error);
+                }
+            }
+
+            diagnosticsActivity = new WeakReference<>(this);
+            if (!diagnosticsExceptionHandlerInstalled) {
+                Thread.setDefaultUncaughtExceptionHandler(
+                    new DiagnosticsExceptionHandler(Thread.getDefaultUncaughtExceptionHandler()));
+                diagnosticsExceptionHandlerInstalled = true;
+            }
+            appendDiagnostic("SUAP_DIAGNOSTIC: app_start android_sdk=" + Build.VERSION.SDK_INT
+                + " release=" + Build.VERSION.RELEASE + " log_file=" + location);
+        }
+    }
+
+    public void appendDiagnostic(String message) {
+        if (message == null) {
+            return;
+        }
+        String safe = message.replace("\\0", " ").replace("\\r", "\\\\r").replace("\\n", "\\\\n");
+        if (safe.length() > 4096) {
+            safe = safe.substring(0, 4096) + " [truncated]";
+        }
+        byte[] bytes = (new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSZ", Locale.US).format(new Date())
+            + " " + safe + System.lineSeparator()).getBytes(StandardCharsets.UTF_8);
+        synchronized (diagnosticsLock) {
+            if (diagnosticsOutput == null || diagnosticsBytes + bytes.length > diagnosticsLimitBytes) {
+                return;
+            }
+            try {
+                diagnosticsOutput.write(bytes);
+                diagnosticsOutput.flush();
+                diagnosticsBytes += bytes.length;
+            } catch (IOException error) {
+                Log.w("SUAPDiagnostics", "Could not append diagnostics", error);
+                closeDiagnosticsOutput();
+            }
+        }
+    }
+
+    private MakepadSurface view;
+"""
+    source = replace_once(
+        source,
+        "    //% MAIN_ACTIVITY_BODY\n\n    private MakepadSurface view;\n",
+        members,
+        "diagnostic activity members",
+    )
+    source = replace_once(
+        source,
+        "    public MakepadSurface(Context context){\n        super(context);\n",
+        """    private void recordDiagnostic(String message) {
+        Context context = getContext();
+        if (context instanceof MakepadActivity) {
+            ((MakepadActivity) context).appendDiagnostic(message);
+        }
+    }
+
+    public MakepadSurface(Context context){
+        super(context);
+""",
+        "surface diagnostic helper",
+    )
+    source = replace_once(
+        source,
+        """    public void surfaceCreated(SurfaceHolder holder) {
+        Log.i("SAPP", "surfaceCreated");
+        Surface surface = holder.getSurface();
+""",
+        """    public void surfaceCreated(SurfaceHolder holder) {
+        Log.i("SAPP", "surfaceCreated");
+        recordDiagnostic("surface_created");
+        Surface surface = holder.getSurface();
+""",
+        "surface-created marker",
+    )
+    source = replace_once(
+        source,
+        """        Log.i("SAPP", "surfaceChanged");
+        Surface surface = holder.getSurface();
+""",
+        """        Log.i("SAPP", "surfaceChanged");
+        recordDiagnostic("surface_changed width=" + width + " height=" + height);
+        Surface surface = holder.getSurface();
+""",
+        "surface-changed marker",
+    )
+    source = replace_once(
+        source,
+        """        super.onCreate(savedInstanceState);
+        
+        this.requestWindowFeature(Window.FEATURE_NO_TITLE);
+""",
+        """        super.onCreate(savedInstanceState);
+        initializeDiagnostics();
+        appendDiagnostic("activity_onCreate");
+
+        this.requestWindowFeature(Window.FEATURE_NO_TITLE);
+""",
+        "activity onCreate marker",
+    )
+    source = replace_once(
+        source,
+        """    protected void onResume() {
+        super.onResume();
+        MakepadNative.activityOnResume();
+""",
+        """    protected void onResume() {
+        super.onResume();
+        appendDiagnostic("activity_onResume");
+        MakepadNative.activityOnResume();
+""",
+        "activity onResume marker",
+    )
+    source = replace_once(
+        source,
+        """    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        MakepadNative.activityOnWindowFocusChanged(hasFocus);
+""",
+        """    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        appendDiagnostic("window_focus=" + hasFocus);
+        MakepadNative.activityOnWindowFocusChanged(hasFocus);
+""",
+        "window focus marker",
+    )
+    path.write_text(source, encoding="utf-8")
+
+
+def patch_rust_logging(root):
+    compile_path = root / "tools/cargo_makepad/src/android/compile.rs"
+    source = compile_path.read_text(encoding="utf-8")
+    source = replace_once(
+        source,
+        '            (compiled_java_classes_dir.join("MakepadActivity$2.class").to_str().unwrap()),\n',
+        '            (compiled_java_classes_dir.join("MakepadActivity$2.class").to_str().unwrap()),\n'
+        '            (compiled_java_classes_dir.join("MakepadActivity$DiagnosticsExceptionHandler.class").to_str().unwrap()),\n',
+        "D8 diagnostics exception handler class",
+    )
+    compile_path.write_text(source, encoding="utf-8")
+
+    jni_path = root / "platform/src/os/linux/android/android_jni.rs"
+    source = jni_path.read_text(encoding="utf-8")
+    attach_marker = """pub unsafe fn attach_jni_env() -> *mut jni_sys::JNIEnv {
+    let mut env: *mut jni_sys::JNIEnv = std::ptr::null_mut();
+    let attach_current_thread = (**get_java_vm()).AttachCurrentThread.unwrap();
+
+    let res = attach_current_thread(get_java_vm(), &mut env, std::ptr::null_mut());
+    assert!(res == 0);
+
+    env
+}
+"""
+    diagnostic_writer = """
+unsafe fn clear_jni_exception(env: *mut jni_sys::JNIEnv) {
+    if let Some(check) = (**env).ExceptionCheck {
+        if check(env) != 0 {
+            if let Some(clear) = (**env).ExceptionClear {
+                clear(env);
+            }
+        }
+    }
+}
+
+pub fn append_diagnostic(message: &str) {
+    let vm = get_java_vm();
+    if vm.is_null() {
+        return;
+    }
+    unsafe {
+        let mut env: *mut jni_sys::JNIEnv = std::ptr::null_mut();
+        let Some(attach) = (**vm).AttachCurrentThread else {
+            return;
+        };
+        if attach(vm, &mut env, std::ptr::null_mut()) != 0 || env.is_null() {
+            return;
+        }
+        let activity = get_activity();
+        if activity.is_null() {
+            return;
+        }
+        let Some(get_object_class) = (**env).GetObjectClass else {
+            return;
+        };
+        let class = get_object_class(env, activity);
+        if class.is_null() {
+            clear_jni_exception(env);
+            return;
+        }
+        let Some(get_method_id) = (**env).GetMethodID else {
+            clear_jni_exception(env);
+            return;
+        };
+        let method = get_method_id(
+            env,
+            class,
+            b"appendDiagnostic\\0".as_ptr() as _,
+            b"(Ljava/lang/String;)V\\0".as_ptr() as _,
+        );
+        if method.is_null() {
+            clear_jni_exception(env);
+            if let Some(delete_local_ref) = (**env).DeleteLocalRef {
+                delete_local_ref(env, class);
+            }
+            return;
+        }
+        let Some(new_string) = (**env).NewString else {
+            clear_jni_exception(env);
+            if let Some(delete_local_ref) = (**env).DeleteLocalRef {
+                delete_local_ref(env, class);
+            }
+            return;
+        };
+        let utf16: Vec<jni_sys::jchar> = message.encode_utf16().take(4096).collect();
+        let java_message = new_string(env, utf16.as_ptr(), utf16.len() as jni_sys::jsize);
+        if java_message.is_null() {
+            clear_jni_exception(env);
+            if let Some(delete_local_ref) = (**env).DeleteLocalRef {
+                delete_local_ref(env, class);
+            }
+            return;
+        }
+        if let Some(call_void_method) = (**env).CallVoidMethod {
+            call_void_method(env, activity, method, java_message);
+        }
+        clear_jni_exception(env);
+        if let Some(delete_local_ref) = (**env).DeleteLocalRef {
+            delete_local_ref(env, java_message);
+            delete_local_ref(env, class);
+        }
+    }
+}
+"""
+    source = replace_once(
+        source,
+        attach_marker,
+        attach_marker + diagnostic_writer,
+        "JNI diagnostic writer",
+    )
+    jni_path.write_text(source, encoding="utf-8")
+
+    log_path = root / "platform/src/log.rs"
+    source = log_path.read_text(encoding="utf-8")
+    function_marker = """pub fn log_with_level(file_name:&str, line_start:u32, column_start:u32, line_end:u32, column_end:u32, message:String, level:LogLevel){
+    // lets send out our log message on the studio websocket 
+"""
+    function_start = """pub fn log_with_level(file_name:&str, line_start:u32, column_start:u32, line_end:u32, column_end:u32, message:String, level:LogLevel){
+    #[cfg(target_os = "android")]
+    let android_diagnostic = if should_persist_android_diagnostic(&message, level) {
+        Some(format!("{}:{}:{} {:?}: {}", file_name, line_start + 1, column_start + 1, level, message))
+    } else {
+        None
+    };
+
+    // lets send out our log message on the studio websocket 
+"""
+    source = replace_once(source, function_marker, function_start, "Android diagnostic log filter")
+    send_marker = """        Cx::send_studio_message(AppToStudio::LogItem(StudioLogItem{
+            file_name: file_name.to_string(),
+            line_start,
+            column_start,
+            line_end,
+            column_end,
+            message,
+            explanation: None,
+            level
+        }));
+    }
+}
+"""
+    send_replacement = """        Cx::send_studio_message(AppToStudio::LogItem(StudioLogItem{
+            file_name: file_name.to_string(),
+            line_start,
+            column_start,
+            line_end,
+            column_end,
+            message,
+            explanation: None,
+            level
+        }));
+    }
+
+    #[cfg(target_os = "android")]
+    if let Some(diagnostic) = android_diagnostic {
+        crate::os::linux::android::android_jni::append_diagnostic(&diagnostic);
+    }
+}
+"""
+    source = replace_once(source, send_marker, send_replacement, "Android diagnostic log sink")
+    source += """
+
+#[cfg(target_os = "android")]
+fn should_persist_android_diagnostic(message: &str, level: LogLevel) -> bool {
+    let message = message.to_ascii_lowercase();
+    if message.contains("suap_diagnostic") || message.contains("panic") {
+        return true;
+    }
+    matches!(level, LogLevel::Error | LogLevel::Panic)
+        && ["egl", "gles", "opengl", "shader", "surface", "gl_", "renderer", "graphics"]
+            .iter()
+            .any(|marker| message.contains(marker))
+}
+"""
+    log_path.write_text(source, encoding="utf-8")
+
+    android_path = root / "platform/src/os/linux/android/android.rs"
+    source = android_path.read_text(encoding="utf-8")
+    source = replace_once(
+        source,
+        """        std::panic::set_hook(Box::new(|info| {
+            crate::log!("Custom panic hook: {}", info);
+        }));
+        
+        android_jni::jni_set_activity(activity_handle);
+        android_jni::jni_set_from_java_tx(from_java_tx);
+""",
+        """        android_jni::jni_set_activity(activity_handle);
+        crate::log!("SUAP_DIAGNOSTIC: native Android entry started");
+        std::panic::set_hook(Box::new(|info| {
+            crate::log!("Custom panic hook: {}", info);
+        }));
+        android_jni::jni_set_from_java_tx(from_java_tx);
+""",
+        "Android panic hook order",
+    )
+    source = replace_once(
+        source,
+        """            let mut cx = startup();
+            cx.android_load_dependencies();
+            let mut libegl = LibEgl::try_load().expect("Cant load LibEGL");
+""",
+        """            crate::log!("SUAP_DIAGNOSTIC: app startup callback entered");
+            let mut cx = startup();
+            cx.android_load_dependencies();
+            crate::log!("SUAP_DIAGNOSTIC: loading EGL library");
+            let mut libegl = LibEgl::try_load().expect("Cant load LibEGL");
+""",
+        "Android startup stage markers",
+    )
+    android_path.write_text(source, encoding="utf-8")
+
+
+def main(makepad_root):
+    root = Path(makepad_root)
+    patch_activity(root)
+    patch_rust_logging(root)
+    print("Enabled bounded Android startup, renderer, and panic logs in Documents/SUAP.")
+
+
+if __name__ == "__main__":
+    try:
+        if len(sys.argv) != 2:
+            raise ValueError("usage: patch-makepad-android-diagnostics.py MAKEPAD_ROOT")
+        main(sys.argv[1])
+    except (OSError, ValueError) as error:
+        print(f"Failed to patch Makepad Android diagnostics: {error}", file=sys.stderr)
+        raise SystemExit(1)
+
