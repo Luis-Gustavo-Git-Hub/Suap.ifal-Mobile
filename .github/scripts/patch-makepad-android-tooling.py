@@ -71,12 +71,33 @@ def main(makepad_root):
         raise ValueError("expected Makepad's default debuggable=true setting")
     if 'android:largeHeap="true"' not in hardened:
         raise ValueError("expected Makepad's default largeHeap setting")
-    hardened = hardened.replace('android:allowBackup="true"', 'android:allowBackup="false"', 1)
+    hardened = hardened.replace(
+        'android:allowBackup="true"',
+        'android:allowBackup="false"\n                    android:extractNativeLibs="true"',
+        1,
+    )
     hardened = hardened.replace('android:debuggable="true"', 'android:debuggable="false"', 1)
     hardened = hardened.replace('                    android:largeHeap="true"\n', "", 1)
+    if hardened.count('android:extractNativeLibs="true"') != 1:
+        raise ValueError("failed to enable native library extraction in Makepad's manifest")
     if 'android.permission.INTERNET' not in hardened:
         raise ValueError("network permission is missing from the Makepad manifest")
     manifest_source.write_text(hardened, encoding="utf-8")
+
+    sdk_source = makepad_root / "tools/cargo_makepad/src/android/sdk.rs"
+    sdk = sdk_source.read_text(encoding="utf-8")
+    ndk_replacements = (
+        ('ndk_version_full: "25.2.9519653"', 'ndk_version_full: "28.2.13676358"'),
+        ("android-ndk-r25c", "android-ndk-r28c"),
+        ("AndroidNDK9519653.app", "AndroidNDK13676358.app"),
+    )
+    for old, new in ndk_replacements:
+        if old not in sdk:
+            raise ValueError(f"expected the pinned Makepad Android NDK reference {old!r}")
+        sdk = sdk.replace(old, new)
+    if "25.2.9519653" in sdk or "android-ndk-r25c" in sdk:
+        raise ValueError("Makepad Android toolchain still references NDK r25c")
+    sdk_source.write_text(sdk, encoding="utf-8")
 
     utils_source = makepad_root / "tools/cargo_makepad/src/utils.rs"
     utils = utils_source.read_text(encoding="utf-8")
@@ -100,6 +121,12 @@ def main(makepad_root):
 
     android_compile_source = makepad_root / "tools/cargo_makepad/src/android/compile.rs"
     android_compile = android_compile_source.read_text(encoding="utf-8")
+    rustflags_marker = r'let cfg_flag = format!("--cfg android_target=\"{}\"", target_arch_str);'
+    rustflags_16kb = r'let cfg_flag = format!("--cfg android_target=\"{}\" -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384", target_arch_str);'
+    if android_compile.count(rustflags_marker) != 1:
+        raise ValueError("expected one Makepad Android RUSTFLAGS definition to patch for 16 KB pages")
+    android_compile = android_compile.replace(rustflags_marker, rustflags_16kb, 1)
+
     resource_marker = """    // FIX THIS PROPER
     // On quest remove most of the widget resourcse
 """
@@ -142,7 +169,7 @@ def main(makepad_root):
         android_compile.replace(resource_marker, explicit_resources + resource_marker, 1),
         encoding="utf-8",
     )
-    print("Hardened the Makepad manifest and added a direct Android font-resource fallback.")
+    print("Hardened the Makepad manifest, upgraded to NDK r28c, enabled 16 KB alignment, and added a font-resource fallback.")
 
 
 if __name__ == "__main__":

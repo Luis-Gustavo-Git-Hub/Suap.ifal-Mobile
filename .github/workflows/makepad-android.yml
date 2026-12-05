@@ -88,15 +88,19 @@ jobs:
           else
             echo "KVM is unavailable on this runner; the emulator will use software acceleration."
           fi
-      - name: Install ARM64 APK in Android 11 x86_64 emulator
+      - name: Install ARM64 APK in Android 15 16 KB x86_64 emulator
         uses: reactivecircus/android-emulator-runner@v2.38.0
         with:
-          # Google APIs x86_64 images include the ARM64 native bridge. The
-          # artifact stays ARM64; this is the available hosted emulator.
-          api-level: 30
-          target: google_apis
+          # The 16 KB Google APIs x86_64 image includes ARM64 native translation.
+          # This exercises the ARM64 APK with the page size used by newer Android devices.
+          api-level: 35
+          target: google_apis_ps16k
           arch: x86_64
           profile: pixel_2
+          # Google APIs plus ARM64 translation can exhaust the default AVD
+          # memory before the native app finishes its navigation smoke test.
+          ram-size: 4096M
+          channel: stable
           emulator-boot-timeout: 600
           disable-animations: true
           # The action executes each line of `script` in a separate process.
