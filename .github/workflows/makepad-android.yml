@@ -44,6 +44,7 @@ jobs:
           git clone --depth 1 --branch 1.0.0 https://github.com/makepad/makepad.git "$RUNNER_TEMP/makepad"
           test "$(git -C "$RUNNER_TEMP/makepad" rev-parse HEAD)" = "6a6466341c228c0f308a5992bd25ae9bbfed5a3c"
           python3 "$GITHUB_WORKSPACE/.github/scripts/patch-makepad-android-tooling.py" "$RUNNER_TEMP/makepad"
+          python3 "$GITHUB_WORKSPACE/.github/scripts/patch-makepad-android-diagnostics.py" "$RUNNER_TEMP/makepad"
           cargo install --path "$RUNNER_TEMP/makepad/tools/cargo_makepad" --locked
       - name: Install Makepad Android toolchain
         run: cargo makepad android --abi=aarch64 --package-name=org.ifal.suapmobile.prototype install-toolchain
@@ -118,6 +119,7 @@ jobs:
             artifacts/android-logcat-live.txt
             artifacts/android-crash-log.txt
             artifacts/android-exit-info.txt
+            artifacts/suap-mobile-diagnostics.txt
             artifacts/tombstones/
           if-no-files-found: warn
           retention-days: 7
