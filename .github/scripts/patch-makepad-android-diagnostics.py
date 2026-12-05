@@ -2,6 +2,7 @@
 """Add safe, automatic Android startup and renderer diagnostics to Makepad."""
 
 import sys
+import os
 from pathlib import Path
 
 
@@ -269,8 +270,8 @@ import java.util.Locale;
     path.write_text(source, encoding="utf-8")
 
 
-def patch_rust_logging(root):
-    compile_path = root / "tools/cargo_makepad/src/android/compile.rs"
+def patch_d8_diagnostics_class(makepad_root):
+    compile_path = makepad_root / "tools/cargo_makepad/src/android/compile.rs"
     source = compile_path.read_text(encoding="utf-8")
     source = replace_once(
         source,
@@ -281,7 +282,9 @@ def patch_rust_logging(root):
     )
     compile_path.write_text(source, encoding="utf-8")
 
-    jni_path = root / "platform/src/os/linux/android/android_jni.rs"
+
+def patch_rust_logging(platform_root):
+    jni_path = platform_root / "src/os/linux/android/android_jni.rs"
     source = jni_path.read_text(encoding="utf-8")
     attach_marker = """pub unsafe fn attach_jni_env() -> *mut jni_sys::JNIEnv {
     let mut env: *mut jni_sys::JNIEnv = std::ptr::null_mut();
@@ -381,7 +384,7 @@ pub fn append_diagnostic(message: &str) {
     )
     jni_path.write_text(source, encoding="utf-8")
 
-    log_path = root / "platform/src/log.rs"
+    log_path = platform_root / "src/log.rs"
     source = log_path.read_text(encoding="utf-8")
     function_marker = """pub fn log_with_level(file_name:&str, line_start:u32, column_start:u32, line_end:u32, column_end:u32, message:String, level:LogLevel){
     // lets send out our log message on the studio websocket 
@@ -445,7 +448,7 @@ fn should_persist_android_diagnostic(message: &str, level: LogLevel) -> bool {
 """
     log_path.write_text(source, encoding="utf-8")
 
-    android_path = root / "platform/src/os/linux/android/android.rs"
+    android_path = platform_root / "src/os/linux/android/android.rs"
     source = android_path.read_text(encoding="utf-8")
     source = replace_once(
         source,
@@ -485,15 +488,33 @@ fn should_persist_android_diagnostic(message: &str, level: LogLevel) -> bool {
 def main(makepad_root):
     root = Path(makepad_root)
     patch_activity(root)
-    patch_rust_logging(root)
+    patch_d8_diagnostics_class(root)
+    patch_rust_logging(root / "platform")
     print("Enabled bounded Android startup, renderer, and panic logs in Documents/SUAP.")
+
+
+def patch_cargo_registry():
+    cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
+    platform_sources = sorted(cargo_home.glob("registry/src/*/makepad-platform-1.0.0"))
+    if len(platform_sources) != 1:
+        raise ValueError(
+            "expected exactly one fetched makepad-platform 1.0.0 registry source under "
+            f"{cargo_home}, found {len(platform_sources)}; run cargo fetch first"
+        )
+    patch_rust_logging(platform_sources[0])
+    print(f"Patched Rust diagnostics in {platform_sources[0]}.")
 
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) != 2:
-            raise ValueError("usage: patch-makepad-android-diagnostics.py MAKEPAD_ROOT")
-        main(sys.argv[1])
+        if len(sys.argv) == 2 and sys.argv[1] == "--registry":
+            patch_cargo_registry()
+        elif len(sys.argv) == 2:
+            main(sys.argv[1])
+        else:
+            raise ValueError(
+                "usage: patch-makepad-android-diagnostics.py MAKEPAD_ROOT | --registry"
+            )
     except (OSError, ValueError) as error:
         print(f"Failed to patch Makepad Android diagnostics: {error}", file=sys.stderr)
         raise SystemExit(1)
