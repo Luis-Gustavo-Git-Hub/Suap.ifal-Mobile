@@ -1,0 +1,20 @@
+[workspace]
+resolver = "2"
+members = [
+    "rust/crates/suap-application",
+    "rust/crates/suap-domain",
+    "rust/crates/suap-integrations",
+    "rust/crates/suap-storage",
+]
+exclude = ["rust/mobile-app"]
+
+[workspace.package]
+edition = "2021"
+license = "GPL-3.0-only"
+rust-version = "1.78"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = "warn"

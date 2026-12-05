@@ -45,7 +45,10 @@ class BaselineProfileGenerator {
             BenchmarkTestData.clickTextContaining(device, "Boletim Escolar")
             assertTrue(
                 "Boletim did not show the seeded subject row",
-                device.wait(Until.hasObject(By.text("1 disciplinas")), APP_READY_TIMEOUT_MS)
+                device.wait(
+                    Until.hasObject(By.textContains("Programação de Sistemas Distribuídos")),
+                    APP_READY_TIMEOUT_MS
+                )
             )
             assertTrue(
                 "Boletim did not render the seeded subject name",
@@ -63,10 +66,10 @@ class BaselineProfileGenerator {
             pressHome()
             startActivityAndWait()
             BenchmarkTestData.waitForDashboard(device)
-            BenchmarkTestData.clickText(device, "Estatística")
+            BenchmarkTestData.clickText(device, "Estatísticas")
             assertTrue(
                 "Statistics screen did not open",
-                device.wait(Until.hasObject(By.text("Seu resumo acadêmico")), APP_READY_TIMEOUT_MS)
+                device.wait(Until.hasObject(By.text("Seu desempenho acadêmico")), APP_READY_TIMEOUT_MS)
             )
             assertTrue(
                 "Statistics did not render the seeded subject metrics",

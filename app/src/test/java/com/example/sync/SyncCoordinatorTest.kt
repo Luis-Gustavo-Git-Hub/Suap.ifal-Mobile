@@ -72,4 +72,35 @@ class SyncCoordinatorTest {
         assertFalse(owner.lastSyncedAt.value.containsKey(SyncModule.CALENDAR))
         scope.cancel()
     }
+
+    @Test fun changingCredentialsCancelsOldWorkAndInvalidatesItsSession() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val gate = CompletableDeferred<Unit>()
+        val owner = SyncCoordinator { 0 }
+        owner.bind(scope) { gate.await(); emptyMap() }
+        owner.sessionAccepted()
+        val oldVersion = owner.sessionVersion
+        owner.parsed(true)
+
+        owner.credentialsChanged()
+        gate.complete(Unit)
+        yield()
+
+        assertTrue(owner.sessionVersion > oldVersion)
+        assertEquals(SyncState.Idle, owner.state.value)
+        assertFalse(owner.onSessionRejected(oldVersion))
+        scope.cancel()
+    }
+
+    @Test fun resetInvalidatesLateSessionResponses() = runBlocking {
+        val owner = SyncCoordinator { 0 }
+        owner.sessionAccepted()
+        val oldVersion = owner.sessionVersion
+
+        owner.reset()
+
+        assertTrue(owner.sessionVersion > oldVersion)
+        assertEquals(SyncState.Idle, owner.state.value)
+        assertFalse(owner.onSessionRejected(oldVersion))
+    }
 }

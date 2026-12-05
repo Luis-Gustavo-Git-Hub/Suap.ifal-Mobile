@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+workspace="${1:?GitHub workspace path required}"
+cd "$workspace"
+
+app_id=org.ifal.suapmobile.prototype
+apk_path="$workspace/rust/mobile-app/artifacts/suap_mobile.apk"
+if [ ! -s "$apk_path" ]; then
+  echo "Aligned release APK not found at $apk_path. APK files visible in the workspace:"
+  find "$workspace/rust/mobile-app/target" -maxdepth 12 -type f -name '*.apk' -print
+  exit 1
+fi
+arm64_library="$(unzip -Z1 "$apk_path" | grep -F 'lib/arm64-v8a/libmakepad.so' || true)"
+if [ -z "$arm64_library" ]; then
+  echo "The emulator smoke APK does not contain the ARM64 Makepad library."
+  unzip -Z1 "$apk_path" | grep '^lib/' || true
+  exit 1
+fi
+apk_entries="$(unzip -Z1 "$apk_path")"
+for asset in \
+  assets/makepad/makepad_widgets/resources/IBMPlexSans-Text.ttf \
+  assets/makepad/makepad_fonts_emoji/resources/NotoColorEmoji.ttf \
+  assets/makepad/makepad_fonts_chinese_regular/resources/LXGWWenKaiRegular.ttf \
+  assets/makepad/makepad_fonts_chinese_regular_2/resources/LXGWWenKaiRegular.ttf.2; do
+  if ! grep -Fxq "$asset" <<<"$apk_entries"; then
+    echo "Makepad APK is missing a required font asset: $asset"
+    exit 1
+  fi
+done
+
+echo "Installing aligned release APK: $apk_path"
+sha256sum "$apk_path"
+adb install "$apk_path"
+adb logcat -b all -c
+manifest_path="$workspace/rust/mobile-app/artifacts/AndroidManifest.xml"
+echo "Generated manifest launcher entry:"
+grep -n -B 2 -A 8 'intent-filter' "$manifest_path" || true
+if grep -Eq 'android.permission.(READ_EXTERNAL_STORAGE|READ_MEDIA_VIDEO|READ_MEDIA_IMAGES|ACCESS_NETWORK_STATE|BLUETOOTH|BLUETOOTH_CONNECT|CAMERA|ACCESS_COARSE_LOCATION|ACCESS_FINE_LOCATION|USE_BIOMETRIC|QUERY_ALL_PACKAGES)|android.hardware.bluetooth_le|android.software.midi|android:allowBackup="true"|android:debuggable="true"|android:largeHeap="true"' "$manifest_path"; then
+  echo "Generated manifest still contains an unused permission, required device feature, or unsafe app setting."
+  grep -nE 'android.permission.|android.hardware.bluetooth_le|android.software.midi|android:allowBackup|android:debuggable|android:largeHeap' "$manifest_path" || true
+  exit 1
+fi
+grep -q 'android.permission.INTERNET' "$manifest_path" || {
+  echo "Generated manifest is missing INTERNET permission."
+  exit 1
+}
+echo "Installed package path:"
+adb shell pm path "$app_id" || true
+echo "Emulator ABI and native bridge:"
+adb shell getprop ro.product.cpu.abi || true
+adb shell getprop ro.dalvik.vm.native.bridge || true
+echo "Package-manager launcher resolution:"
+resolver_output="$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$app_id" 2>&1 || true)"
+printf '%s\n' "$resolver_output"
+echo "Installed activity records:"
+adb shell dumpsys package "$app_id" | grep -E -C 2 'Activity|MAIN|LAUNCHER|MakepadApp' | head -n 80 || true
+
+resolved_activity="$(printf '%s\n' "$resolver_output" | grep -E '^[[:alnum:]_.]+/[[:alnum:]_.$]+' | tail -n 1 | tr -d '\r')"
+if [ -z "$resolved_activity" ]; then
+  echo "Package Manager did not return a launchable activity for $app_id."
+  exit 1
+fi
+
+mkdir -p "$workspace/artifacts"
+live_log_path="$workspace/artifacts/android-logcat-live.txt"
+adb logcat -b all -v threadtime > "$live_log_path" 2>&1 &
+logcat_pid=$!
+trap 'kill "$logcat_pid" 2>/dev/null || true; wait "$logcat_pid" 2>/dev/null || true' EXIT
+
+echo "Starting resolved launcher activity: $resolved_activity"
+adb shell am force-stop "$app_id"
+start_output="$(timeout 30s adb shell am start -W -n "$resolved_activity" 2>&1 || true)"
+printf 'Activity start result:\n%s\n' "$start_output"
+
+for attempt in $(seq 1 30); do
+  resumed_activity="$(adb shell dumpsys activity activities | tr -d '\r' | grep -E 'mResumedActivity|topResumedActivity' | grep -F "$app_id" || true)"
+  focused_window="$(adb shell dumpsys window windows | tr -d '\r' | grep -E 'mCurrentFocus|mFocusedApp' | grep -F "$app_id" || true)"
+  if [ -n "$resumed_activity" ] || [ -n "$focused_window" ]; then
+    printf '%s\n%s\n' "$resumed_activity" "$focused_window"
+    break
+  fi
+  sleep 1
+done
+
+if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
+  capture_screen() {
+    local destination="$1"
+    adb shell screencap -p /sdcard/suap-makepad.png
+    adb pull /sdcard/suap-makepad.png "$destination" >/dev/null
+  }
+
+  initial_screen="$workspace/artifacts/suap-makepad-emulator.png"
+  initial_rendered=false
+  for attempt in $(seq 1 12); do
+    capture_screen "$initial_screen"
+    if python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+      --check-nonblank "$initial_screen" >/dev/null 2>&1; then
+      initial_rendered=true
+      break
+    fi
+    echo "Waiting for the first Makepad frame ($attempt/12)."
+    sleep 1
+  done
+  if [ "$initial_rendered" != true ]; then
+    echo "Makepad did not render its initial screen after launch."
+    exit 1
+  fi
+
+  screen_size="$(adb shell wm size | tr -d '\r' | awk -F': ' '/Physical size/ { print $2 }' | tail -n 1)"
+  density="$(adb shell wm density | tr -d '\r' | awk -F': ' '/Physical density/ { print $2 }' | tail -n 1)"
+  screen_width="${screen_size%x*}"
+  screen_height="${screen_size#*x}"
+  if [[ ! "$screen_width" =~ ^[0-9]+$ || ! "$screen_height" =~ ^[0-9]+$ || ! "$density" =~ ^[0-9]+$ ]]; then
+    echo "Could not read emulator dimensions/density: size='$screen_size' density='$density'"
+    exit 1
+  fi
+  # The bottom navigation sits above Android's system bar; tap its center.
+  tab_y=$((screen_height - (84 * density / 160)))
+  # Visit the three content tabs, then return to the dashboard to exercise all
+  # four targets and confirm the home tab restores the dashboard.
+  for tab in 1 2 3 0; do
+    tab_x=$(((2 * tab + 1) * screen_width / 8))
+    adb shell input tap "$tab_x" "$tab_y"
+    sleep 1
+    capture_screen "$workspace/artifacts/suap-makepad-tab-$tab.png"
+  done
+
+  python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+    "$initial_screen" \
+    "$workspace/artifacts/suap-makepad-tab-0.png" \
+    "$workspace/artifacts/suap-makepad-tab-1.png" \
+    "$workspace/artifacts/suap-makepad-tab-2.png" \
+    "$workspace/artifacts/suap-makepad-tab-3.png"
+
+  kill "$logcat_pid" 2>/dev/null || true
+  wait "$logcat_pid" 2>/dev/null || true
+  trap - EXIT
+  if grep -Eq 'Android asset failed|Error parsing live file|Apply error: src/main.rs|SHADER::LINK::COMPILATION_FAILED|GL_MAX_FRAGMENT_UNIFORM|Custom panic hook|FATAL EXCEPTION|Fatal signal' "$live_log_path"; then
+    echo "Makepad reported a live-design error or crashed while rendering/navigating."
+    grep -E 'Android asset failed|Error parsing live file|Apply error: src/main.rs|SHADER::LINK::COMPILATION_FAILED|GL_MAX_FRAGMENT_UNIFORM|Custom panic hook|FATAL EXCEPTION|Fatal signal' "$live_log_path" | tail -n 40
+    exit 1
+  fi
+  exit 0
+fi
+
+echo "No foreground activity detected for $app_id."
+echo "App process:"
+adb shell pidof "$app_id" || true
+echo "Emulator ABI:"
+adb shell getprop ro.product.cpu.abi || true
+adb shell getprop ro.product.cpu.abilist || true
+echo "Recent process exit info:"
+adb shell dumpsys activity exit-info "$app_id" > "$workspace/artifacts/android-exit-info.txt" 2>&1 || true
+tail -n 80 "$workspace/artifacts/android-exit-info.txt" || true
+echo "Capturing Android logs before collecting root-only tombstones."
+kill "$logcat_pid" 2>/dev/null || true
+wait "$logcat_pid" 2>/dev/null || true
+trap - EXIT
+adb logcat -b all -d -v threadtime > "$workspace/artifacts/android-logcat.txt" 2>&1 || true
+adb logcat -b crash -d -v threadtime > "$workspace/artifacts/android-crash-log.txt" 2>&1 || true
+echo "Native tombstones:"
+mkdir -p "$workspace/artifacts/tombstones"
+adb root 2>&1 || true
+adb pull /data/tombstones "$workspace/artifacts/tombstones" 2>&1 || true
+echo "Matching activity/window state:"
+adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity|org\.ifal\.suapmobile' || true
+adb shell dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp|org\.ifal\.suapmobile' || true
+adb shell dumpsys package "$app_id" | grep -E -C 2 'Activity|MAIN|LAUNCHER|MakepadApp' | head -n 80 || true
+echo "Relevant Android logcat entries:"
+grep -E 'AndroidRuntime|FATAL EXCEPTION|Fatal signal|am_crash|am_proc_died|org\.ifal\.suapmobile|ActivityTaskManager|libmakepad|linker|EGL' "$workspace/artifacts/android-logcat.txt" | tail -n 300 || true
+echo "Full Android logs saved to artifacts/android-logcat*.txt"
+exit 1
