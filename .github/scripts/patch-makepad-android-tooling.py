@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Harden the pinned Makepad Android manifest and resource packager."""
+"""Harden the pinned Makepad Android toolchain and EGL setup."""
 
 import re
 import sys
@@ -65,6 +65,14 @@ def main(makepad_root):
         raise ValueError("expected Makepad's default <queries> block")
 
     hardened = "".join(kept_lines)
+    gles2_requirement = '<uses-feature android:glEsVersion="0x00020000" android:required="true"/>'
+    if hardened.count(gles2_requirement) != 1:
+        raise ValueError("expected Makepad's default OpenGL ES 2 requirement")
+    hardened = hardened.replace(
+        gles2_requirement,
+        '<uses-feature android:glEsVersion="0x00030000" android:required="true"/>',
+        1,
+    )
     if 'android:allowBackup="true"' not in hardened:
         raise ValueError("expected Makepad's default allowBackup=true setting")
     if 'android:debuggable="true"' not in hardened:
@@ -98,6 +106,56 @@ def main(makepad_root):
     if "25.2.9519653" in sdk or "android-ndk-r25c" in sdk:
         raise ValueError("Makepad Android toolchain still references NDK r25c")
     sdk_source.write_text(sdk, encoding="utf-8")
+
+    egl_source_path = makepad_root / "platform/src/os/linux/egl_sys.rs"
+    egl_source = egl_source_path.read_text(encoding="utf-8")
+    old_egl_config = """    #[rustfmt::skip]
+    let cfg_attributes = vec![
+        EGL_SURFACE_TYPE,
+        EGL_WINDOW_BIT,
+        EGL_RED_SIZE,
+        8,
+        EGL_GREEN_SIZE,
+        8,
+        EGL_BLUE_SIZE,
+        8,
+        EGL_ALPHA_SIZE,
+        0,
+        EGL_DEPTH_SIZE,
+        24,
+        EGL_STENCIL_SIZE,
+        0,
+        EGL_NONE,
+    ];"""
+    new_egl_config = """    #[cfg(use_gles_3)]
+    let renderable_type = EGL_OPENGL_ES3_BIT_KHR;
+    #[cfg(not(use_gles_3))]
+    let renderable_type = EGL_OPENGL_ES2_BIT;
+    #[rustfmt::skip]
+    let cfg_attributes = vec![
+        EGL_SURFACE_TYPE,
+        EGL_WINDOW_BIT,
+        EGL_RED_SIZE,
+        8,
+        EGL_GREEN_SIZE,
+        8,
+        EGL_BLUE_SIZE,
+        8,
+        EGL_ALPHA_SIZE,
+        0,
+        EGL_RENDERABLE_TYPE,
+        renderable_type,
+        EGL_DEPTH_SIZE,
+        24,
+        EGL_STENCIL_SIZE,
+        0,
+        EGL_NONE,
+    ];"""
+    if egl_source.count(old_egl_config) != 1:
+        raise ValueError("expected one Makepad Android EGL config selection to patch")
+    egl_source_path.write_text(
+        egl_source.replace(old_egl_config, new_egl_config, 1), encoding="utf-8"
+    )
 
     utils_source = makepad_root / "tools/cargo_makepad/src/utils.rs"
     utils = utils_source.read_text(encoding="utf-8")
@@ -169,7 +227,10 @@ def main(makepad_root):
         android_compile.replace(resource_marker, explicit_resources + resource_marker, 1),
         encoding="utf-8",
     )
-    print("Hardened the Makepad manifest, upgraded to NDK r28c, enabled 16 KB alignment, and added a font-resource fallback.")
+    print(
+        "Hardened the Makepad manifest, EGL/GLES config, NDK r28c, "
+        "16 KB alignment, and font-resource packaging."
+    )
 
 
 if __name__ == "__main__":
