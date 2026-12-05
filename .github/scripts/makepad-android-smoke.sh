@@ -146,6 +146,28 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
     exit 1
   fi
 
+  diagnostics_path="$(adb shell 'find /sdcard/Documents/SUAP -maxdepth 1 -type f -name "suap-mobile-diagnostics-*.txt" -print 2>/dev/null | sort | tail -n 1' | tr -d '\r')"
+  if [ -z "$diagnostics_path" ]; then
+    echo "The app did not create its diagnostics file in Documents/SUAP."
+    adb shell ls -la /sdcard/Documents/SUAP 2>&1 || true
+    exit 1
+  fi
+  echo "App diagnostics file: $diagnostics_path"
+  adb pull "$diagnostics_path" "$workspace/artifacts/suap-mobile-diagnostics.txt" >/dev/null
+  diagnostics_content="$(adb shell cat "$diagnostics_path" | tr -d '\r')"
+  for marker in \
+    'SUAP_DIAGNOSTIC: app_start' \
+    'activity_onCreate' \
+    'SUAP_DIAGNOSTIC: native Android entry started' \
+    'surface_created'; do
+    if ! grep -Fq "$marker" <<<"$diagnostics_content"; then
+      echo "The diagnostics file is missing the startup marker: $marker"
+      cat "$workspace/artifacts/suap-mobile-diagnostics.txt"
+      exit 1
+    fi
+  done
+  echo "Automatic Documents diagnostics passed: Activity, native startup, and surface markers were recorded."
+
   screen_size="$(adb shell wm size | tr -d '\r' | awk -F': ' '/Physical size/ { print $2 }' | tail -n 1)"
   density="$(adb shell wm density | tr -d '\r' | awk -F': ' '/Physical density/ { print $2 }' | tail -n 1)"
   screen_width="${screen_size%x*}"
