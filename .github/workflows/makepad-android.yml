@@ -46,6 +46,10 @@ jobs:
           python3 "$GITHUB_WORKSPACE/.github/scripts/patch-makepad-android-tooling.py" "$RUNNER_TEMP/makepad"
           python3 "$GITHUB_WORKSPACE/.github/scripts/patch-makepad-android-diagnostics.py" "$RUNNER_TEMP/makepad"
           cargo install --path "$RUNNER_TEMP/makepad/tools/cargo_makepad" --locked
+      - name: Patch the Makepad Rust crate used by the app
+        run: |
+          cargo fetch --locked --manifest-path rust/mobile-app/Cargo.toml --target aarch64-linux-android
+          python3 "$GITHUB_WORKSPACE/.github/scripts/patch-makepad-android-diagnostics.py" --registry
       - name: Install Makepad Android toolchain
         run: cargo makepad android --abi=aarch64 --package-name=org.ifal.suapmobile.prototype install-toolchain
       - name: Build Android app
