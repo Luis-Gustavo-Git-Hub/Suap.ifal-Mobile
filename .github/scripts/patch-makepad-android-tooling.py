@@ -84,6 +84,21 @@ def main(makepad_root):
         raise ValueError("network permission is missing from the Makepad manifest")
     manifest_source.write_text(hardened, encoding="utf-8")
 
+    sdk_source = makepad_root / "tools/cargo_makepad/src/android/sdk.rs"
+    sdk = sdk_source.read_text(encoding="utf-8")
+    ndk_replacements = (
+        ('ndk_version_full: "25.2.9519653"', 'ndk_version_full: "28.2.13676358"'),
+        ("android-ndk-r25c", "android-ndk-r28c"),
+        ("AndroidNDK9519653.app", "AndroidNDK13676358.app"),
+    )
+    for old, new in ndk_replacements:
+        if old not in sdk:
+            raise ValueError(f"expected the pinned Makepad Android NDK reference {old!r}")
+        sdk = sdk.replace(old, new)
+    if "25.2.9519653" in sdk or "android-ndk-r25c" in sdk:
+        raise ValueError("Makepad Android toolchain still references NDK r25c")
+    sdk_source.write_text(sdk, encoding="utf-8")
+
     utils_source = makepad_root / "tools/cargo_makepad/src/utils.rs"
     utils = utils_source.read_text(encoding="utf-8")
     old_lookup = '''                    let dir_file = build_dir.join(format!("{}.path", name));
@@ -154,7 +169,7 @@ def main(makepad_root):
         android_compile.replace(resource_marker, explicit_resources + resource_marker, 1),
         encoding="utf-8",
     )
-    print("Hardened the Makepad manifest, enabled 16 KB Android page alignment, and added a font-resource fallback.")
+    print("Hardened the Makepad manifest, upgraded to NDK r28c, enabled 16 KB alignment, and added a font-resource fallback.")
 
 
 if __name__ == "__main__":
