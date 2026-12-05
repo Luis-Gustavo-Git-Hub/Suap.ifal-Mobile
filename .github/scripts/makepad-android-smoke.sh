@@ -101,7 +101,8 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
     echo "Could not read emulator dimensions/density: size='$screen_size' density='$density'"
     exit 1
   fi
-  tab_y=$((screen_height - (58 * density / 160)))
+  # The bottom navigation sits above Android's system bar; tap its center.
+  tab_y=$((screen_height - (84 * density / 160)))
   # Visit the three content tabs, then return to the dashboard to exercise all
   # four targets and confirm the home tab restores the dashboard.
   for tab in 1 2 3 0; do
