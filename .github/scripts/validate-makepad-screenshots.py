@@ -89,6 +89,9 @@ def visual_summary(path):
 
 
 def main(paths):
+    if len(paths) == 2 and paths[0] == "--check-nonblank":
+        visual_summary(paths[1])
+        return
     if len(paths) != 5:
         raise ValueError("expected the home image followed by screenshots of all four tabs")
     summaries = [visual_summary(path) for path in paths]

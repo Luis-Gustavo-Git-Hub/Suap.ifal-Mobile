@@ -90,8 +90,22 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
     adb pull /sdcard/suap-makepad.png "$destination" >/dev/null
   }
 
-  sleep 2
-  capture_screen "$workspace/artifacts/suap-makepad-emulator.png"
+  initial_screen="$workspace/artifacts/suap-makepad-emulator.png"
+  initial_rendered=false
+  for attempt in $(seq 1 12); do
+    capture_screen "$initial_screen"
+    if python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+      --check-nonblank "$initial_screen" >/dev/null 2>&1; then
+      initial_rendered=true
+      break
+    fi
+    echo "Waiting for the first Makepad frame ($attempt/12)."
+    sleep 1
+  done
+  if [ "$initial_rendered" != true ]; then
+    echo "Makepad did not render its initial screen after launch."
+    exit 1
+  fi
 
   screen_size="$(adb shell wm size | tr -d '\r' | awk -F': ' '/Physical size/ { print $2 }' | tail -n 1)"
   density="$(adb shell wm density | tr -d '\r' | awk -F': ' '/Physical density/ { print $2 }' | tail -n 1)"
@@ -113,7 +127,7 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   done
 
   python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
-    "$workspace/artifacts/suap-makepad-emulator.png" \
+    "$initial_screen" \
     "$workspace/artifacts/suap-makepad-tab-0.png" \
     "$workspace/artifacts/suap-makepad-tab-1.png" \
     "$workspace/artifacts/suap-makepad-tab-2.png" \

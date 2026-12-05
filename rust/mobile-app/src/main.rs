@@ -329,28 +329,52 @@ live_design! {
                             width: Fill
                             height: 48
                             draw_bg: { color: #xffffff border_radius: 14.0 }
-                            draw_text: { color: #x183d37 text_style: { font_size: 10 } }
+                            draw_text: {
+                                color: #x183d37
+                                color_focus: #x183d37
+                                color_hover: #x183d37
+                                color_down: #x183d37
+                                text_style: { font_size: 10 }
+                            }
                         }
                         tab_grades = <Button> {
                             text: "Boletim"
                             width: Fill
                             height: 48
                             draw_bg: { color: #xffffff border_radius: 14.0 }
-                            draw_text: { color: #x71807c text_style: { font_size: 10 } }
+                            draw_text: {
+                                color: #x71807c
+                                color_focus: #x71807c
+                                color_hover: #x71807c
+                                color_down: #x71807c
+                                text_style: { font_size: 10 }
+                            }
                         }
                         tab_schedule = <Button> {
                             text: "Horários"
                             width: Fill
                             height: 48
                             draw_bg: { color: #xffffff border_radius: 14.0 }
-                            draw_text: { color: #x71807c text_style: { font_size: 10 } }
+                            draw_text: {
+                                color: #x71807c
+                                color_focus: #x71807c
+                                color_hover: #x71807c
+                                color_down: #x71807c
+                                text_style: { font_size: 10 }
+                            }
                         }
                         tab_notices = <Button> {
                             text: "Avisos"
                             width: Fill
                             height: 48
                             draw_bg: { color: #xffffff border_radius: 14.0 }
-                            draw_text: { color: #x71807c text_style: { font_size: 10 } }
+                            draw_text: {
+                                color: #x71807c
+                                color_focus: #x71807c
+                                color_hover: #x71807c
+                                color_down: #x71807c
+                                text_style: { font_size: 10 }
+                            }
                         }
                     }
                 }
@@ -415,6 +439,7 @@ impl MatchEvent for App {
                 summary_widgets[index].set_text(cx, &summary);
             }
         }
+        cx.redraw_all();
     }
 
     fn handle_actions(&mut self, cx: &mut Cx, actions: &Actions) {
