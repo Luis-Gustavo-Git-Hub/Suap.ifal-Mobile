@@ -325,10 +325,10 @@ live_design! {
                         show_bg: true
                         draw_bg: { color: #xffffff }
                         tab_home = <Button> {
-                            text: "• Painel"
+                            text: "* Painel"
                             width: Fill
                             height: 48
-                            draw_bg: { color: #xe8f2ef border_radius: 14.0 }
+                            draw_bg: { color: #xffffff border_radius: 14.0 }
                             draw_text: { color: #x183d37 text_style: { font_size: 10 } }
                         }
                         tab_grades = <Button> {
@@ -453,7 +453,7 @@ impl MatchEvent for App {
             self.ui.widget(id!(tab_home)).set_text(
                 cx,
                 if selected == 0 {
-                    "• Painel"
+                    "* Painel"
                 } else {
                     "Painel"
                 },
@@ -461,7 +461,7 @@ impl MatchEvent for App {
             self.ui.widget(id!(tab_grades)).set_text(
                 cx,
                 if selected == 1 {
-                    "• Boletim"
+                    "* Boletim"
                 } else {
                     "Boletim"
                 },
@@ -469,7 +469,7 @@ impl MatchEvent for App {
             self.ui.widget(id!(tab_schedule)).set_text(
                 cx,
                 if selected == 2 {
-                    "• Horários"
+                    "* Horários"
                 } else {
                     "Horários"
                 },
@@ -477,7 +477,7 @@ impl MatchEvent for App {
             self.ui.widget(id!(tab_notices)).set_text(
                 cx,
                 if selected == 3 {
-                    "• Avisos"
+                    "* Avisos"
                 } else {
                     "Avisos"
                 },
