@@ -178,7 +178,7 @@ pub fn is_official_suap_url(url: &str) -> bool {
         return false;
     };
     let authority = authority_and_path
-        .split(|character| matches!(character, '/' | '?' | '#'))
+        .split(['/', '?', '#'])
         .next()
         .unwrap_or_default();
     authority.eq_ignore_ascii_case("suap.ifal.edu.br")
@@ -246,11 +246,11 @@ mod tests {
     const USERNAME: &str = "202400123";
     const PASSWORD: &str = "example-password";
     const CSRF: &str = "csrf-fixture-token";
-    const LOGIN_FORM: &str = r#"<form><input id="id_username"><input id="id_password"></form>"#;
+    type RecordedRequest = (String, Option<String>, Vec<(String, String)>);
 
     struct MockTransport {
         responses: VecDeque<Result<AuthPage, TransportError>>,
-        requests: Vec<(String, Option<String>, Vec<(String, String)>)>,
+        requests: Vec<RecordedRequest>,
     }
 
     impl MockTransport {
