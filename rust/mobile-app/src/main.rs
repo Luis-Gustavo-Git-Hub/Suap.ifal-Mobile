@@ -500,7 +500,7 @@ impl App {
         let password = std::mem::take(&mut self.login_password);
         self.ui
             .text_input(id!(password_input))
-            .set_text(cx, "");
+            .restore_state(cx, Default::default());
         match LoginFlow::begin(username.clone(), password) {
             Ok((flow, request)) => {
                 self.login_username = username;
