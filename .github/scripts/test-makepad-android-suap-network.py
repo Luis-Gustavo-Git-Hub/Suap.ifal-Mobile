@@ -13,6 +13,11 @@ SPEC = importlib.util.spec_from_file_location("suap_network_patch", PATCH_PATH)
 PATCH = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PATCH)
 
+VALIDATOR_PATH = ROOT / ".github/scripts/validate-makepad-screenshots.py"
+VALIDATOR_SPEC = importlib.util.spec_from_file_location("makepad_screenshot_checks", VALIDATOR_PATH)
+VALIDATOR = importlib.util.module_from_spec(VALIDATOR_SPEC)
+VALIDATOR_SPEC.loader.exec_module(VALIDATOR)
+
 
 ACTIVITY_STUB = """import android.widget.LinearLayout;
 class MakepadActivity {
@@ -37,6 +42,27 @@ class MakepadActivity {
 
 
 class AndroidAdapterPatchTests(unittest.TestCase):
+    def test_profile_control_finder_targets_inputs_and_save_button(self):
+        width, height, channels = 120, 240, 3
+        pixels = bytearray([244, 246, 248] * width * height)
+
+        def fill_rectangle(x_start, y_start, x_end, y_end, color):
+            for y in range(y_start, y_end):
+                for x in range(x_start, x_end):
+                    offset = (y * width + x) * channels
+                    pixels[offset : offset + channels] = bytes(color)
+
+        fill_rectangle(8, 60, 112, 80, (241, 245, 248))
+        fill_rectangle(8, 105, 112, 125, (241, 245, 248))
+        fill_rectangle(8, 150, 112, 170, (0, 91, 150))
+
+        self.assertEqual(
+            VALIDATOR.find_profile_credential_controls_from_pixels(
+                width, height, channels, pixels
+            ),
+            (60, 69, 60, 114, 60, 159),
+        )
+
     def test_profile_save_action_does_not_start_suap_authentication(self):
         source = (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8")
         save_action = source.split("    fn save_credentials(", 1)[1].split(
