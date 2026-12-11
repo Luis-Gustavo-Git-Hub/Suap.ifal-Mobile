@@ -223,10 +223,16 @@ def main(makepad_root):
 """
     if android_compile.count(resource_marker) != 1:
         raise ValueError("expected one Android resource insertion point in cargo-makepad")
-    android_compile_source.write_text(
-        android_compile.replace(resource_marker, explicit_resources + resource_marker, 1),
-        encoding="utf-8",
+    android_compile = android_compile.replace(resource_marker, explicit_resources + resource_marker, 1)
+    anonymous_activity = '            (compiled_java_classes_dir.join("MakepadActivity$2.class").to_str().unwrap()),'
+    if android_compile.count(anonymous_activity) != 1:
+        raise ValueError("expected MakepadActivity$2 in the D8 input list")
+    android_compile = android_compile.replace(
+        anonymous_activity,
+        anonymous_activity + '\n            (compiled_java_classes_dir.join("MakepadActivity$3.class").to_str().unwrap()),',
+        1,
     )
+    android_compile_source.write_text(android_compile, encoding="utf-8")
     print(
         "Hardened the Makepad manifest, EGL/GLES config, NDK r28c, "
         "16 KB alignment, and font-resource packaging."

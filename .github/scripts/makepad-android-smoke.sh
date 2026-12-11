@@ -178,6 +178,21 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
     echo "Could not read emulator dimensions/density: size='$screen_size' density='$density'"
     exit 1
   fi
+  # Open the official login fallback and confirm the native WebView overlay
+  # rendered its branded toolbar, then close it without submitting credentials.
+  verification_y=$((510 * density / 160))
+  adb shell input tap "$((screen_width / 2))" "$verification_y"
+  sleep 2
+  verification_screen="$workspace/artifacts/suap-makepad-login-webview.png"
+  capture_screen "$verification_screen"
+  python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+    --check-login-webview "$verification_screen"
+  close_x=$((screen_width * 88 / 100))
+  close_y=$((52 * density / 160))
+  adb shell input tap "$close_x" "$close_y"
+  sleep 1
+  assert_app_foreground "after closing SUAP login WebView" || exit 1
+
   # The bottom navigation sits above Android's system bar; tap its center.
   # The navigation row's button centers are about 36 dp above the bottom.
   tab_y=$((screen_height - (36 * density / 160)))
