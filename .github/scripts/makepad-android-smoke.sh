@@ -255,14 +255,18 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   # Store synthetic test credentials on the emulator. The test intentionally
   # does not perform another downward swipe, so these values are never sent to
   # SUAP; the native adapter must save them locally and clear the password UI.
-  credential_x=$((screen_width / 2))
-  adb shell input tap "$credential_x" "$((screen_height * 46 / 100))"
+  read -r username_x username_y password_x password_y save_x save_y < <(
+    python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+      --find-profile-credential-controls "$profile_credentials_screen"
+  )
+  echo "Detected Profile credential controls at y=$username_y,$password_y,$save_y."
+  adb shell input tap "$username_x" "$username_y"
   adb shell input text "123456"
-  adb shell input tap "$credential_x" "$((screen_height * 51 / 100))"
+  adb shell input tap "$password_x" "$password_y"
   adb shell input text "ciFakeSUAPPassword"
   adb shell input keyevent KEYCODE_BACK
   sleep 1
-  adb shell input tap "$credential_x" "$((screen_height * 57 / 100))"
+  adb shell input tap "$save_x" "$save_y"
   sleep 2
   assert_app_foreground "after saving Profile credentials" || exit 1
   profile_credentials_saved_screen="$workspace/artifacts/suap-makepad-profile-credentials-saved.png"
