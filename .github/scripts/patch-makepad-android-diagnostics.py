@@ -335,8 +335,81 @@ def patch_egl_config(platform_root):
     egl_path.write_text(source.replace(old_config, new_config, 1), encoding="utf-8")
 
 
+def patch_gles3_external_texture_sampler(platform_root):
+    opengl_path = platform_root / "src/os/linux/opengl.rs"
+    source = opengl_path.read_text(encoding="utf-8")
+
+    old_extension = (
+        '        let is_external_texture_supported = available_extensions.split_whitespace()'
+        '.any(|ext| ext == "GL_OES_EGL_image_external");'
+    )
+    new_extension = """        #[cfg(use_gles_3)]
+        let external_texture_extension = "GL_OES_EGL_image_external_essl3";
+        #[cfg(not(use_gles_3))]
+        let external_texture_extension = "GL_OES_EGL_image_external";
+        let is_external_texture_supported = available_extensions
+            .split_whitespace()
+            .any(|ext| ext == external_texture_extension);"""
+    if new_extension in source:
+        if source.count(new_extension) != 1:
+            raise ValueError("found duplicate GLES external texture extension checks")
+    else:
+        source = replace_once(
+            source,
+            old_extension,
+            new_extension,
+            "GLES external texture extension check",
+        )
+
+    old_sampler = """        let (tex_ext_import, tex_ext_sampler) = if is_external_texture_supported && !is_vendor_adreno && !is_emulator {(
+            "#extension GL_OES_EGL_image_external : require\\n",
+            "vec4 sample2dOES(samplerExternalOES sampler, vec2 pos){ return texture2D(sampler, vec2(pos.x, pos.y));}"
+        )}
+        else{
+            ("","")
+        };"""
+    new_sampler = """        #[cfg(use_gles_3)]
+        let (tex_ext_import, tex_ext_sampler) = if is_external_texture_supported && !is_vendor_adreno && !is_emulator {
+            (
+                "#extension GL_OES_EGL_image_external_essl3 : require\\n",
+                "vec4 sample2dOES(samplerExternalOES sampler, vec2 pos){ return texture(sampler, vec2(pos.x, pos.y));}"
+            )
+        } else {
+            ("", "")
+        };
+        #[cfg(not(use_gles_3))]
+        let (tex_ext_import, tex_ext_sampler) = if is_external_texture_supported && !is_vendor_adreno && !is_emulator {
+            (
+                "#extension GL_OES_EGL_image_external : require\\n",
+                "vec4 sample2dOES(samplerExternalOES sampler, vec2 pos){ return texture2D(sampler, vec2(pos.x, pos.y));}"
+            )
+        } else {
+            ("", "")
+        };"""
+    if new_sampler in source:
+        if source.count(new_sampler) != 1:
+            raise ValueError("found duplicate GLES external texture sampler definitions")
+    else:
+        source = replace_once(
+            source,
+            old_sampler,
+            new_sampler,
+            "GLES version-specific external texture sampler",
+        )
+
+    gles3_sampler = new_sampler.split("#[cfg(not(use_gles_3))]", 1)[0]
+    if (
+        "GL_OES_EGL_image_external_essl3 : require" not in source
+        or "return texture(sampler" not in gles3_sampler
+        or "texture2D" in gles3_sampler
+    ):
+        raise ValueError("GLES 3 external texture sampler is missing ESSL 3 syntax")
+    opengl_path.write_text(source, encoding="utf-8")
+
+
 def patch_rust_logging(platform_root):
     patch_egl_config(platform_root)
+    patch_gles3_external_texture_sampler(platform_root)
     jni_path = platform_root / "src/os/linux/android/android_jni.rs"
     source = jni_path.read_text(encoding="utf-8")
     attach_marker = """pub unsafe fn attach_jni_env() -> *mut jni_sys::JNIEnv {
