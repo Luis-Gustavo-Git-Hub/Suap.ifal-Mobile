@@ -25,9 +25,243 @@ def patch_activity(root):
     source = path.read_text(encoding="utf-8")
     source = replace_once(
         source,
-        'String[] parts = headerPair.split(":");',
-        'String[] parts = headerPair.split(":", 2);',
-        "HTTP request header parsing",
+        "import android.widget.LinearLayout;\n",
+        "import android.widget.LinearLayout;\n"
+        "import android.net.Uri;\n"
+        "import android.view.Gravity;\n"
+        "import android.view.ViewGroup;\n"
+        "import android.webkit.CookieManager;\n"
+        "import android.webkit.WebResourceRequest;\n"
+        "import android.webkit.WebSettings;\n"
+        "import android.webkit.WebView;\n"
+        "import android.webkit.WebViewClient;\n"
+        "import android.widget.Button;\n"
+        "import android.widget.FrameLayout;\n"
+        "import android.widget.TextView;\n",
+        "native SUAP WebView imports",
+    )
+    source = replace_once(
+        source,
+        "    private MakepadSurface view;\n",
+        "    private MakepadSurface view;\n"
+        "    private FrameLayout activityRoot;\n"
+        "    private WebView suapLoginWebView;\n"
+        "    private View suapLoginOverlay;\n"
+        "    private long suapLoginRequestId;\n"
+        "    private long suapLoginMetadataId;\n",
+        "native SUAP WebView state",
+    )
+    source = replace_once(
+        source,
+        "        ResizingLayout layout = new ResizingLayout(this);\n"
+        "        layout.addView(view);\n"
+        "        setContentView(layout);",
+        "        ResizingLayout layout = new ResizingLayout(this);\n"
+        "        layout.addView(view);\n"
+        "        activityRoot = new FrameLayout(this);\n"
+        "        activityRoot.addView(layout, new FrameLayout.LayoutParams(\n"
+        "            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));\n"
+        "        setContentView(activityRoot);",
+        "overlay-capable Makepad activity root",
+    )
+
+    request_method = r'''public void requestHttp(long id, long metadataId, String url, String method, String headers, byte[] body) {
+        if ("suap-native://open-login".equals(url)) {
+            openSuapLoginWebView(id, metadataId);
+            return;
+        }
+        try {
+            MakepadNetwork network = new MakepadNetwork();
+            CompletableFuture<HttpResponse> future = network.performHttpRequest(url, method, headers, body);
+            future.thenAccept(response -> {
+                runOnUiThread(() -> MakepadNative.onHttpResponse(
+                    id, metadataId, response.getStatusCode(), response.getHeaders(), response.getBody()));
+            }).exceptionally(ex -> {
+                runOnUiThread(() -> MakepadNative.onHttpRequestError(id, metadataId, ex.toString()));
+                return null;
+            });
+        } catch (Exception e) {
+            MakepadNative.onHttpRequestError(id, metadataId, e.toString());
+        }
+    }
+
+    private void openSuapLoginWebView(long id, long metadataId) {
+        runOnUiThread(() -> {
+            if (activityRoot == null) {
+                MakepadNative.onHttpRequestError(id, metadataId, "SUAP login view is unavailable.");
+                return;
+            }
+            if (suapLoginWebView != null) {
+                return;
+            }
+            suapLoginRequestId = id;
+            suapLoginMetadataId = metadataId;
+
+            LinearLayout overlay = new LinearLayout(this);
+            overlay.setOrientation(LinearLayout.VERTICAL);
+            overlay.setBackgroundColor(Color.WHITE);
+            overlay.setElevation(suapDp(8));
+
+            LinearLayout toolbar = new LinearLayout(this);
+            toolbar.setOrientation(LinearLayout.HORIZONTAL);
+            toolbar.setGravity(Gravity.CENTER_VERTICAL);
+            toolbar.setPadding(suapDp(16), 0, suapDp(12), 0);
+            toolbar.setBackgroundColor(Color.rgb(0, 91, 150));
+
+            TextView title = new TextView(this);
+            title.setText("Entrar no SUAP oficial");
+            title.setTextColor(Color.WHITE);
+            title.setTextSize(16);
+            title.setGravity(Gravity.CENTER_VERTICAL);
+            toolbar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+
+            Button close = new Button(this);
+            close.setText("Fechar");
+            close.setTextColor(Color.WHITE);
+            close.setBackgroundColor(Color.rgb(8, 127, 114));
+            close.setOnClickListener(ignored -> completeSuapLogin(false));
+            toolbar.addView(close, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            WebView webView = new WebView(this);
+            suapLoginWebView = webView;
+            WebSettings settings = webView.getSettings();
+            settings.setJavaScriptEnabled(true);
+            settings.setDomStorageEnabled(true);
+            settings.setAllowFileAccess(false);
+            settings.setAllowContentAccess(false);
+            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+            CookieManager cookieManager = CookieManager.getInstance();
+            cookieManager.setAcceptCookie(true);
+            cookieManager.setAcceptThirdPartyCookies(webView, true);
+
+            webView.setWebViewClient(new WebViewClient() {
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                    return !isAllowedSuapWebViewUrl(request.getUrl().toString());
+                }
+
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                    return !isAllowedSuapWebViewUrl(url);
+                }
+
+                @Override
+                public void onPageFinished(WebView view, String url) {
+                    super.onPageFinished(view, url);
+                    if (!isOfficialSuapPage(url)) {
+                        return;
+                    }
+                    String checkAuthenticated =
+                        "(function(){return !document.querySelector('input[type=password],input[name=password]')"
+                        + " && document.location.pathname.indexOf('/accounts/login') === -1;})()";
+                    view.evaluateJavascript(checkAuthenticated, result -> {
+                        if ("true".equals(result)) {
+                            completeSuapLogin(true);
+                        }
+                    });
+                }
+            });
+
+            overlay.addView(toolbar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, suapDp(56)));
+            overlay.addView(webView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+            suapLoginOverlay = overlay;
+            activityRoot.addView(overlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            webView.loadUrl("https://suap.ifal.edu.br/accounts/login/");
+        });
+    }
+
+    private boolean isAllowedSuapWebViewUrl(String value) {
+        try {
+            Uri uri = Uri.parse(value);
+            String host = uri.getHost();
+            if (!"https".equalsIgnoreCase(uri.getScheme()) || host == null
+                || (uri.getPort() != -1 && uri.getPort() != 443) || uri.getUserInfo() != null) {
+                return false;
+            }
+            host = host.toLowerCase(java.util.Locale.ROOT);
+            return "suap.ifal.edu.br".equals(host)
+                || "gov.br".equals(host) || host.endsWith(".gov.br")
+                || "hcaptcha.com".equals(host) || host.endsWith(".hcaptcha.com")
+                || "recaptcha.net".equals(host) || host.endsWith(".recaptcha.net")
+                || ("www.google.com".equals(host) && uri.getPath() != null
+                    && uri.getPath().startsWith("/recaptcha/"))
+                || "challenges.cloudflare.com".equals(host);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private boolean isOfficialSuapPage(String value) {
+        try {
+            Uri uri = Uri.parse(value);
+            return "https".equalsIgnoreCase(uri.getScheme())
+                && "suap.ifal.edu.br".equalsIgnoreCase(uri.getHost())
+                && (uri.getPort() == -1 || uri.getPort() == 443)
+                && uri.getUserInfo() == null;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private int suapDp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private void completeSuapLogin(boolean authenticated) {
+        WebView webView = suapLoginWebView;
+        if (webView == null) {
+            return;
+        }
+        long requestId = suapLoginRequestId;
+        long metadataId = suapLoginMetadataId;
+        View overlay = suapLoginOverlay;
+        suapLoginWebView = null;
+        suapLoginOverlay = null;
+        suapLoginRequestId = 0;
+        suapLoginMetadataId = 0;
+        CookieManager.getInstance().flush();
+        if (activityRoot != null && overlay != null) {
+            activityRoot.removeView(overlay);
+        }
+        webView.stopLoading();
+        webView.setWebViewClient(null);
+        webView.destroy();
+        byte[] responseBody = authenticated
+            ? "authenticated".getBytes(java.nio.charset.StandardCharsets.UTF_8)
+            : new byte[0];
+        MakepadNative.onHttpResponse(requestId, metadataId, authenticated ? 200 : 499, "", responseBody);
+    }'''
+    source = replace_method(
+        source,
+        "public void requestHttp(",
+        "public void openWebSocket(",
+        request_method,
+        "Android HTTP and SUAP login",
+    )
+
+    source = replace_once(
+        source,
+        "    public void onBackPressed() {\n"
+        "        super.onBackPressed();\n"
+        "        MakepadNative.onBackPressed();\n"
+        "    }",
+        "    public void onBackPressed() {\n"
+        "        if (suapLoginWebView != null) {\n"
+        "            if (suapLoginWebView.canGoBack()) {\n"
+        "                suapLoginWebView.goBack();\n"
+        "            } else {\n"
+        "                completeSuapLogin(false);\n"
+        "            }\n"
+        "            return;\n"
+        "        }\n"
+        "        super.onBackPressed();\n"
+        "        MakepadNative.onBackPressed();\n"
+        "    }",
+        "SUAP WebView back navigation",
     )
     path.write_text(source, encoding="utf-8")
 
@@ -285,6 +519,7 @@ def main():
         raise SystemExit("usage: patch-makepad-android-suap-network.py MAKEPAD_ROOT")
     root = Path(sys.argv[1])
     patch_network(root)
+    patch_activity(root)
 
 
 if __name__ == "__main__":
