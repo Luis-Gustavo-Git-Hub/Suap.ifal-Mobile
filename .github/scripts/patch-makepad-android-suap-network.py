@@ -103,16 +103,6 @@ def patch_activity(root):
 
     private static final String suapCredentialsKeyAlias = "suap_mobile_credentials_v1";
     private static final String suapCredentialsMagic = "SUAP";
-    private static final class SuapLocalResponse {
-        final int status;
-        final byte[] body;
-
-        SuapLocalResponse(int status, byte[] body) {
-            this.status = status;
-            this.body = body;
-        }
-    }
-
     private void handleSuapCredentialsRequest(long id, long metadataId, String url, byte[] requestBody) {
         byte[] copiedBody = requestBody == null ? new byte[0] : requestBody.clone();
         if (requestBody != null) {
@@ -122,11 +112,11 @@ def patch_activity(root):
             try {
                 if ("suap-native://credentials/save".equals(url)) {
                     saveSuapCredentials(copiedBody);
-                    return new SuapLocalResponse(200, "saved".getBytes(StandardCharsets.UTF_8));
+                    return android.util.Pair.create(200, "saved".getBytes(StandardCharsets.UTF_8));
                 }
                 byte[] plaintext = readSuapCredentials();
                 if (plaintext == null) {
-                    return new SuapLocalResponse(
+                    return android.util.Pair.create(
                         "suap-native://credentials/status".equals(url) ? 404 : 410, new byte[0]);
                 }
                 int separator = -1;
@@ -138,7 +128,7 @@ def patch_activity(root):
                 }
                 if (separator <= 0 || separator == plaintext.length - 1) {
                     Arrays.fill(plaintext, (byte) 0);
-                    return new SuapLocalResponse(500, new byte[0]);
+                    return android.util.Pair.create(500, new byte[0]);
                 }
                 byte[] responseBody;
                 if ("suap-native://credentials/status".equals(url)) {
@@ -148,17 +138,17 @@ def patch_activity(root):
                     responseBody = plaintext;
                 } else {
                     Arrays.fill(plaintext, (byte) 0);
-                    return new SuapLocalResponse(404, new byte[0]);
+                    return android.util.Pair.create(404, new byte[0]);
                 }
-                return new SuapLocalResponse(200, responseBody);
+                return android.util.Pair.create(200, responseBody);
             } catch (Exception ignored) {
-                return new SuapLocalResponse(500, new byte[0]);
+                return android.util.Pair.create(500, new byte[0]);
             } finally {
                 Arrays.fill(copiedBody, (byte) 0);
             }
         }).thenAccept(response -> runOnUiThread(() -> {
-            MakepadNative.onHttpResponse(id, metadataId, response.status, "", response.body);
-            Arrays.fill(response.body, (byte) 0);
+            MakepadNative.onHttpResponse(id, metadataId, response.first, "", response.second);
+            Arrays.fill(response.second, (byte) 0);
         }));
     }
 
