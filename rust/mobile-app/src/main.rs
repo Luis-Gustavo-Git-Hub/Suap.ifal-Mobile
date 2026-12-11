@@ -68,7 +68,7 @@ live_design! {
     QuickAction = <Button> {
         width: Fill
         height: 48
-        draw_bg: { color: #xffffff border_radius: 12.0 border_size: 1.0 border_color: #xd8e4ec }
+        draw_bg: { color: #xffffff border_radius: 12.0 border_size: 0.0 }
         draw_text: {
             color: #x142f4f
             color_focus: #x142f4f
@@ -222,8 +222,8 @@ live_design! {
                             padding: 10
                             draw_bg: { color: #xe2eee9 border_radius: 16.0 border_size: 1.0 border_color: #xd2e2dc }
                             <RoundedView> {
-                                width: 36
-                                height: 36
+                                width: 44
+                                height: 44
                                 align: { x: 0.5, y: 0.5 }
                                 draw_bg: { color: #xcce4dc border_radius: 11.0 }
                                 <Label> {
@@ -282,7 +282,7 @@ live_design! {
                                 spacing: 2
                                 draw_bg: { color: #xe7f5ef border_radius: 14.0 border_size: 1.0 border_color: #xd2e2dc }
                                 <Label> {
-                                    text: "NO PERÍODO"
+                                    text: "DISCIPLINAS"
                                     draw_text: { color: #x087f72 text_style: { font_size: 9 } }
                                 }
                                 subject_count = <Label> {
@@ -290,7 +290,7 @@ live_design! {
                                     draw_text: { color: #x142f4f text_style: { font_size: 18 } }
                                 }
                                 <Label> {
-                                    text: "Disciplinas"
+                                    text: "No período"
                                     draw_text: { color: #x5d6b7a text_style: { font_size: 9 } }
                                 }
                             }
@@ -312,17 +312,17 @@ live_design! {
                                 spacing: 6
                                 shortcut_bulletin = <QuickAction> {
                                     text: "B  Boletim"
-                                    draw_bg: { color: #xeaf2f7 border_radius: 12.0 border_size: 1.0 border_color: #xd8e4ec }
+                                    draw_bg: { color: #xeaf2f7 border_radius: 12.0 border_size: 0.0 }
                                     draw_text: { color: #x005b96 color_focus: #x005b96 color_hover: #x005b96 color_down: #x005b96 text_style: { font_size: 10 } }
                                 }
                                 shortcut_schedule = <QuickAction> {
                                     text: "H  Horários"
-                                    draw_bg: { color: #xe7f5ef border_radius: 12.0 border_size: 1.0 border_color: #xd2e2dc }
+                                    draw_bg: { color: #xe7f5ef border_radius: 12.0 border_size: 0.0 }
                                     draw_text: { color: #x087f72 color_focus: #x087f72 color_hover: #x087f72 color_down: #x087f72 text_style: { font_size: 10 } }
                                 }
                                 shortcut_notices = <QuickAction> {
                                     text: "A  Avisos"
-                                    draw_bg: { color: #xfaf0d9 border_radius: 12.0 border_size: 1.0 border_color: #xeadbb7 }
+                                    draw_bg: { color: #xfaf0d9 border_radius: 12.0 border_size: 0.0 }
                                     draw_text: { color: #x815b0c color_focus: #x815b0c color_hover: #x815b0c color_down: #x815b0c text_style: { font_size: 10 } }
                                 }
                             }
