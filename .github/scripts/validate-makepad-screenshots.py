@@ -88,9 +88,36 @@ def visual_summary(path):
     return hashlib.sha256(pixels).hexdigest(), green_card
 
 
+def check_scroll_changed(before_path, after_path):
+    before = read_png(before_path)
+    after = read_png(after_path)
+    if before[:3] != after[:3]:
+        raise ValueError("scroll screenshots have different dimensions or color formats")
+
+    width, height, channels, before_pixels = before
+    _, _, _, after_pixels = after
+    # Ignore Android's status and navigation bars so the test measures app
+    # content movement rather than a clock or system-bar animation.
+    start = (height // 10) * width * channels
+    end = (height * 85 // 100) * width * channels
+    before_content = before_pixels[start:end]
+    after_content = after_pixels[start:end]
+    changed_bytes = sum(a != b for a, b in zip(before_content, after_content))
+    minimum_changed_bytes = len(before_content) // 200
+    if changed_bytes < minimum_changed_bytes:
+        raise ValueError(
+            "vertical swipe did not move enough app content "
+            f"({changed_bytes} changed bytes; expected at least {minimum_changed_bytes})"
+        )
+    print("Vertical scroll screenshot check passed: app content moved.")
+
+
 def main(paths):
     if len(paths) == 2 and paths[0] == "--check-nonblank":
         visual_summary(paths[1])
+        return
+    if len(paths) == 3 and paths[0] == "--check-scroll":
+        check_scroll_changed(paths[1], paths[2])
         return
     if len(paths) != 5:
         raise ValueError("expected the home image followed by screenshots of all four tabs")
