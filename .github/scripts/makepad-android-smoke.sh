@@ -204,8 +204,9 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   assert_app_foreground "after closing SUAP login WebView" || exit 1
 
   # The bottom navigation sits above Android's system bar; tap its center.
-  # The navigation row's button centers are about 36 dp above the bottom.
-  tab_y=$((screen_height - (36 * density / 160)))
+  # The navigation pill sits above Android's system bar; its button centers
+  # are about 60 dp above the physical display bottom.
+  tab_y=$((screen_height - (60 * density / 160)))
   # Makepad 1.0 ScrollYView consumes Scroll events, but the Android backend
   # sends direct touch updates. Verify that a vertical finger drag reaches the
   # scroll view and changes the dashboard's visible content.
