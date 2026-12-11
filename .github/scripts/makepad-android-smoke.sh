@@ -159,6 +159,8 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
     'SUAP_DIAGNOSTIC: app_start' \
     'activity_onCreate' \
     'SUAP_DIAGNOSTIC: native Android entry started' \
+    'SUAP_DIAGNOSTIC: EGL library loaded' \
+    'SUAP_DIAGNOSTIC: renderer_shader_compilation_completed' \
     'surface_created'; do
     if ! grep -Fq "$marker" <<<"$diagnostics_content"; then
       echo "The diagnostics file is missing the startup marker: $marker"
