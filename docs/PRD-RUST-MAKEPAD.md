@@ -24,7 +24,8 @@ A primeira entrega técnica é uma fatia interna. A substituição da versão di
 - O app Makepad tem uma prévia mobile original com navegação principal. O painel e o boletim usam dados da fixture via parser e regras de domínio; todos são identificados na tela como demonstração.
 - Os atalhos do painel para Boletim, Horários e Avisos agora são ações navegáveis e abrem suas respectivas áreas; a navegação inferior continua disponível em todas as telas.
 - A prévia ainda não faz login SUAP, consulta rede, persiste cache no aparelho nem carrega horários ou avisos reais. Essas entregas dependem de sessão, adaptadores Android e armazenamento definidos nas fases seguintes.
-- O job Android do GitHub compila o APK ARM64 e publica `suap-mobile-android-arm64` para instalação de teste. O relato inicial no Galaxy A17 foi de fechamento ao abrir. A investigação identificou incompatibilidade entre o host Java e o runtime Rust do Makepad; a correção foi aplicada e o smoke test do GitHub Actions instalou e abriu a interface no emulador. Ainda falta confirmar essa versão corrigida no Galaxy A17 e validar a navegação em aparelho físico. API 24 permanece como requisito de distribuição a validar, não como compatibilidade já comprovada.
+- O job Android do GitHub compila o APK ARM64 e publica `suap-mobile-android-arm64` para instalação de teste. O relato inicial no Galaxy A17 foi de fechamento ao abrir. A investigação identificou incompatibilidade entre o host Java e o runtime Rust do Makepad; a correção foi aplicada e o smoke test do GitHub Actions instalou e abriu a interface, navegou pelas quatro abas e confirmou rolagem vertical no emulador. Ainda falta confirmar essa versão corrigida no Galaxy A17 e validar a navegação em aparelho físico. API 24 permanece como requisito de distribuição a validar, não como compatibilidade já comprovada.
+- O estado atual do CI comprova o gesto vertical em emulador Android 15/API 35 com páginas de 16 KB, usando a biblioteca ARM64 com tradução do emulador x86_64. Essa evidência não confirma suporte a todos os modelos; a validação física no Galaxy A17 Android 17 e uma matriz de aparelhos mais ampla continuam pendentes.
 - A navegação vertical usa gestos de toque em todas as páginas roláveis e mantém a barra inferior fixa. Como o `ScrollYView` do Makepad 1.0 recebe eventos de rolagem e o backend Android entrega atualizações de toque, a camada mobile converte o deslocamento do dedo em evento de rolagem. O smoke test do CI verifica por captura que o conteúdo do painel realmente mudou após um gesto; a conferência no Galaxy A17 físico ainda está pendente.
 - O scan OSV aponta `fxhash` e `ttf-parser` como dependências transitivas sem manutenção e sem versão corrigida publicada. Exceções temporárias, com validade até 4 de março de 2027, estão registradas em `osv-scanner.toml`; substituir ou remover essas dependências antes da distribuição.
 
@@ -106,13 +107,13 @@ A fronteira Android deve cobrir lifecycle e morte do processo, Keystore, WebView
 
 ### Caminho crítico da implementação
 
-1. **Diagnosticar e validar a prévia instalada.** A incompatibilidade entre o host Java e o runtime Rust do Makepad foi corrigida, e o smoke test no emulador confirmou instalação e abertura da interface. Reinstalar o APK corrigido no Galaxy A17 e registrar abertura a frio, navegação inferior, entrada no Boletim e retorno pelo gesto/botão Voltar. Esta verificação valida somente a prévia com dados de demonstração.
+1. **Diagnosticar e validar a prévia instalada.** A incompatibilidade entre o host Java e o runtime Rust do Makepad foi corrigida, e o smoke test no emulador confirmou instalação e abertura da interface. Reinstalar o APK corrigido no Galaxy A17 e registrar abertura a frio, navegação inferior, gesto de rolagem, entrada no Boletim e retorno pelo gesto/botão Voltar. Esta verificação valida somente a prévia com dados de demonstração.
 2. **Ligar o SQLite ao ciclo de vida Android.** Resolver o diretório privado do app por um adaptador pequeno, abrir o banco fora da thread gráfica, carregar o snapshot da conta ativa antes de renderizar o estado offline e fechar/reabrir com segurança após pausa ou morte do processo.
 3. **Comprovar persistência offline.** Gravar um boletim de fixture, encerrar o processo, reiniciar em modo avião e comparar valores, favoritos, período e timestamp. Repetir com duas contas, schema anterior, transação interrompida e cache vazio; nenhuma falha deve substituir silenciosamente o snapshot válido.
 4. **Adicionar uma sessão institucional real.** Homologar primeiro o fluxo de autenticação e cookies em conta de teste autorizada. Manter a demonstração isolada, modelar sessão expirada e verificação interativa e não armazenar segredos em logs ou fixtures.
 5. **Portar por módulos e fechar a migração.** Integrar boletim real antes de horários e avisos; depois avançar pelas fases 2–5 na ordem da tabela. Não iniciar distribuição até que a matriz de rotas, dados legados, assinatura, atualização e reversão estejam verificadas.
 
-**Gate atual:** o APK compila e é publicado pelo GitHub Actions; instalação e abertura inicial passaram no smoke test do emulador após a correção do host/runtime Makepad. A validação do APK corrigido no Galaxy A17 e a navegação em aparelho físico seguem pendentes. Persistência Android também segue sem evidência. Não tratar o sucesso de compilação ou o smoke test do emulador como aceite completo de uso em aparelho.
+**Gate atual:** O build ARM64 e o smoke test no emulador Android 15/API 35 com páginas de memória de 16 KB passaram no PR. O teste confirmou instalação, abertura, navegação nas quatro abas e mudança visual do conteúdo após um gesto vertical. A validação em aparelho físico Galaxy A17 com Android 17 e a integração da persistência Android continuam pendentes. Não tratar compilação ou emulador como homologação do aparelho físico.
 
 ## 5. Aceite e verificação
 
@@ -137,3 +138,27 @@ A fronteira Android deve cobrir lifecycle e morte do processo, Keystore, WebView
 | Acessibilidade, tarefas e consumo | Provar TalkBack e teclado cedo. Definir orçamento a partir de medições em aparelho e validar lembretes, restrições de bateria e vida útil do processo. |
 
 A implementação começa pela fase 0. O aceite final depende de sessão real homologada, recursos do Android verificados em dispositivo e atualização de uma instalação legada com seus dados preservados.
+
+## 7. Lacunas e decisões para fechar antes da distribuição
+
+O plano descreve fluxos, arquitetura, fases e riscos, mas ainda faltam decisões que impedem declarar uma versão pronta para substituir o aplicativo existente.
+
+| Tema | O que já está definido | O que falta para fechar o aceite | Bloqueia |
+| --- | --- | --- | --- |
+| Prioridade e paridade de rotas | O legado e as áreas por fase estão mapeados. | Classificar cada rota ativa como obrigatória para a primeira substituição, posterior ou descontinuada; registrar justificativa e critério por rota. “Paridade” precisa apontar para essa matriz aprovada. | Sim, corte |
+| Matriz de aparelhos | CI testa APK ARM64 em emulador Android 15/API 35, 16 KB, com tradução ARM64; o renderer exige OpenGL ES 3. A meta histórica é API 24, enquanto o empacotamento atual tem dependência de API 29. | Aprovar API mínima, ABIs e requisito gráfico suportados; testar no A17 físico com Android 17 e no menor Android/API que será suportado, além de um aparelho de recursos modestos. Publicar matriz de compatibilidade e limitações. | Sim, lançamento |
+| Identidade e assinatura | A PRD exige preservar o application ID e a assinatura para atualização. O APK de teste usa `org.ifal.suapmobile.prototype`, separado do legado. | Confirmar acesso à chave de assinatura de produção, application ID e política de versionCode; validar atualização assinada sobre uma instalação real, preservação de dados e plano de reversão. | Sim, atualização |
+| Acessibilidade | TalkBack, fontes ampliadas, teclado e gráficos acessíveis aparecem nos testes. | Definir critérios mensuráveis: alvos de toque de pelo menos 48 dp, contraste WCAG AA, nomes/estados para TalkBack, ordem de foco, escala de texto ampliada sem corte e navegação por teclado onde aplicável. | Sim, corte |
+| Desempenho | A PRD pede medições e orçamentos baseados em aparelho de referência. | Medir o legado e fixar limites p95 para abertura a frio, conteúdo em cache e resposta a toque, além de limite de memória, antes de ampliar o escopo; repetir em aparelho de referência e modesto. | Sim, lançamento |
+| Diagnóstico local | O app grava diagnósticos em `Documents/SUAP` e a PRD proíbe segredos e payloads nos registros. | Definir limite por arquivo, rotação e retenção, limpeza pelo usuário e compartilhamento somente após ação explícita. Confirmar que não há envio automático e testar ausência de credenciais, notas, cookies e dados identificáveis. | Sim, privacidade |
+| Distribuição e suporte | A entrega interna publica APK por artefato do GitHub; a fase 5 prevê grupo de teste e ensaio de reversão. | Escolher o canal de distribuição, política de atualização e suporte, responsável pela chave, política de privacidade e processo de rollout/rollback para usuários. | Sim, lançamento |
+
+### Próximos fechamentos
+
+1. Aprovar matriz de rotas P0/P1 e compatibilidade Android/API/GPU/ABI.
+2. Validar no Galaxy A17 físico a inicialização, navegação, rolagem, Voltar e retomada; adicionar aparelhos de menor capacidade à matriz.
+3. Ligar o SQLite ao ciclo de vida Android e concluir migração/recuperação offline antes de declarar paridade.
+4. Fixar critérios de acessibilidade e desempenho usando resultados medidos, e executar esses critérios no CI ou em uma checklist reproduzível de dispositivo.
+5. Confirmar assinatura, identidade, canal de distribuição e política de diagnóstico antes de criar uma versão de atualização para usuários existentes.
+
+Enquanto esses pontos estiverem abertos, os APKs produzidos pelo CI são builds de teste da prévia; não representam compatibilidade universal nem uma atualização pronta para instalação sobre a versão legada.
