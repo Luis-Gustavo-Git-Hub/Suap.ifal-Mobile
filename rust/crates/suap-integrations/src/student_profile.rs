@@ -84,7 +84,8 @@ fn text<'a>(pieces: impl Iterator<Item = &'a str>) -> String {
         .collect::<Vec<_>>()
         .join(" ")
         .split_whitespace()
-        .collect()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn strip_course_code(value: &str) -> String {
