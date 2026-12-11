@@ -219,7 +219,7 @@ fn login_route(url: &str) -> bool {
     };
     (authority.eq_ignore_ascii_case("suap.ifal.edu.br")
         || authority.eq_ignore_ascii_case("suap.ifal.edu.br:443"))
-        && (path == "accounts/login" || path.starts_with("accounts/login?"))
+        && (path.starts_with("accounts/login"))
 }
 
 fn contains_verification_challenge(html: &str) -> bool {
@@ -405,7 +405,7 @@ mod tests {
     fn missing_or_rejected_login_page_is_not_a_success() {
         let mut transport = MockTransport::new([
             csrf_page(),
-            MockTransport::response(200, SUAP_LOGIN_URL, LOGIN_FORM),
+            MockTransport::response(200, "https://suap.ifal.edu.br/accounts/login/", "<main>not authenticated</main>"),
         ]);
 
         assert_eq!(
