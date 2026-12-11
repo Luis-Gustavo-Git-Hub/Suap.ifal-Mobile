@@ -262,6 +262,7 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   connect_account_y=$((190 * density / 160))
   adb_input tap "$connect_account_x" "$connect_account_y"
   sleep 1
+  assert_app_foreground "after opening Profile from the dashboard" || exit 1
   profile_entry_screen="$workspace/artifacts/suap-makepad-profile-entry.png"
   capture_screen "$profile_entry_screen"
   python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
@@ -274,13 +275,30 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
     --check-scroll "$profile_entry_screen" "$profile_credentials_screen"
 
-  # Store synthetic test credentials on the emulator. The test intentionally
-  # does not perform another downward swipe, so these values are never sent to
-  # SUAP; the native adapter must save them locally and clear the password UI.
-  read -r username_x username_y password_x password_y save_x save_y < <(
-    python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
-      --find-profile-credential-controls "$profile_credentials_screen"
-  )
+  # Continue through Profile until its credential inputs and save button
+  # are visible. The synthetic values are never submitted to SUAP.
+  credential_controls_found=false
+  credential_control_error=""
+  for attempt in $(seq 1 3); do
+    if credential_controls="$(python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+      --find-profile-credential-controls "$profile_credentials_screen" 2>&1)"; then
+      credential_controls_found=true
+      break
+    fi
+    credential_control_error="$credential_controls"
+    if [ "$attempt" -lt 3 ]; then
+      adb_input swipe "$scroll_x" "$scroll_start_y" "$scroll_x" "$scroll_end_y" 600
+      sleep 1
+      assert_app_foreground "while scrolling to Profile credentials" || exit 1
+      capture_screen "$profile_credentials_screen"
+    fi
+  done
+  if [ "$credential_controls_found" != true ]; then
+    echo "$credential_control_error" >&2
+    echo "Profile credential controls remained outside the visible area after three swipes." >&2
+    exit 1
+  fi
+  read -r username_x username_y password_x password_y save_x save_y <<< "$credential_controls"
   echo "Detected Profile credential controls at y=$username_y,$password_y,$save_y."
   adb_input tap "$username_x" "$username_y"
   adb_input text "123456"
