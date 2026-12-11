@@ -793,7 +793,7 @@ impl App {
         self.ui.widget(id!(profile_privacy_button)).set_text(
             cx,
             if !self.profile_authenticated {
-                "Privacidade"
+                "Dados"
             } else if self.profile_censored {
                 "Mostrar"
             } else {
