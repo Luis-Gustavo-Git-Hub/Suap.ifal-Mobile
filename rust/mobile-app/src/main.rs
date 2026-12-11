@@ -1,4 +1,5 @@
 use makepad_widgets::*;
+use makepad_widgets::event::{ScrollEvent, TouchState};
 use std::cell::Cell;
 
 // Keep this manifest compatible with makepad-widgets 1.0.0. The CI's current
