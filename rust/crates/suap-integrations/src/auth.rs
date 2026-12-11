@@ -321,11 +321,8 @@ impl LoginFlow {
                 }))
             }
             LoginFlowStage::AwaitingLoginResult => {
-                match classify_login_response(
-                    response.status,
-                    &response.final_url,
-                    &response.body,
-                ) {
+                match classify_login_response(response.status, &response.final_url, &response.body)
+                {
                     Ok(()) => {
                         self.stage = LoginFlowStage::Finished;
                         Ok(None)
@@ -344,11 +341,7 @@ impl LoginFlow {
     }
 }
 
-fn classify_login_response(
-    status: u16,
-    final_url: &str,
-    html: &str,
-) -> Result<(), AuthError> {
+fn classify_login_response(status: u16, final_url: &str, html: &str) -> Result<(), AuthError> {
     if !is_success(status) {
         return Err(classify_http_status(status));
     }
