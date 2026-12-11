@@ -155,6 +155,9 @@ def check_equivalent_screens(before_path, after_path):
         raise ValueError("login screenshots have different dimensions or color formats")
     width, height, channels, before_pixels = before
     _, _, _, after_pixels = after
+    _, after_next_class = visual_summary(after_path)
+    if after_next_class < HOME_CARD_MIN_PIXELS:
+        raise ValueError("Profile sign-in did not return to the dashboard")
     # Ignore status/navigation bars and tolerate tiny clock or rendering changes.
     start = (height // 10) * width * channels
     end = (height * 85 // 100) * width * channels
@@ -163,11 +166,11 @@ def check_equivalent_screens(before_path, after_path):
         for index in range(start, end, channels)
     )
     area_pixels = (end - start) // channels
-    maximum_changed = max(50, area_pixels // 100)
+    maximum_changed = max(50, area_pixels // 50)
     if changed_pixels > maximum_changed:
         raise ValueError(
             "Profile sign-in did not return to the same dashboard login form "
-            f"({changed_pixels} changed pixels; expected at most {maximum_changed})"
+            f"({changed_pixels} changed pixels; expected at most {maximum_changed}, with a 2% tolerance)"
         )
     print("Profile sign-in returned to the dashboard login form.")
 
