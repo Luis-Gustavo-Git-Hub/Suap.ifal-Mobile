@@ -561,6 +561,9 @@ impl App {
                 if request_id == LiveId(SUAP_AUTH_REQUEST_ID) {
                     self.login_flow = None;
                     self.set_login_status(cx, "Não foi possível conectar ao SUAP. Verifique a internet.");
+                    self.ui
+                        .widget(id!(verification_button))
+                        .set_visible(cx, true);
                 } else if request_id == LiveId(SUAP_BULLETIN_REQUEST_ID) {
                     self.set_login_status(cx, "Boletim indisponível. O último conteúdo permanece na tela.");
                 } else if request_id == LiveId(SUAP_WEBVIEW_REQUEST_ID) {
@@ -590,11 +593,9 @@ impl App {
             Err(error) => {
                 self.login_flow = None;
                 self.set_login_status(cx, error.user_message());
-                if error == suap_integrations::auth::AuthError::VerificationRequired {
-                    self.ui
-                        .widget(id!(verification_button))
-                        .set_visible(cx, true);
-                }
+                self.ui
+                    .widget(id!(verification_button))
+                    .set_visible(cx, true);
             }
         }
     }
@@ -735,7 +736,7 @@ impl MatchEvent for App {
             .set_is_password(cx, true);
         self.ui
             .widget(id!(verification_button))
-            .set_visible(cx, false);
+            .set_visible(cx, true);
         cx.redraw_all();
     }
 
