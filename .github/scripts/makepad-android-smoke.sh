@@ -182,14 +182,15 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   # rendered its branded toolbar, then close it without submitting credentials.
   # The login fields are deliberately tucked behind the compact account card so
   # the dashboard stays readable; expand that card before opening the fallback.
-  connect_account_y=$((270 * density / 160))
-  adb shell input tap "$((screen_width / 2))" "$connect_account_y"
+  connect_account_x=$((screen_width - (70 * density / 160)))
+  connect_account_y=$((195 * density / 160))
+  adb shell input tap "$connect_account_x" "$connect_account_y"
   sleep 1
   login_form_screen="$workspace/artifacts/suap-makepad-login-form.png"
   capture_screen "$login_form_screen"
   python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
     --check-nonblank "$login_form_screen"
-  verification_y=$((510 * density / 160))
+  verification_y=$((420 * density / 160))
   adb shell input tap "$((screen_width / 2))" "$verification_y"
   sleep 2
   verification_screen="$workspace/artifacts/suap-makepad-login-webview.png"
