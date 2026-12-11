@@ -8,6 +8,7 @@ on:
       - 'rust/crates/suap-application/**'
       - 'rust/crates/suap-integrations/**'
       - 'rust/crates/suap-storage/**'
+      - 'docs/PRD-RUST-MAKEPAD.md'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/scripts/**'
@@ -20,6 +21,7 @@ on:
       - 'rust/crates/suap-application/**'
       - 'rust/crates/suap-integrations/**'
       - 'rust/crates/suap-storage/**'
+      - 'docs/PRD-RUST-MAKEPAD.md'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/scripts/**'
@@ -119,6 +121,12 @@ jobs:
           name: suap-mobile-android-emulator-smoke
           path: |
             artifacts/suap-makepad-emulator.png
+            artifacts/suap-makepad-login-form.png
+            artifacts/suap-makepad-profile-login-form.png
+            artifacts/suap-makepad-login-webview.png
+            artifacts/suap-makepad-profile-private.png
+            artifacts/suap-makepad-profile-scrolled.png
+            artifacts/suap-makepad-smoke-notes.txt
             artifacts/suap-makepad-tab-*.png
             artifacts/android-logcat.txt
             artifacts/android-logcat-live.txt

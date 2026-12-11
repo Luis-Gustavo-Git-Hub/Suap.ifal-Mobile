@@ -126,6 +126,7 @@ def patch_activity(root):
 
             WebView webView = new WebView(this);
             suapLoginWebView = webView;
+            webView.setBackgroundColor(Color.WHITE);
             WebSettings settings = webView.getSettings();
             settings.setJavaScriptEnabled(true);
             settings.setDomStorageEnabled(true);
@@ -157,7 +158,7 @@ def patch_activity(root):
                         "(function(){return !document.querySelector('input[type=password],input[name=password]')"
                         + " && document.location.pathname.indexOf('/accounts/login') === -1;})()";
                     view.evaluateJavascript(checkAuthenticated, result -> {
-                        if ("true".equals(result)) {
+                        if ("true".equals(result) && suapLoginWebView == view) {
                             completeSuapLogin(true);
                         }
                     });
@@ -229,8 +230,12 @@ def patch_activity(root):
             activityRoot.removeView(overlay);
         }
         webView.stopLoading();
+        webView.onPause();
         webView.setWebViewClient(null);
-        webView.destroy();
+        // WebView callbacks can still be unwinding when the user closes the
+        // overlay. Defer destruction until they have returned to Chromium.
+        new android.os.Handler(android.os.Looper.getMainLooper())
+            .postDelayed(webView::destroy, 500);
         byte[] responseBody = authenticated
             ? "authenticated".getBytes(java.nio.charset.StandardCharsets.UTF_8)
             : new byte[0];

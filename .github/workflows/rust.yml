@@ -6,6 +6,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust/**'
+      - 'docs/PRD-RUST-MAKEPAD.md'
       - '.github/workflows/rust.yml'
   push:
     branches: [main]
@@ -13,6 +14,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust/**'
+      - 'docs/PRD-RUST-MAKEPAD.md'
       - '.github/workflows/rust.yml'
 
 jobs:

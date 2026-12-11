@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject blank Makepad smoke screenshots and verify each navigation tap changes the UI."""
+"""Check Makepad dashboard rendering, profile privacy, login, scrolling, and navigation."""
 
 import hashlib
 import struct
@@ -75,17 +75,17 @@ def visual_summary(path):
     if width < 320 or height < 600:
         raise ValueError(f"{path}: screenshot is too small ({width}x{height})")
     visible = 0
-    brand_card = 0
+    today_card = 0
     for index in range(0, len(pixels), channels):
         red, green, blue = pixels[index : index + 3]
         if max(red, green, blue) > 30:
             visible += 1
-        if abs(red - 0) <= 8 and abs(green - 91) <= 8 and abs(blue - 150) <= 8:
-            brand_card += 1
+        if abs(red - 226) <= 8 and abs(green - 238) <= 8 and abs(blue - 233) <= 8:
+            today_card += 1
     total = width * height
     if visible < total // 5:
         raise ValueError(f"{path}: screen appears blank ({visible}/{total} visible pixels)")
-    return hashlib.sha256(pixels).hexdigest(), brand_card
+    return hashlib.sha256(pixels).hexdigest(), today_card
 
 
 def check_login_webview(path):
@@ -106,6 +106,73 @@ def check_login_webview(path):
             f"{path}: official login WebView toolbar was not visible ({blue_pixels} blue pixels)"
         )
     print("Official SUAP login WebView opened and rendered its toolbar.")
+
+
+def check_login_form(before_path, after_path):
+    before = read_png(before_path)
+    after = read_png(after_path)
+    if before[:3] != after[:3]:
+        raise ValueError("login screenshots have different dimensions or color formats")
+    before_pixels = before[3]
+    after_pixels = after[3]
+    changed = sum(
+        before_pixels[index : index + 3] != after_pixels[index : index + 3]
+        for index in range(0, len(before_pixels), before[2])
+    )
+    minimum_changed = before[0] * before[1] // 100
+    if changed < minimum_changed:
+        raise ValueError(
+            "tapping the account button did not reveal the login form "
+            f"({changed} changed pixels; expected at least {minimum_changed})"
+        )
+    print("SUAP login form expanded from the dashboard.")
+
+
+def check_profile_privacy(before_path, after_path):
+    before = read_png(before_path)
+    after = read_png(after_path)
+    if before[:3] != after[:3]:
+        raise ValueError("profile screenshots have different dimensions or color formats")
+    before_pixels = before[3]
+    after_pixels = after[3]
+    changed = sum(
+        before_pixels[index : index + 3] != after_pixels[index : index + 3]
+        for index in range(0, len(before_pixels), before[2])
+    )
+    minimum_changed = max(200, before[0] * before[1] // 2_000)
+    if changed < minimum_changed:
+        raise ValueError(
+            "tapping the profile privacy control did not change its visible state "
+            f"({changed} changed pixels; expected at least {minimum_changed})"
+        )
+    print("Profile privacy control changed its visible state.")
+
+
+def check_equivalent_screens(before_path, after_path):
+    before = read_png(before_path)
+    after = read_png(after_path)
+    if before[:3] != after[:3]:
+        raise ValueError("login screenshots have different dimensions or color formats")
+    width, height, channels, before_pixels = before
+    _, _, _, after_pixels = after
+    _, after_next_class = visual_summary(after_path)
+    if after_next_class < HOME_CARD_MIN_PIXELS:
+        raise ValueError("Profile sign-in did not return to the dashboard")
+    # Ignore status/navigation bars and tolerate tiny clock or rendering changes.
+    start = (height // 10) * width * channels
+    end = (height * 85 // 100) * width * channels
+    changed_pixels = sum(
+        before_pixels[index : index + 3] != after_pixels[index : index + 3]
+        for index in range(start, end, channels)
+    )
+    area_pixels = (end - start) // channels
+    maximum_changed = max(50, area_pixels // 50)
+    if changed_pixels > maximum_changed:
+        raise ValueError(
+            "Profile sign-in did not return to the same dashboard login form "
+            f"({changed_pixels} changed pixels; expected at most {maximum_changed}, with a 2% tolerance)"
+        )
+    print("Profile sign-in returned to the dashboard login form.")
 
 
 def check_scroll_changed(before_path, after_path):
@@ -139,26 +206,35 @@ def main(paths):
     if len(paths) == 2 and paths[0] == "--check-login-webview":
         check_login_webview(paths[1])
         return
+    if len(paths) == 3 and paths[0] == "--check-login-form":
+        check_login_form(paths[1], paths[2])
+        return
+    if len(paths) == 3 and paths[0] == "--check-profile-privacy":
+        check_profile_privacy(paths[1], paths[2])
+        return
+    if len(paths) == 3 and paths[0] == "--check-equivalent":
+        check_equivalent_screens(paths[1], paths[2])
+        return
     if len(paths) == 3 and paths[0] == "--check-scroll":
         check_scroll_changed(paths[1], paths[2])
         return
-    if len(paths) != 5:
-        raise ValueError("expected the home image followed by screenshots of all four tabs")
+    if len(paths) != 6:
+        raise ValueError("expected the home image followed by screenshots of all five tabs")
     summaries = [visual_summary(path) for path in paths]
     if summaries[0][1] < HOME_CARD_MIN_PIXELS:
-        raise ValueError("home screen did not render its expected SUAP blue dashboard card")
+        raise ValueError("home screen did not render its compact next-class card")
     # Paths are passed in tab order: initial home, home-after-tap, bulletin,
-    # schedule, and notices. The final home tap must restore the dashboard.
+    # schedule, notices, and profile. The home tap must restore the dashboard.
     if summaries[1][1] < HOME_CARD_MIN_PIXELS:
-        raise ValueError("tapping the home tab did not restore the dashboard")
+        raise ValueError("tapping the home tab did not restore the next-class card")
     content_tabs = summaries[2:]
-    if any(brand_card >= HOME_CARD_MIN_PIXELS for _, brand_card in content_tabs):
+    if any(today_card >= HOME_CARD_MIN_PIXELS for _, today_card in content_tabs):
         raise ValueError("a content tab tap left the dashboard visible")
     if len({digest for digest, _ in content_tabs}) != len(content_tabs):
         raise ValueError("one or more content tabs rendered the same screen")
     if any(digest == summaries[0][0] for digest, _ in content_tabs):
         raise ValueError("one or more content tabs did not change the rendered screen")
-    print("Makepad smoke screenshots passed: dashboard rendered and all four tabs changed the screen.")
+    print("Makepad smoke screenshots passed: dashboard rendered and all five tabs changed the screen.")
 
 
 if __name__ == "__main__":
