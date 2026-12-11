@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check Makepad dashboard rendering, compact login, scrolling, and navigation."""
+"""Check Makepad dashboard rendering, profile privacy, login, scrolling, and navigation."""
 
 import hashlib
 import struct
@@ -128,6 +128,50 @@ def check_login_form(before_path, after_path):
     print("SUAP login form expanded from the dashboard.")
 
 
+def check_profile_privacy(before_path, after_path):
+    before = read_png(before_path)
+    after = read_png(after_path)
+    if before[:3] != after[:3]:
+        raise ValueError("profile screenshots have different dimensions or color formats")
+    before_pixels = before[3]
+    after_pixels = after[3]
+    changed = sum(
+        before_pixels[index : index + 3] != after_pixels[index : index + 3]
+        for index in range(0, len(before_pixels), before[2])
+    )
+    minimum_changed = max(200, before[0] * before[1] // 2_000)
+    if changed < minimum_changed:
+        raise ValueError(
+            "tapping the profile privacy control did not change its visible state "
+            f"({changed} changed pixels; expected at least {minimum_changed})"
+        )
+    print("Profile privacy control changed its visible state.")
+
+
+def check_equivalent_screens(before_path, after_path):
+    before = read_png(before_path)
+    after = read_png(after_path)
+    if before[:3] != after[:3]:
+        raise ValueError("login screenshots have different dimensions or color formats")
+    width, height, channels, before_pixels = before
+    _, _, _, after_pixels = after
+    # Ignore status/navigation bars and tolerate tiny clock or rendering changes.
+    start = (height // 10) * width * channels
+    end = (height * 85 // 100) * width * channels
+    changed_pixels = sum(
+        before_pixels[index : index + 3] != after_pixels[index : index + 3]
+        for index in range(start, end, channels)
+    )
+    area_pixels = (end - start) // channels
+    maximum_changed = max(50, area_pixels // 100)
+    if changed_pixels > maximum_changed:
+        raise ValueError(
+            "Profile sign-in did not return to the same dashboard login form "
+            f"({changed_pixels} changed pixels; expected at most {maximum_changed})"
+        )
+    print("Profile sign-in returned to the dashboard login form.")
+
+
 def check_scroll_changed(before_path, after_path):
     before = read_png(before_path)
     after = read_png(after_path)
@@ -162,16 +206,22 @@ def main(paths):
     if len(paths) == 3 and paths[0] == "--check-login-form":
         check_login_form(paths[1], paths[2])
         return
+    if len(paths) == 3 and paths[0] == "--check-profile-privacy":
+        check_profile_privacy(paths[1], paths[2])
+        return
+    if len(paths) == 3 and paths[0] == "--check-equivalent":
+        check_equivalent_screens(paths[1], paths[2])
+        return
     if len(paths) == 3 and paths[0] == "--check-scroll":
         check_scroll_changed(paths[1], paths[2])
         return
-    if len(paths) != 5:
-        raise ValueError("expected the home image followed by screenshots of all four tabs")
+    if len(paths) != 6:
+        raise ValueError("expected the home image followed by screenshots of all five tabs")
     summaries = [visual_summary(path) for path in paths]
     if summaries[0][1] < HOME_CARD_MIN_PIXELS:
         raise ValueError("home screen did not render its compact next-class card")
     # Paths are passed in tab order: initial home, home-after-tap, bulletin,
-    # schedule, and notices. The final home tap must restore the dashboard.
+    # schedule, notices, and profile. The home tap must restore the dashboard.
     if summaries[1][1] < HOME_CARD_MIN_PIXELS:
         raise ValueError("tapping the home tab did not restore the next-class card")
     content_tabs = summaries[2:]
@@ -181,7 +231,7 @@ def main(paths):
         raise ValueError("one or more content tabs rendered the same screen")
     if any(digest == summaries[0][0] for digest, _ in content_tabs):
         raise ValueError("one or more content tabs did not change the rendered screen")
-    print("Makepad smoke screenshots passed: dashboard rendered and all four tabs changed the screen.")
+    print("Makepad smoke screenshots passed: dashboard rendered and all five tabs changed the screen.")
 
 
 if __name__ == "__main__":

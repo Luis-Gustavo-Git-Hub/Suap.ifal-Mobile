@@ -419,6 +419,208 @@ live_design! {
                         <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x718096 text_style: { font_size: 10 } } }
                     }
 
+                    profile_page = <ScrollYView> {
+                        visible: false
+                        width: Fill
+                        height: Fill
+                        flow: Down
+                        spacing: 8
+                        padding: 12
+
+                        <View> {
+                            width: Fill
+                            height: Fit
+                            flow: Right
+                            spacing: 10
+                            align: { y: 0.5 }
+                            <RoundedView> {
+                                width: 48
+                                height: 48
+                                align: { x: 0.5, y: 0.5 }
+                                draw_bg: { color: #xeaf2f7 border_radius: 24.0 border_size: 1.0 border_color: #xd8e4ec }
+                                <Label> {
+                                    text: "AL"
+                                    draw_text: { color: #x005b96 text_style: { font_size: 14 } }
+                                }
+                            }
+                            <View> {
+                                width: Fill
+                                height: Fit
+                                flow: Down
+                                spacing: 2
+                                <Label> {
+                                    text: "PERFIL ACADÊMICO"
+                                    draw_text: { color: #x087f72 text_style: { font_size: 9 } }
+                                }
+                                profile_name = <Label> {
+                                    text: "Aluno IFAL"
+                                    draw_text: { color: #x142f4f text_style: { font_size: 17 } }
+                                }
+                                profile_subtitle = <Label> {
+                                    text: "Seus dados e preferências do SUAP"
+                                    draw_text: { color: #x5d6b7a text_style: { font_size: 10 } }
+                                }
+                            }
+                            profile_privacy_button = <QuickAction> {
+                                text: "Ocultar"
+                                width: 64
+                                height: 48
+                                draw_bg: { color: #xeaf2f7 border_radius: 12.0 border_size: 0.0 }
+                                draw_text: { color: #x005b96 color_focus: #x005b96 color_hover: #x005b96 color_down: #x005b96 text_style: { font_size: 9 } }
+                            }
+                        }
+
+                        <SurfaceCard> {
+                            padding: 10
+                            spacing: 8
+                            draw_bg: { color: #xeaf2f7 border_radius: 14.0 border_size: 1.0 border_color: #xd8e4ec }
+                            <View> {
+                                width: Fill
+                                height: Fit
+                                flow: Right
+                                spacing: 8
+                                align: { y: 0.5 }
+                                <View> {
+                                    width: Fill
+                                    height: Fit
+                                    flow: Down
+                                    spacing: 2
+                                    <Label> {
+                                        text: "Conta SUAP"
+                                        draw_text: { color: #x142f4f text_style: { font_size: 12 } }
+                                    }
+                                    profile_account_status = <Label> {
+                                        text: "Não conectada"
+                                        draw_text: { color: #x5d6b7a text_style: { font_size: 10 } }
+                                    }
+                                }
+                                profile_login_button = <PrimaryAction> {
+                                    text: "Entrar"
+                                    width: 78
+                                    height: 44
+                                }
+                            }
+                            profile_privacy_status = <Label> {
+                                text: "Dados pessoais protegidos neste dispositivo"
+                                draw_text: { color: #x5d6b7a text_style: { font_size: 9 } }
+                            }
+                        }
+
+                        <View> {
+                            width: Fill
+                            height: Fit
+                            flow: Down
+                            spacing: 5
+                            <Label> {
+                                text: "Informações Acadêmicas"
+                                draw_text: { color: #x142f4f text_style: { font_size: 14 } }
+                            }
+                            <SurfaceCard> {
+                                <View> {
+                                    width: Fill
+                                    height: Fit
+                                    flow: Down
+                                    spacing: 1
+                                    <Label> { text: "NOME COMPLETO" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
+                                    profile_full_name = <Label> { text: "Entre no SUAP para carregar seus dados" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
+                                }
+                                <View> {
+                                    width: Fill
+                                    height: Fit
+                                    flow: Down
+                                    spacing: 1
+                                    <Label> { text: "MATRÍCULA" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
+                                    profile_registration = <Label> { text: "—" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
+                                }
+                                <View> {
+                                    width: Fill
+                                    height: Fit
+                                    flow: Down
+                                    spacing: 1
+                                    <Label> { text: "E-MAIL PESSOAL" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
+                                    <Label> { text: "—" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
+                                }
+                                <View> {
+                                    width: Fill
+                                    height: Fit
+                                    flow: Down
+                                    spacing: 1
+                                    <Label> { text: "ANO / SEMESTRE DE INGRESSO" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
+                                    <Label> { text: "—" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
+                                }
+                                <View> {
+                                    width: Fill
+                                    height: Fit
+                                    flow: Down
+                                    spacing: 1
+                                    <Label> { text: "CURSO" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
+                                    <Label> { text: "Disponível após integração do perfil" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
+                                }
+                            }
+                        }
+
+                        <View> {
+                            width: Fill
+                            height: Fit
+                            flow: Down
+                            spacing: 5
+                            <Label> {
+                                text: "Aparência & Notificações"
+                                draw_text: { color: #x142f4f text_style: { font_size: 14 } }
+                            }
+                            <SurfaceCard> {
+                                <Label> { text: "Temas e fontes" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
+                                <Label> { text: "Preferências do app antigo ainda serão migradas" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
+                                <Label> { text: "Lembrete de almoço" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
+                                <Label> { text: "Preferência ainda será migrada" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
+                                <Label> { text: "Avisos do SUAP e lembretes de aulas" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
+                                <Label> { text: "Configuração ainda será migrada" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
+                                <Label> { text: "Alterações de notas" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
+                                <Label> { text: "Configuração ainda será migrada" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
+                            }
+                        }
+
+                        <View> {
+                            width: Fill
+                            height: Fit
+                            flow: Down
+                            spacing: 5
+                            <Label> {
+                                text: "Contas Institucionais"
+                                draw_text: { color: #x142f4f text_style: { font_size: 14 } }
+                            }
+                            <SurfaceCard> {
+                                <Label> { text: "SUAP" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
+                                profile_suap_credentials = <Label> { text: "Entre para conectar sua conta" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
+                            }
+                            <SurfaceCard> {
+                                <Label> { text: "SIGAA" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
+                                <Label> { text: "Conexão ainda não migrada" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
+                            }
+                        }
+
+                        <View> {
+                            width: Fill
+                            height: Fit
+                            flow: Down
+                            spacing: 5
+                            <Label> {
+                                text: "Sobre o Aplicativo"
+                                draw_text: { color: #x142f4f text_style: { font_size: 14 } }
+                            }
+                            <SurfaceCard> {
+                                <Label> { text: "Logs de diagnóstico" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
+                                <Label> { text: "Documentos/SUAP · sem senhas ou notas" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
+                                <Label> { text: "Prévia Makepad · interface em migração" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
+                            }
+                        }
+
+                        <Label> {
+                            text: "As informações acadêmicas aparecem após conectar sua conta."
+                            draw_text: { color: #x718096 text_style: { font_size: 9 } }
+                        }
+                    }
+
                     <View> {
                         width: Fill
                         height: Fit
@@ -482,6 +684,19 @@ live_design! {
                                     text_style: { font_size: 10 }
                                 }
                             }
+                            tab_profile = <Button> {
+                                text: "Perfil"
+                                width: Fill
+                                height: 48
+                                draw_bg: { color: #xffffff border_radius: 18.0 border_size: 0.0 }
+                                draw_text: {
+                                    color: #x5d6b7a
+                                    color_focus: #x5d6b7a
+                                    color_hover: #x5d6b7a
+                                    color_down: #x5d6b7a
+                                    text_style: { font_size: 10 }
+                                }
+                            }
                         }
                     }
                 }
@@ -519,6 +734,10 @@ pub struct App {
     login_password: String,
     #[rust]
     login_expanded: bool,
+    #[rust]
+    profile_censored: bool,
+    #[rust]
+    profile_authenticated: bool,
 }
 
 fn suap_response_url(response: &HttpResponse, fallback_path: &str) -> String {
@@ -540,6 +759,72 @@ struct ScrollTouch {
 }
 
 impl App {
+    fn refresh_profile(&mut self, cx: &mut Cx) {
+        self.ui.widget(id!(profile_account_status)).set_text(
+            cx,
+            if self.profile_authenticated { "Conectada ao SUAP" } else { "Não conectada" },
+        );
+        self.ui.widget(id!(profile_subtitle)).set_text(
+            cx,
+            if self.profile_authenticated {
+                "Conta conectada ao SUAP"
+            } else {
+                "Seus dados e preferências do SUAP"
+            },
+        );
+        self.ui.widget(id!(profile_full_name)).set_text(
+            cx,
+            if self.profile_authenticated {
+                "Nome ainda não disponível no protótipo"
+            } else {
+                "Entre no SUAP para carregar seus dados"
+            },
+        );
+        self.ui.widget(id!(profile_registration)).set_text(
+            cx,
+            if !self.profile_authenticated {
+                "—"
+            } else if self.profile_censored {
+                "••••••••"
+            } else {
+                &self.login_username
+            },
+        );
+        self.ui.widget(id!(profile_privacy_button)).set_text(
+            cx,
+            if !self.profile_authenticated {
+                "Privacidade"
+            } else if self.profile_censored {
+                "Mostrar"
+            } else {
+                "Ocultar"
+            },
+        );
+        self.ui.widget(id!(profile_privacy_status)).set_text(
+            cx,
+            if !self.profile_authenticated && self.profile_censored {
+                "Perfil protegido até conectar o SUAP"
+            } else if !self.profile_authenticated {
+                "Prévia aberta; nenhum dado pessoal carregado"
+            } else if self.profile_censored {
+                "Dados pessoais protegidos neste dispositivo"
+            } else {
+                "A matrícula está visível nesta tela"
+            },
+        );
+        self.ui.widget(id!(profile_suap_credentials)).set_text(
+            cx,
+            if self.profile_authenticated {
+                "Sessão ativa nesta execução"
+            } else {
+                "Entre para conectar sua conta"
+            },
+        );
+        self.ui
+            .widget(id!(profile_login_button))
+            .set_visible(cx, !self.profile_authenticated);
+    }
+
     fn set_login_status(&mut self, cx: &mut Cx, message: &str) {
         self.ui.widget(id!(login_status)).set_text(cx, message);
     }
@@ -660,6 +945,8 @@ impl App {
             Ok(Some(request)) => self.send_auth_request(cx, request),
             Ok(None) => {
                 self.login_flow = None;
+                self.profile_authenticated = true;
+                self.refresh_profile(cx);
                 self.ui
                     .widget(id!(verification_button))
                     .set_visible(cx, false);
@@ -751,6 +1038,7 @@ impl App {
                         1 => self.ui.widget(id!(grades_page)),
                         2 => self.ui.widget(id!(schedule_page)),
                         3 => self.ui.widget(id!(notices_page)),
+                        4 => self.ui.widget(id!(profile_page)),
                         _ => self.ui.widget(id!(home_page)),
                     };
                     if page.visible() && page.area().rect(cx).contains(touch.abs) {
@@ -812,6 +1100,8 @@ impl MatchEvent for App {
         self.ui
             .widget(id!(verification_button))
             .set_visible(cx, true);
+        self.profile_censored = true;
+        self.refresh_profile(cx);
         cx.redraw_all();
     }
 
@@ -842,6 +1132,16 @@ impl MatchEvent for App {
         if self.ui.button(id!(verification_button)).clicked(actions) {
             self.open_official_login(cx);
         }
+        let profile_login_clicked = self.ui.button(id!(profile_login_button)).clicked(actions);
+        if self.ui.button(id!(profile_privacy_button)).clicked(actions) {
+            self.profile_censored = !self.profile_censored;
+            self.refresh_profile(cx);
+        }
+        if profile_login_clicked {
+            self.login_expanded = true;
+            self.ui.widget(id!(login_form)).set_visible(cx, true);
+            self.ui.button(id!(connect_account_button)).set_text(cx, "Fechar");
+        }
 
         let selected = if self.ui.button(id!(tab_home)).clicked(actions) {
             Some(0)
@@ -851,6 +1151,10 @@ impl MatchEvent for App {
             Some(2)
         } else if self.ui.button(id!(tab_notices)).clicked(actions) {
             Some(3)
+        } else if self.ui.button(id!(tab_profile)).clicked(actions) {
+            Some(4)
+        } else if profile_login_clicked {
+            Some(0)
         } else if self.ui.button(id!(shortcut_bulletin)).clicked(actions) {
             Some(1)
         } else if self.ui.button(id!(shortcut_schedule)).clicked(actions) {
@@ -876,10 +1180,14 @@ impl MatchEvent for App {
             self.ui
                 .widget(id!(notices_page))
                 .set_visible(cx, selected == 3);
+            self.ui
+                .widget(id!(profile_page))
+                .set_visible(cx, selected == 4);
             self.ui.widget(id!(tab_home)).set_text(cx, if selected == 0 { "• Painel" } else { "Painel" });
             self.ui.widget(id!(tab_grades)).set_text(cx, if selected == 1 { "• Boletim" } else { "Boletim" });
             self.ui.widget(id!(tab_schedule)).set_text(cx, if selected == 2 { "• Horários" } else { "Horários" });
             self.ui.widget(id!(tab_notices)).set_text(cx, if selected == 3 { "• Avisos" } else { "Avisos" });
+            self.ui.widget(id!(tab_profile)).set_text(cx, if selected == 4 { "• Perfil" } else { "Perfil" });
         }
     }
 }
