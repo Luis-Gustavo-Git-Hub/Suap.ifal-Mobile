@@ -284,7 +284,6 @@ def main():
     if len(sys.argv) != 2:
         raise SystemExit("usage: patch-makepad-android-suap-network.py MAKEPAD_ROOT")
     root = Path(sys.argv[1])
-    patch_activity(root)
     patch_network(root)
 
 
