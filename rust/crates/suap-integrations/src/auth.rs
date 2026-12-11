@@ -508,11 +508,14 @@ mod tests {
             ))
             .unwrap()
             .is_none());
-        assert!(matches!(flow.accept_response(AuthPage::new(
+        assert!(matches!(
+            flow.accept_response(AuthPage::new(
                 200,
                 "https://suap.ifal.edu.br/",
                 "<main>late response</main>",
-            )), Err(AuthError::UnexpectedResponse)));
+            )),
+            Err(AuthError::UnexpectedResponse)
+        ));
     }
 
     #[test]
@@ -534,7 +537,10 @@ mod tests {
     #[test]
     fn asynchronous_flow_stops_before_post_when_csrf_is_missing() {
         let (mut flow, _) = LoginFlow::begin(USERNAME, PASSWORD).unwrap();
-        assert!(matches!(flow.accept_response(AuthPage::new(200, SUAP_LOGIN_URL, "<main>empty</main>")), Err(AuthError::VerificationRequired)));
+        assert!(matches!(
+            flow.accept_response(AuthPage::new(200, SUAP_LOGIN_URL, "<main>empty</main>")),
+            Err(AuthError::VerificationRequired)
+        ));
         assert!(matches!(flow.accept_response(AuthPage::new(
                 200,
                 "https://suap.ifal.edu.br/",
