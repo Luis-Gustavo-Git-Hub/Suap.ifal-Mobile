@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject blank Makepad smoke screenshots and verify each navigation tap changes the UI."""
+"""Check Makepad dashboard rendering, compact login, scrolling, and navigation."""
 
 import hashlib
 import struct
@@ -146,11 +146,11 @@ def main(paths):
         raise ValueError("expected the home image followed by screenshots of all four tabs")
     summaries = [visual_summary(path) for path in paths]
     if summaries[0][1] < HOME_CARD_MIN_PIXELS:
-        raise ValueError("home screen did not render its expected SUAP blue dashboard card")
+        raise ValueError("home screen did not render its blue academic summary card")
     # Paths are passed in tab order: initial home, home-after-tap, bulletin,
     # schedule, and notices. The final home tap must restore the dashboard.
     if summaries[1][1] < HOME_CARD_MIN_PIXELS:
-        raise ValueError("tapping the home tab did not restore the dashboard")
+        raise ValueError("tapping the home tab did not restore the blue academic summary")
     content_tabs = summaries[2:]
     if any(brand_card >= HOME_CARD_MIN_PIXELS for _, brand_card in content_tabs):
         raise ValueError("a content tab tap left the dashboard visible")

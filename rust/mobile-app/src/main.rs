@@ -26,22 +26,55 @@ live_design! {
     SurfaceCard = <RoundedView> {
         width: Fill
         height: Fit
-        padding: 18
+        padding: 16
         flow: Down
-        spacing: 10
+        spacing: 11
         draw_bg: { color: #xffffff border_radius: 18.0 }
     }
 
     DemoBadge = <RoundedView> {
         width: Fit
         height: Fit
-        padding: 8
+        padding: 7
         flow: Right
         align: { x: 0.5, y: 0.5 }
         draw_bg: { color: #xe7f5ef border_radius: 999.0 }
         <Label> {
-            text: "PRÉVIA COM DADOS DE EXEMPLO"
+            text: "DEMONSTRAÇÃO"
             draw_text: { color: #x276257 text_style: { font_size: 10 } }
+        }
+    }
+
+    LoginInput = <TextInput> {
+        width: Fill
+        height: 46
+        draw_bg: { color: #xf1f5f8 border_radius: 12.0 }
+        draw_text: { color: #x142f4f text_style: { font_size: 13 } }
+    }
+
+    PrimaryAction = <Button> {
+        width: Fill
+        height: 48
+        draw_bg: { color: #x005b96 border_radius: 14.0 border_size: 0.0 }
+        draw_text: {
+            color: #xffffff
+            color_focus: #xffffff
+            color_hover: #xffffff
+            color_down: #xffffff
+            text_style: { font_size: 13 }
+        }
+    }
+
+    QuickAction = <Button> {
+        width: Fill
+        height: 48
+        draw_bg: { color: #xeaf2f7 border_radius: 14.0 border_size: 0.0 }
+        draw_text: {
+            color: #x142f4f
+            color_focus: #x142f4f
+            color_hover: #x142f4f
+            color_down: #x142f4f
+            text_style: { font_size: 12 }
         }
     }
 
@@ -63,122 +96,108 @@ live_design! {
                         width: Fill
                         height: Fill
                         flow: Down
-                        spacing: 18
-                        padding: 20
+                        spacing: 14
+                        padding: 18
 
                         <View> {
                             width: Fill
                             height: Fit
                             flow: Right
                             align: { y: 0.5 }
-                            spacing: 12
+                            spacing: 11
                             <RoundedView> {
-                                width: 48
-                                height: 48
+                                width: 42
+                                height: 42
                                 align: { x: 0.5, y: 0.5 }
-                                draw_bg: { color: #x005b96 border_radius: 16.0 }
+                                draw_bg: { color: #x005b96 border_radius: 14.0 }
                                 <Label> {
                                     text: "IFAL"
-                                    draw_text: { color: #xffffff text_style: { font_size: 12 } }
+                                    draw_text: { color: #xffffff text_style: { font_size: 11 } }
                                 }
                             }
                             <View> {
                                 width: Fill
                                 height: Fit
                                 flow: Down
-                                spacing: 3
+                                spacing: 2
                                 <Label> {
                                     text: "SUAP IFAL"
-                                    draw_text: { color: #x142f4f text_style: { font_size: 16 } }
+                                    draw_text: { color: #x142f4f text_style: { font_size: 15 } }
                                 }
                                 <Label> {
-                                    text: "ÁREA DO ESTUDANTE"
+                                    text: "PAINEL DO ESTUDANTE"
                                     draw_text: { color: #x5d6b7a text_style: { font_size: 10 } }
                                 }
                             }
+                            home_demo_badge = <DemoBadge> {}
                         }
 
                         <View> {
                             width: Fill
                             height: Fit
                             flow: Down
-                            spacing: 5
+                            spacing: 4
                             <Label> {
-                                text: "Olá, estudante"
-                                draw_text: { color: #x142f4f text_style: { font_size: 27 } }
+                                text: "Olá, estudante!"
+                                draw_text: { color: #x142f4f text_style: { font_size: 25 } }
                             }
                             <Label> {
-                                text: "Sua vida acadêmica, em um só lugar."
-                                draw_text: { color: #x5d6b7a text_style: { font_size: 14 } }
+                                text: "Notas, aulas e avisos sem complicação."
+                                draw_text: { color: #x5d6b7a text_style: { font_size: 12 } }
                             }
                         }
 
-                        home_demo_badge = <DemoBadge> {}
-
                         <SurfaceCard> {
                             <Label> {
-                                text: "ACESSO AO SUAP"
+                                text: "SUA CONTA"
                                 draw_text: { color: #x087f72 text_style: { font_size: 10 } }
                             }
                             <Label> {
-                                text: "Entre na sua conta"
-                                draw_text: { color: #x142f4f text_style: { font_size: 18 } }
+                                text: "Conecte-se ao SUAP"
+                                draw_text: { color: #x142f4f text_style: { font_size: 17 } }
                             }
                             <Label> {
-                                text: "Conecte-se para carregar seus dados acadêmicos."
-                                draw_text: { color: #x5d6b7a text_style: { font_size: 12 } }
-                            }
-                            username_input = <TextInput> {
-                                width: Fill
-                                height: 48
-                                empty_text: "Matrícula"
-                            }
-                            password_input = <TextInput> {
-                                width: Fill
-                                height: 48
-                                empty_text: "Senha do SUAP"
-                            }
-                            login_button = <Button> {
-                                text: "Entrar no SUAP"
-                                width: Fill
-                                height: 50
-                                draw_bg: { color: #x005b96 border_radius: 14.0 }
-                                draw_text: {
-                                    color: #xffffff
-                                    color_focus: #xffffff
-                                    color_hover: #xffffff
-                                    color_down: #xffffff
-                                    text_style: { font_size: 13 }
-                                }
-                            }
-                            verification_button = <Button> {
-                                text: "Continuar no site oficial"
-                                width: Fill
-                                height: 44
-                                draw_bg: { color: #xe7f5ef border_radius: 14.0 }
-                                draw_text: {
-                                    color: #x142f4f
-                                    color_focus: #x142f4f
-                                    color_hover: #x142f4f
-                                    color_down: #x142f4f
-                                    text_style: { font_size: 12 }
-                                }
-                            }
-                            login_status = <Label> {
-                                text: "Sua senha é validada no SUAP oficial."
+                                text: "Entre para carregar dados do SUAP."
                                 draw_text: { color: #x5d6b7a text_style: { font_size: 11 } }
+                            }
+                            connect_account_button = <PrimaryAction> {
+                                text: "Conectar minha conta"
+                            }
+                            login_form = <View> {
+                                visible: false
+                                width: Fill
+                                height: Fit
+                                flow: Down
+                                spacing: 9
+                                username_input = <LoginInput> {
+                                    empty_text: "Matrícula"
+                                }
+                                password_input = <LoginInput> {
+                                    empty_text: "Senha do SUAP"
+                                }
+                                login_button = <PrimaryAction> {
+                                    text: "Entrar no SUAP"
+                                }
+                                verification_button = <QuickAction> {
+                                    text: "Continuar no site oficial"
+                                    visible: true
+                                }
+                                login_status = <Label> {
+                                    text: "Sua senha é validada no SUAP oficial."
+                                    draw_text: { color: #x5d6b7a text_style: { font_size: 10 } }
+                                }
                             }
                         }
 
                         <RoundedView> {
                             width: Fill
                             height: Fit
-                            padding: 20
+                            padding: 17
                             flow: Down
-                            spacing: 12
-                            draw_bg: { color: #x005b96 border_radius: 22.0 }
+                            spacing: 10
+                            draw_bg: { color: #x005b96 border_radius: 20.0 }
                             <Label> {
-                                text: "RESUMO DO BOLETIM"
+                                text: "RESUMO ACADÊMICO"
                                 draw_text: { color: #xb8e4d1 text_style: { font_size: 10 } }
                             }
                             <View> {
@@ -190,14 +209,14 @@ live_design! {
                                     width: Fill
                                     height: Fit
                                     flow: Down
-                                    spacing: 4
+                                    spacing: 3
                                     <Label> {
                                         text: "MÉDIA GERAL"
                                         draw_text: { color: #xd6e8f1 text_style: { font_size: 10 } }
                                     }
                                     average_value = <Label> {
                                         text: "—"
-                                        draw_text: { color: #xffffff text_style: { font_size: 32 } }
+                                        draw_text: { color: #xffffff text_style: { font_size: 29 } }
                                     }
                                 }
                                 <View> {
@@ -210,20 +229,20 @@ live_design! {
                                     width: Fill
                                     height: Fit
                                     flow: Down
-                                    spacing: 4
+                                    spacing: 3
                                     <Label> {
                                         text: "DISCIPLINAS"
                                         draw_text: { color: #xd6e8f1 text_style: { font_size: 10 } }
                                     }
                                     subject_count = <Label> {
                                         text: "—"
-                                        draw_text: { color: #xffffff text_style: { font_size: 28 } }
+                                        draw_text: { color: #xffffff text_style: { font_size: 26 } }
                                     }
                                 }
                             }
                             <Label> {
-                                text: "Consulte notas e faltas no boletim."
-                                draw_text: { color: #xd6e8f1 text_style: { font_size: 12 } }
+                                text: "Notas e faltas organizadas por disciplina."
+                                draw_text: { color: #xd6e8f1 text_style: { font_size: 11 } }
                             }
                         }
 
@@ -231,36 +250,30 @@ live_design! {
                             width: Fill
                             height: Fit
                             flow: Down
-                            spacing: 10
+                            spacing: 8
                             <Label> {
                                 text: "Acesso rápido"
-                                draw_text: { color: #x142f4f text_style: { font_size: 19 } }
+                                draw_text: { color: #x142f4f text_style: { font_size: 16 } }
                             }
-                            shortcut_bulletin = <Button> {
-                                text: "Boletim  ·  notas e faltas"
+                            <View> {
                                 width: Fill
-                                height: 52
-                                draw_bg: { color: #xffffff border_radius: 16.0 }
-                                draw_text: { color: #x142f4f text_style: { font_size: 13 } }
-                            }
-                            shortcut_schedule = <Button> {
-                                text: "Horários  ·  aulas da semana"
-                                width: Fill
-                                height: 52
-                                draw_bg: { color: #xffffff border_radius: 16.0 }
-                                draw_text: { color: #x142f4f text_style: { font_size: 13 } }
-                            }
-                            shortcut_notices = <Button> {
-                                text: "Avisos  ·  comunicados recentes"
-                                width: Fill
-                                height: 52
-                                draw_bg: { color: #xffffff border_radius: 16.0 }
-                                draw_text: { color: #x142f4f text_style: { font_size: 13 } }
+                                height: Fit
+                                flow: Right
+                                spacing: 8
+                                shortcut_bulletin = <QuickAction> {
+                                    text: "Boletim"
+                                }
+                                shortcut_schedule = <QuickAction> {
+                                    text: "Horários"
+                                }
+                                shortcut_notices = <QuickAction> {
+                                    text: "Avisos"
+                                }
                             }
                         }
 
                         <Label> {
-                            text: "O conteúdo de exemplo está identificado como prévia."
+                            text: "Amostra até conectar sua conta."
                             draw_text: { color: #x718096 text_style: { font_size: 10 } }
                         }
                     }
@@ -340,12 +353,12 @@ live_design! {
                         <SurfaceCard> {
                             <Label> { text: "ACADÊMICO  ·  HOJE" draw_text: { color: #x087f72 text_style: { font_size: 10 } } }
                             <Label> { text: "Calendário de avaliações" draw_text: { color: #x142f4f text_style: { font_size: 16 } } }
-                            <Label> { text: "Confira as datas das próximas avaliações no portal acadêmico." draw_text: { color: #x5d6b7a text_style: { font_size: 12 } } }
+                            <Label> { text: "Consulte as próximas datas no portal." draw_text: { color: #x5d6b7a text_style: { font_size: 12 } } }
                         }
                         <SurfaceCard> {
                             <Label> { text: "CAMPUS  ·  ONTEM" draw_text: { color: #x087f72 text_style: { font_size: 10 } } }
                             <Label> { text: "Funcionamento da biblioteca" draw_text: { color: #x142f4f text_style: { font_size: 16 } } }
-                            <Label> { text: "Veja os horários de atendimento desta semana." draw_text: { color: #x5d6b7a text_style: { font_size: 12 } } }
+                            <Label> { text: "Veja o horário da biblioteca." draw_text: { color: #x5d6b7a text_style: { font_size: 12 } } }
                         }
                         <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x718096 text_style: { font_size: 10 } } }
                     }
@@ -361,8 +374,8 @@ live_design! {
                         tab_home = <Button> {
                             text: "Painel"
                             width: Fill
-                            height: 48
-                            draw_bg: { color: #xffffff border_radius: 14.0 }
+                            height: 50
+                            draw_bg: { color: #xf4f6f8 border_radius: 14.0 border_size: 0.0 }
                             draw_text: {
                                 color: #x142f4f
                                 color_focus: #x142f4f
@@ -374,8 +387,8 @@ live_design! {
                         tab_grades = <Button> {
                             text: "Boletim"
                             width: Fill
-                            height: 48
-                            draw_bg: { color: #xffffff border_radius: 14.0 }
+                            height: 50
+                            draw_bg: { color: #xf4f6f8 border_radius: 14.0 border_size: 0.0 }
                             draw_text: {
                                 color: #x5d6b7a
                                 color_focus: #x5d6b7a
@@ -387,8 +400,8 @@ live_design! {
                         tab_schedule = <Button> {
                             text: "Horários"
                             width: Fill
-                            height: 48
-                            draw_bg: { color: #xffffff border_radius: 14.0 }
+                            height: 50
+                            draw_bg: { color: #xf4f6f8 border_radius: 14.0 border_size: 0.0 }
                             draw_text: {
                                 color: #x5d6b7a
                                 color_focus: #x5d6b7a
@@ -400,8 +413,8 @@ live_design! {
                         tab_notices = <Button> {
                             text: "Avisos"
                             width: Fill
-                            height: 48
-                            draw_bg: { color: #xffffff border_radius: 14.0 }
+                            height: 50
+                            draw_bg: { color: #xf4f6f8 border_radius: 14.0 border_size: 0.0 }
                             draw_text: {
                                 color: #x5d6b7a
                                 color_focus: #x5d6b7a
@@ -444,6 +457,8 @@ pub struct App {
     login_username: String,
     #[rust]
     login_password: String,
+    #[rust]
+    login_expanded: bool,
 }
 
 fn suap_response_url(response: &HttpResponse, fallback_path: &str) -> String {
@@ -741,6 +756,20 @@ impl MatchEvent for App {
     }
 
     fn handle_actions(&mut self, cx: &mut Cx, actions: &Actions) {
+        if self.ui.button(id!(connect_account_button)).clicked(actions) {
+            self.login_expanded = !self.login_expanded;
+            self.ui
+                .widget(id!(login_form))
+                .set_visible(cx, self.login_expanded);
+            self.ui.button(id!(connect_account_button)).set_text(
+                cx,
+                if self.login_expanded {
+                    "Ocultar login"
+                } else {
+                    "Conectar minha conta"
+                },
+            );
+        }
         if let Some(username) = self.ui.text_input(id!(username_input)).changed(actions) {
             self.login_username = username;
         }
