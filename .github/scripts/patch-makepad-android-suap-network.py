@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add a cookie-sharing, redirect-safe SUAP HTTP adapter to Makepad Android."""
+"""Patch Makepad Android with safe SUAP HTTP and interactive WebView adapters."""
 
 import sys
 from pathlib import Path
@@ -92,6 +92,7 @@ def patch_activity(root):
                 return;
             }
             if (suapLoginWebView != null) {
+                MakepadNative.onHttpRequestError(id, metadataId, "SUAP authentication is already open.");
                 return;
             }
             suapLoginRequestId = id;
@@ -262,6 +263,21 @@ def patch_activity(root):
         "        MakepadNative.onBackPressed();\n"
         "    }",
         "SUAP WebView back navigation",
+    )
+    source = replace_once(
+        source,
+        "    protected void onDestroy() {\n"
+        "        super.onDestroy();\n"
+        "        MakepadNative.activityOnDestroy();\n"
+        "    }",
+        "    protected void onDestroy() {\n"
+        "        if (suapLoginWebView != null) {\n"
+        "            completeSuapLogin(false);\n"
+        "        }\n"
+        "        super.onDestroy();\n"
+        "        MakepadNative.activityOnDestroy();\n"
+        "    }",
+        "SUAP WebView activity cleanup",
     )
     path.write_text(source, encoding="utf-8")
 
