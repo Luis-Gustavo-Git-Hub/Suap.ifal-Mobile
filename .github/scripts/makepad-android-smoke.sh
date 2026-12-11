@@ -184,21 +184,6 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   # The navigation pill sits above Android's system bar; its button centers
   # are about 60 dp above the physical display bottom.
   tab_y=$((screen_height - (60 * density / 160)))
-  # Makepad 1.0 ScrollYView consumes Scroll events, but the Android backend
-  # sends direct touch updates. Verify that a vertical finger drag reaches the
-  # scroll view and changes the dashboard's visible content.
-  scroll_x=$((screen_width / 2))
-  scroll_start_y=$((screen_height * 4 / 5))
-  scroll_end_y=$((screen_height * 2 / 5))
-  home_scrolled_screen="$workspace/artifacts/suap-makepad-home-scrolled.png"
-  adb shell input swipe "$scroll_x" "$scroll_start_y" "$scroll_x" "$scroll_end_y" 600
-  sleep 1
-  capture_screen "$home_scrolled_screen"
-  python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
-    --check-scroll "$initial_screen" "$home_scrolled_screen"
-  echo "Android vertical swipe changed the dashboard scroll position."
-  adb shell input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
-  sleep 1
   # Visit all four content tabs, then return to the dashboard to exercise all
   # five targets and confirm the home tab restores the dashboard.
   for tab in 1 2 3 4; do
@@ -214,13 +199,19 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   # it changes the visible state without relying on institutional credentials.
   privacy_x=$((screen_width - (44 * density / 160)))
   privacy_y=$((70 * density / 160))
+  # Makepad 1.0 ScrollYView consumes Scroll events, but the Android backend
+  # sends direct touch updates. The Profile page is longer than the viewport;
+  # verify a real swipe moves its content.
+  scroll_x=$((screen_width / 2))
+  scroll_start_y=$((screen_height * 4 / 5))
+  scroll_end_y=$((screen_height * 2 / 5))
   profile_scrolled_screen="$workspace/artifacts/suap-makepad-profile-scrolled.png"
-  adb shell input swipe "$scroll_x" "$scroll_start_y" "$scroll_end_y" 600
+  adb shell input swipe "$scroll_x" "$scroll_start_y" "$scroll_x" "$scroll_end_y" 600
   sleep 1
   capture_screen "$profile_scrolled_screen"
   python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
     --check-scroll "$workspace/artifacts/suap-makepad-tab-4.png" "$profile_scrolled_screen"
-  adb shell input swipe "$scroll_x" "$scroll_end_y" "$scroll_start_y" 600
+  adb shell input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
   sleep 1
   capture_screen "$workspace/artifacts/suap-makepad-tab-4.png"
   adb shell input tap "$privacy_x" "$privacy_y"

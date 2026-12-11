@@ -119,7 +119,6 @@ jobs:
           name: suap-mobile-android-emulator-smoke
           path: |
             artifacts/suap-makepad-emulator.png
-            artifacts/suap-makepad-home-scrolled.png
             artifacts/suap-makepad-login-form.png
             artifacts/suap-makepad-profile-login-form.png
             artifacts/suap-makepad-login-webview.png
