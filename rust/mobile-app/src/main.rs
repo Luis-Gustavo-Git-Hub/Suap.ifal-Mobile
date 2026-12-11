@@ -1,4 +1,6 @@
 use makepad_widgets::*;
+use makepad_widgets::event::{ScrollEvent, TouchState};
+use std::cell::Cell;
 
 // Keep this manifest compatible with makepad-widgets 1.0.0. The CI's current
 // cargo-makepad packaging tool reads the font list from the linked native app.
@@ -395,6 +397,75 @@ app_main!(App);
 pub struct App {
     #[live]
     ui: WidgetRef,
+    #[rust]
+    active_page: usize,
+    #[rust]
+    scroll_touch: Option<ScrollTouch>,
+}
+
+#[derive(Clone, Copy)]
+struct ScrollTouch {
+    pointer: u64,
+    last_y: f64,
+}
+
+impl App {
+    fn handle_touch_scroll(&mut self, cx: &mut Cx, event: &Event) {
+        let Event::TouchUpdate(update) = event else {
+            return;
+        };
+
+        for touch in &update.touches {
+            match touch.state {
+                TouchState::Start if self.scroll_touch.is_none() => {
+                    let page = match self.active_page {
+                        1 => self.ui.widget(id!(grades_page)),
+                        2 => self.ui.widget(id!(schedule_page)),
+                        3 => self.ui.widget(id!(notices_page)),
+                        _ => self.ui.widget(id!(home_page)),
+                    };
+                    if page.visible() && page.area().rect(cx).contains(touch.abs) {
+                        self.scroll_touch = Some(ScrollTouch {
+                            pointer: touch.uid,
+                            last_y: touch.abs.y,
+                        });
+                    }
+                }
+                TouchState::Move => {
+                    if let Some(mut active_touch) = self.scroll_touch {
+                        if active_touch.pointer == touch.uid {
+                            let delta_y = active_touch.last_y - touch.abs.y;
+                            if delta_y.abs() > f64::EPSILON {
+                                let scroll_event = Event::Scroll(ScrollEvent {
+                                    window_id: update.window_id,
+                                    scroll: dvec2(0.0, delta_y),
+                                    abs: touch.abs,
+                                    modifiers: update.modifiers,
+                                    handled_x: Cell::new(false),
+                                    handled_y: Cell::new(false),
+                                    is_mouse: false,
+                                    time: update.time,
+                                });
+                                self.ui
+                                    .handle_event(cx, &scroll_event, &mut Scope::empty());
+                            }
+                            active_touch.last_y = touch.abs.y;
+                            self.scroll_touch = Some(active_touch);
+                        }
+                    }
+                }
+                TouchState::Stop => {
+                    if self
+                        .scroll_touch
+                        .is_some_and(|active_touch| active_touch.pointer == touch.uid)
+                    {
+                        self.scroll_touch = None;
+                    }
+                }
+                TouchState::Start | TouchState::Stable => {}
+            }
+        }
+    }
 }
 
 impl MatchEvent for App {
@@ -462,6 +533,8 @@ impl MatchEvent for App {
         };
 
         if let Some(selected) = selected {
+            self.active_page = selected;
+            self.scroll_touch = None;
             self.ui
                 .widget(id!(home_page))
                 .set_visible(cx, selected == 0);
@@ -481,6 +554,7 @@ impl MatchEvent for App {
 
 impl AppMain for App {
     fn handle_event(&mut self, cx: &mut Cx, event: &Event) {
+        self.handle_touch_scroll(cx, event);
         self.match_event(cx, event);
         self.ui.handle_event(cx, event, &mut Scope::empty());
     }

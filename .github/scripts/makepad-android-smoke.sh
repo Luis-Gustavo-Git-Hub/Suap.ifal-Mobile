@@ -181,6 +181,21 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   # The bottom navigation sits above Android's system bar; tap its center.
   # The navigation row's button centers are about 36 dp above the bottom.
   tab_y=$((screen_height - (36 * density / 160)))
+  # Makepad 1.0 ScrollYView consumes Scroll events, but the Android backend
+  # sends direct touch updates. Verify that a vertical finger drag reaches the
+  # scroll view and changes the dashboard's visible content.
+  scroll_x=$((screen_width / 2))
+  scroll_start_y=$((screen_height * 4 / 5))
+  scroll_end_y=$((screen_height * 2 / 5))
+  home_scrolled_screen="$workspace/artifacts/suap-makepad-home-scrolled.png"
+  adb shell input swipe "$scroll_x" "$scroll_start_y" "$scroll_x" "$scroll_end_y" 600
+  sleep 1
+  capture_screen "$home_scrolled_screen"
+  python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+    --check-scroll "$initial_screen" "$home_scrolled_screen"
+  echo "Android vertical swipe changed the dashboard scroll position."
+  adb shell input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
+  sleep 1
   # Visit the three content tabs, then return to the dashboard to exercise all
   # four targets and confirm the home tab restores the dashboard.
   for tab in 1 2 3 0; do
