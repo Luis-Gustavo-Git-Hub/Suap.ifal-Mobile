@@ -112,9 +112,9 @@ jobs:
           target: google_apis_ps16k
           arch: x86_64
           profile: pixel_2
-          # Google APIs plus ARM64 translation can exhaust the default AVD
-          # memory before the native app finishes its navigation smoke test.
-          ram-size: 4096M
+          # Google APIs plus ARM64 translation need extra guest memory for
+          # the full five-tab and Profile credential persistence smoke test.
+          ram-size: 6144M
           channel: stable
           emulator-boot-timeout: 600
           disable-animations: true
