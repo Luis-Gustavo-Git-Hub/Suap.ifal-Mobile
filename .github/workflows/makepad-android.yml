@@ -37,6 +37,7 @@ jobs:
         run: python3 .github/scripts/test-makepad-android-suap-network.py
       - uses: dtolnay/rust-toolchain@nightly
         with:
+          components: rustfmt
           targets: aarch64-linux-android
       - name: Check Rust formatting
         run: |
