@@ -96,8 +96,8 @@ live_design! {
                         width: Fill
                         height: Fill
                         flow: Down
-                        spacing: 14
-                        padding: 18
+                        spacing: 8
+                        padding: 16
 
                         <View> {
                             width: Fill
@@ -139,7 +139,7 @@ live_design! {
                             spacing: 4
                             <Label> {
                                 text: "Olá, estudante!"
-                                draw_text: { color: #x142f4f text_style: { font_size: 25 } }
+                                draw_text: { color: #x142f4f text_style: { font_size: 22 } }
                             }
                             <Label> {
                                 text: "Veja seu dia e seu desempenho."
@@ -174,7 +174,7 @@ live_design! {
                                     spacing: 3
                                     <Label> {
                                         text: "Conta SUAP"
-                                        draw_text: { color: #x142f4f text_style: { font_size: 14 } }
+                                        draw_text: { color: #x142f4f text_style: { font_size: 13 } }
                                     }
                                     <Label> {
                                         text: "Entre para atualizar seus dados."
@@ -184,7 +184,7 @@ live_design! {
                                 connect_account_button = <PrimaryAction> {
                                     text: "Entrar"
                                     width: 82
-                                    height: 40
+                                    height: 48
                                 }
                             }
                             login_form = <View> {
@@ -216,21 +216,21 @@ live_design! {
                         <RoundedView> {
                             width: Fill
                             height: Fit
-                            padding: 18
+                            padding: 14
                             flow: Down
-                            spacing: 8
-                            draw_bg: { color: #x173f39 border_radius: 20.0 }
+                            spacing: 6
+                            draw_bg: { color: #x173f39 border_radius: 16.0 }
                             <Label> {
                                 text: "PRÓXIMA AULA"
                                 draw_text: { color: #xb6d8ce text_style: { font_size: 10 } }
                             }
                             <Label> {
                                 text: "Matemática"
-                                draw_text: { color: #xffffff text_style: { font_size: 22 } }
+                                draw_text: { color: #xffffff text_style: { font_size: 19 } }
                             }
                             <Label> {
                                 text: "09:40  ·  Funções  ·  Sala 04"
-                                draw_text: { color: #xd2e4df text_style: { font_size: 12 } }
+                                draw_text: { color: #xd2e4df text_style: { font_size: 11 } }
                             }
                             <View> {
                                 width: Fill
@@ -240,7 +240,7 @@ live_design! {
                             }
                             <Label> {
                                 text: "Começa em breve"
-                                draw_text: { color: #xffffff text_style: { font_size: 12 } }
+                                draw_text: { color: #xffffff text_style: { font_size: 11 } }
                             }
                         }
 
@@ -248,10 +248,10 @@ live_design! {
                             width: Fill
                             height: Fit
                             flow: Right
-                            spacing: 10
+                            spacing: 8
                             <SurfaceCard> {
                                 width: Fill
-                                padding: 13
+                                padding: 12
                                 spacing: 4
                                 <Label> {
                                     text: "MÉDIA GERAL"
@@ -259,7 +259,7 @@ live_design! {
                                 }
                                 average_value = <Label> {
                                     text: "—"
-                                    draw_text: { color: #x142f4f text_style: { font_size: 25 } }
+                                    draw_text: { color: #x142f4f text_style: { font_size: 21 } }
                                 }
                                 <Label> {
                                     text: "Boletim atual"
@@ -268,7 +268,7 @@ live_design! {
                             }
                             <SurfaceCard> {
                                 width: Fill
-                                padding: 13
+                                padding: 12
                                 spacing: 4
                                 <Label> {
                                     text: "DISCIPLINAS"
@@ -276,7 +276,7 @@ live_design! {
                                 }
                                 subject_count = <Label> {
                                     text: "—"
-                                    draw_text: { color: #x142f4f text_style: { font_size: 25 } }
+                                    draw_text: { color: #x142f4f text_style: { font_size: 21 } }
                                 }
                                 <Label> {
                                     text: "Neste período"
@@ -292,7 +292,7 @@ live_design! {
                             spacing: 8
                             <Label> {
                                 text: "Acesso rápido"
-                                draw_text: { color: #x142f4f text_style: { font_size: 16 } }
+                                draw_text: { color: #x142f4f text_style: { font_size: 14 } }
                             }
                             <View> {
                                 width: Fill
@@ -405,13 +405,13 @@ live_design! {
                     <View> {
                         width: Fill
                         height: Fit
-                        padding: 8
+                            padding: 6
                         <RoundedView> {
                             width: Fill
                             height: Fit
                             flow: Right
                             spacing: 4
-                            padding: 6
+                            padding: 4
                             draw_bg: { color: #xffffff border_radius: 24.0 }
                             tab_home = <Button> {
                                 text: "• Painel"
