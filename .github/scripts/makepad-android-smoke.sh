@@ -250,7 +250,7 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   adb shell input tap "$profile_tab_x" "$tab_y"
   sleep 1
   profile_login_x=$((screen_width - (51 * density / 160)))
-  profile_login_y=$((210 * density / 160))
+  profile_login_y=$((160 * density / 160))
   adb shell input tap "$profile_login_x" "$profile_login_y"
   sleep 1
   profile_login_screen="$workspace/artifacts/suap-makepad-profile-login-form.png"
