@@ -88,6 +88,26 @@ def visual_summary(path):
     return hashlib.sha256(pixels).hexdigest(), brand_card
 
 
+def check_login_webview(path):
+    width, height, channels, pixels = read_png(path)
+    x_start = width // 10
+    x_end = width * 9 // 10
+    y_start = height * 3 // 100
+    y_end = height * 15 // 100
+    blue_pixels = 0
+    for y in range(y_start, y_end):
+        for x in range(x_start, x_end):
+            index = (y * width + x) * channels
+            red, green, blue = pixels[index : index + 3]
+            if red <= 16 and abs(green - 91) <= 16 and abs(blue - 150) <= 16:
+                blue_pixels += 1
+    if blue_pixels < 5_000:
+        raise ValueError(
+            f"{path}: official login WebView toolbar was not visible ({blue_pixels} blue pixels)"
+        )
+    print("Official SUAP login WebView opened and rendered its toolbar.")
+
+
 def check_scroll_changed(before_path, after_path):
     before = read_png(before_path)
     after = read_png(after_path)
@@ -115,6 +135,9 @@ def check_scroll_changed(before_path, after_path):
 def main(paths):
     if len(paths) == 2 and paths[0] == "--check-nonblank":
         visual_summary(paths[1])
+        return
+    if len(paths) == 2 and paths[0] == "--check-login-webview":
+        check_login_webview(paths[1])
         return
     if len(paths) == 3 and paths[0] == "--check-scroll":
         check_scroll_changed(paths[1], paths[2])
