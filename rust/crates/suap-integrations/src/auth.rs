@@ -133,7 +133,6 @@ pub fn login(
     validate_page(&response)?;
     classify_login_response(response.status, &response.final_url, &response.body)
 }
-}
 
 fn validate_page(page: &AuthPage) -> Result<(), AuthError> {
     if is_official_suap_url(&page.final_url) {
