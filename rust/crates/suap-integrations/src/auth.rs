@@ -405,7 +405,11 @@ mod tests {
     fn missing_or_rejected_login_page_is_not_a_success() {
         let mut transport = MockTransport::new([
             csrf_page(),
-            MockTransport::response(200, "https://suap.ifal.edu.br/accounts/login/", "<main>not authenticated</main>"),
+            MockTransport::response(
+                200,
+                "https://suap.ifal.edu.br/accounts/login/",
+                "<main>not authenticated</main>",
+            ),
         ]);
 
         assert_eq!(
