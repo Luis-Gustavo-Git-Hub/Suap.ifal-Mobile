@@ -2,3 +2,4 @@
 
 pub mod auth;
 pub mod bulletin;
+pub mod student_profile;

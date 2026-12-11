@@ -235,34 +235,44 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
     "$workspace/artifacts/suap-makepad-tab-3.png" \
     "$workspace/artifacts/suap-makepad-tab-4.png"
 
-  # Exercise both sign-in entry points. The Profile action must return to the
-  # dashboard and reveal the same login form as the home account card.
+  # The dashboard shortcut opens Profile, where credentials are stored.
   connect_account_x=$((screen_width - (70 * density / 160)))
   connect_account_y=$((190 * density / 160))
   adb shell input tap "$connect_account_x" "$connect_account_y"
   sleep 1
-  login_form_screen="$workspace/artifacts/suap-makepad-login-form.png"
-  capture_screen "$login_form_screen"
+  profile_entry_screen="$workspace/artifacts/suap-makepad-profile-entry.png"
+  capture_screen "$profile_entry_screen"
   python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
-    --check-login-form "$initial_screen" "$login_form_screen"
+    --check-profile-entry "$initial_screen" "$profile_entry_screen"
 
-  profile_tab_x=$((9 * screen_width / 10))
-  adb shell input tap "$profile_tab_x" "$tab_y"
+  adb shell input swipe "$scroll_x" "$scroll_start_y" "$scroll_x" "$scroll_end_y" 600
   sleep 1
-  profile_login_x=$((screen_width - (51 * density / 160)))
-  profile_login_y=$((160 * density / 160))
-  adb shell input tap "$profile_login_x" "$profile_login_y"
-  sleep 1
-  profile_login_screen="$workspace/artifacts/suap-makepad-profile-login-form.png"
-  capture_screen "$profile_login_screen"
+  profile_credentials_screen="$workspace/artifacts/suap-makepad-profile-credentials.png"
+  capture_screen "$profile_credentials_screen"
   python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
-    --check-equivalent "$login_form_screen" "$profile_login_screen"
+    --check-scroll "$profile_entry_screen" "$profile_credentials_screen"
 
-  # Verify login UI after navigation, since Android 15's small x86_64 AVD can
-  # reclaim Makepad while tearing down the embedded Chromium/WebView process.
-  # The overlay itself is still checked; low-memory reclamation after closing
-  # it is reported without invalidating the navigation screenshots above.
-  verification_y=$((420 * density / 160))
+  # Store synthetic test credentials on the emulator. The test intentionally
+  # does not perform another downward swipe, so these values are never sent to
+  # SUAP; the native adapter must save them locally and clear the password UI.
+  credential_x=$((screen_width / 2))
+  adb shell input tap "$credential_x" "$((screen_height * 46 / 100))"
+  adb shell input text "123456"
+  adb shell input tap "$credential_x" "$((screen_height * 51 / 100))"
+  adb shell input text "ciFakeSUAPPassword"
+  adb shell input keyevent KEYCODE_BACK
+  sleep 1
+  adb shell input tap "$credential_x" "$((screen_height * 57 / 100))"
+  sleep 2
+  assert_app_foreground "after saving Profile credentials" || exit 1
+  profile_credentials_saved_screen="$workspace/artifacts/suap-makepad-profile-credentials-saved.png"
+  capture_screen "$profile_credentials_saved_screen"
+  python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+    --check-profile-credentials-saved "$profile_credentials_screen" "$profile_credentials_saved_screen"
+
+  # Login stays an explicit user action on the Profile screen. Opening the
+  # official portal here does not read saved credentials or submit a login.
+  verification_y=$((screen_height * 65 / 100))
   adb shell input tap "$((screen_width / 2))" "$verification_y"
   sleep 2
   verification_screen="$workspace/artifacts/suap-makepad-login-webview.png"
@@ -281,6 +291,20 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
       exit 1
     fi
   fi
+
+  # Restart and verify that the Keystore-encrypted credential record is still
+  # readable. Do not scroll after restart: this checks persistence without
+  # submitting the synthetic test password to the official service.
+  adb shell am force-stop "$app_id"
+  timeout 30s adb shell am start -W -n "$resolved_activity"
+  sleep 2
+  adb shell input tap "$((9 * screen_width / 10))" "$tab_y"
+  sleep 2
+  profile_credentials_restored_screen="$workspace/artifacts/suap-makepad-profile-credentials-restored.png"
+  capture_screen "$profile_credentials_restored_screen"
+  python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+    --check-profile-credentials-saved "$profile_entry_screen" "$profile_credentials_restored_screen"
+  adb shell pm clear "$app_id" >/dev/null
 
   kill "$logcat_pid" 2>/dev/null || true
   wait "$logcat_pid" 2>/dev/null || true

@@ -108,11 +108,11 @@ def check_login_webview(path):
     print("Official SUAP login WebView opened and rendered its toolbar.")
 
 
-def check_login_form(before_path, after_path):
+def check_profile_entry(before_path, after_path):
     before = read_png(before_path)
     after = read_png(after_path)
     if before[:3] != after[:3]:
-        raise ValueError("login screenshots have different dimensions or color formats")
+        raise ValueError("profile screenshots have different dimensions or color formats")
     before_pixels = before[3]
     after_pixels = after[3]
     changed = sum(
@@ -122,10 +122,34 @@ def check_login_form(before_path, after_path):
     minimum_changed = before[0] * before[1] // 100
     if changed < minimum_changed:
         raise ValueError(
-            "tapping the account button did not reveal the login form "
+            "tapping the dashboard account button did not open the Profile tab "
             f"({changed} changed pixels; expected at least {minimum_changed})"
         )
-    print("SUAP login form expanded from the dashboard.")
+    _, profile_home_card = visual_summary(after_path)
+    if profile_home_card >= HOME_CARD_MIN_PIXELS:
+        raise ValueError("dashboard account button left the dashboard visible")
+    print("Dashboard account shortcut opened the Profile tab.")
+
+
+def check_profile_credentials_saved(before_path, after_path):
+    before = read_png(before_path)
+    after = read_png(after_path)
+    if before[:3] != after[:3]:
+        raise ValueError("profile credential screenshots have different dimensions or formats")
+    before_pixels = before[3]
+    after_pixels = after[3]
+    changed = sum(
+        before_pixels[index : index + 3] != after_pixels[index : index + 3]
+        for index in range(0, len(before_pixels), before[2])
+    )
+    minimum_changed = before[0] * before[1] // 2_000
+    if changed < minimum_changed:
+        raise ValueError(
+            "saving SUAP credentials did not change the visible saved state "
+            f"({changed} changed pixels; expected at least {minimum_changed})"
+        )
+    visual_summary(after_path)
+    print("Profile displayed the saved credentials state.")
 
 
 def check_profile_privacy(before_path, after_path):
@@ -206,8 +230,11 @@ def main(paths):
     if len(paths) == 2 and paths[0] == "--check-login-webview":
         check_login_webview(paths[1])
         return
-    if len(paths) == 3 and paths[0] == "--check-login-form":
-        check_login_form(paths[1], paths[2])
+    if len(paths) == 3 and paths[0] == "--check-profile-entry":
+        check_profile_entry(paths[1], paths[2])
+        return
+    if len(paths) == 3 and paths[0] == "--check-profile-credentials-saved":
+        check_profile_credentials_saved(paths[1], paths[2])
         return
     if len(paths) == 3 and paths[0] == "--check-profile-privacy":
         check_profile_privacy(paths[1], paths[2])

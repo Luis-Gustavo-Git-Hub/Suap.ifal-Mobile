@@ -4,6 +4,7 @@ use std::cell::Cell;
 use makepad_widgets::makepad_platform::event::{HttpMethod, HttpRequest, NetworkResponse, NetworkResponseItem};
 use makepad_widgets::makepad_platform::{HttpResponse, LiveId};
 use suap_integrations::auth::{AuthMethod, AuthPage, AuthRequest, LoginFlow};
+use suap_integrations::student_profile::StudentProfile;
 
 // Keep this manifest compatible with makepad-widgets 1.0.0. The CI's current
 // cargo-makepad packaging tool reads the font list from the linked native app.
@@ -183,8 +184,8 @@ live_design! {
                                     }
                                 }
                                 connect_account_button = <PrimaryAction> {
-                                    text: "Entrar"
-                                    width: 68
+                                    text: "Perfil"
+                                    width: 72
                                     height: 48
                                 }
                             }
@@ -194,21 +195,8 @@ live_design! {
                                 height: Fit
                                 flow: Down
                                 spacing: 9
-                                username_input = <LoginInput> {
-                                    empty_text: "Matrícula"
-                                }
-                                password_input = <LoginInput> {
-                                    empty_text: "Senha do SUAP"
-                                }
-                                login_button = <PrimaryAction> {
-                                    text: "Entrar no SUAP"
-                                }
-                                verification_button = <QuickAction> {
-                                    text: "Continuar no site oficial"
-                                    visible: true
-                                }
-                                login_status = <Label> {
-                                    text: "Sua senha é validada no SUAP oficial."
+                                <Label> {
+                                    text: "Salve suas credenciais no Perfil. A conexão começa quando você rolar a tela para baixo."
                                     draw_text: { color: #x5d6b7a text_style: { font_size: 10 } }
                                 }
                             }
@@ -494,11 +482,6 @@ live_design! {
                                         draw_text: { color: #x5d6b7a text_style: { font_size: 10 } }
                                     }
                                 }
-                                profile_login_button = <PrimaryAction> {
-                                    text: "Entrar"
-                                    width: 78
-                                    height: 44
-                                }
                             }
                             profile_privacy_status = <Label> {
                                 text: "Dados pessoais protegidos neste dispositivo"
@@ -538,7 +521,7 @@ live_design! {
                                     flow: Down
                                     spacing: 1
                                     <Label> { text: "E-MAIL PESSOAL" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
-                                    <Label> { text: "—" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
+                                    profile_email = <Label> { text: "—" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
                                 }
                                 <View> {
                                     width: Fill
@@ -546,7 +529,7 @@ live_design! {
                                     flow: Down
                                     spacing: 1
                                     <Label> { text: "ANO / SEMESTRE DE INGRESSO" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
-                                    <Label> { text: "—" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
+                                    profile_ingress = <Label> { text: "—" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
                                 }
                                 <View> {
                                     width: Fill
@@ -554,7 +537,7 @@ live_design! {
                                     flow: Down
                                     spacing: 1
                                     <Label> { text: "CURSO" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
-                                    <Label> { text: "Disponível após integração do perfil" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
+                                    profile_course = <Label> { text: "—" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
                                 }
                             }
                         }
@@ -591,7 +574,23 @@ live_design! {
                             }
                             <SurfaceCard> {
                                 <Label> { text: "SUAP" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
-                                profile_suap_credentials = <Label> { text: "Entre para conectar sua conta" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
+                                profile_suap_credentials = <Label> { text: "Credenciais ainda não salvas" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
+                                profile_username_input = <LoginInput> {
+                                    empty_text: "Matrícula"
+                                }
+                                profile_password_input = <LoginInput> {
+                                    empty_text: "Senha do SUAP"
+                                }
+                                profile_save_credentials_button = <PrimaryAction> {
+                                    text: "Salvar credenciais"
+                                }
+                                profile_official_login_button = <QuickAction> {
+                                    text: "Continuar no site oficial"
+                                }
+                                profile_credentials_status = <Label> {
+                                    text: "Salvar apenas guarda os dados com proteção do Android. Role para baixo para conectar."
+                                    draw_text: { color: #x5d6b7a text_style: { font_size: 9 } }
+                                }
                             }
                             <SurfaceCard> {
                                 <Label> { text: "SIGAA" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
@@ -716,6 +715,10 @@ app_main!(App);
 const SUAP_AUTH_REQUEST_ID: u64 = 0x5355_4150_0001;
 const SUAP_BULLETIN_REQUEST_ID: u64 = 0x5355_4150_0002;
 const SUAP_WEBVIEW_REQUEST_ID: u64 = 0x5355_4150_0003;
+const SUAP_CREDENTIAL_SAVE_REQUEST_ID: u64 = 0x5355_4150_0004;
+const SUAP_CREDENTIAL_STATUS_REQUEST_ID: u64 = 0x5355_4150_0005;
+const SUAP_CREDENTIAL_LOAD_REQUEST_ID: u64 = 0x5355_4150_0006;
+const SUAP_PROFILE_REQUEST_ID: u64 = 0x5355_4150_0007;
 const SUAP_ORIGIN: &str = "https://suap.ifal.edu.br";
 
 #[derive(Live, LiveHook)]
@@ -733,11 +736,27 @@ pub struct App {
     #[rust]
     login_password: String,
     #[rust]
-    login_expanded: bool,
-    #[rust]
     profile_censored: bool,
     #[rust]
     profile_authenticated: bool,
+    #[rust]
+    credentials_saved: bool,
+    #[rust]
+    credential_status_pending: bool,
+    #[rust]
+    credential_save_pending: bool,
+    #[rust]
+    credential_load_pending: bool,
+    #[rust]
+    profile_request_pending: bool,
+    #[rust]
+    profile_scroll_pending: bool,
+    #[rust]
+    profile_credential_hint_shown: bool,
+    #[rust]
+    student_profile: Option<StudentProfile>,
+    #[rust]
+    profile_login_trigger: ProfileLoginTrigger,
 }
 
 fn suap_response_url(response: &HttpResponse, fallback_path: &str) -> String {
@@ -758,41 +777,98 @@ struct ScrollTouch {
     last_y: f64,
 }
 
+#[derive(Default)]
+struct ProfileLoginTrigger {
+    requested_this_visit: bool,
+    downward_distance: f64,
+}
+
+impl ProfileLoginTrigger {
+    fn on_scroll(&mut self, active_profile: bool, delta_y: f64, credentials_saved: bool) -> bool {
+        if !active_profile || !credentials_saved || self.requested_this_visit {
+            return false;
+        }
+        if delta_y <= 0.0 {
+            self.downward_distance = 0.0;
+            return false;
+        }
+        self.downward_distance += delta_y;
+        if self.downward_distance >= 24.0 {
+            self.requested_this_visit = true;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn begin_profile_visit(&mut self) {
+        self.requested_this_visit = false;
+        self.downward_distance = 0.0;
+    }
+}
+
 impl App {
     fn refresh_profile(&mut self, cx: &mut Cx) {
+        let profile = self.student_profile.as_ref();
         self.ui.widget(id!(profile_account_status)).set_text(
             cx,
-            if self.profile_authenticated { "Conectada ao SUAP" } else { "Não conectada" },
+            if self.profile_authenticated {
+                "Conectada ao SUAP"
+            } else if self.credentials_saved {
+                "Credenciais salvas neste dispositivo"
+            } else {
+                "Credenciais não configuradas"
+            },
         );
         self.ui.widget(id!(profile_subtitle)).set_text(
             cx,
             if self.profile_authenticated {
                 "Conta conectada ao SUAP"
+            } else if self.credentials_saved {
+                "Role para baixo para consultar o SUAP"
             } else {
-                "Seus dados e preferências do SUAP"
+                "Configure sua conta para carregar seus dados"
             },
         );
+        let full_name = profile
+            .map(|value| value.full_name.as_str())
+            .filter(|value| !value.is_empty())
+            .unwrap_or("Ainda não carregado do SUAP");
+        self.ui.widget(id!(profile_name)).set_text(cx, full_name);
         self.ui.widget(id!(profile_full_name)).set_text(
             cx,
-            if self.profile_authenticated {
-                "Nome ainda não disponível no protótipo"
-            } else {
-                "Entre no SUAP para carregar seus dados"
-            },
+            full_name,
         );
         self.ui.widget(id!(profile_registration)).set_text(
             cx,
-            if !self.profile_authenticated {
-                "—"
-            } else if self.profile_censored {
-                "••••••••"
-            } else {
-                &self.login_username
-            },
+            profile
+                .map(|value| {
+                    if self.profile_censored {
+                        "••••••••"
+                    } else {
+                        value.registration.as_str()
+                    }
+                })
+                .unwrap_or("—"),
         );
+        let email = profile
+            .map(|value| value.email.as_str())
+            .filter(|value| !value.is_empty())
+            .unwrap_or("—");
+        let ingress = profile
+            .map(|value| value.ingress.as_str())
+            .filter(|value| !value.is_empty())
+            .unwrap_or("—");
+        let course = profile
+            .map(|value| value.course.as_str())
+            .filter(|value| !value.is_empty())
+            .unwrap_or("—");
+        self.ui.widget(id!(profile_email)).set_text(cx, email);
+        self.ui.widget(id!(profile_ingress)).set_text(cx, ingress);
+        self.ui.widget(id!(profile_course)).set_text(cx, course);
         self.ui.widget(id!(profile_privacy_button)).set_text(
             cx,
-            if !self.profile_authenticated {
+            if profile.is_none() {
                 "Dados"
             } else if self.profile_censored {
                 "Mostrar"
@@ -802,10 +878,12 @@ impl App {
         );
         self.ui.widget(id!(profile_privacy_status)).set_text(
             cx,
-            if !self.profile_authenticated && self.profile_censored {
-                "Perfil protegido até conectar o SUAP"
-            } else if !self.profile_authenticated {
-                "Prévia aberta; nenhum dado pessoal carregado"
+            if profile.is_none() {
+                if self.profile_censored {
+                    "Perfil protegido até carregar os dados do SUAP"
+                } else {
+                    "Prévia aberta; nenhum dado pessoal carregado"
+                }
             } else if self.profile_censored {
                 "Dados pessoais protegidos neste dispositivo"
             } else {
@@ -815,42 +893,282 @@ impl App {
         self.ui.widget(id!(profile_suap_credentials)).set_text(
             cx,
             if self.profile_authenticated {
-                "Sessão ativa nesta execução"
+                "Sessão SUAP ativa nesta execução"
+            } else if self.credentials_saved {
+                "Credenciais criptografadas e prontas para uso"
             } else {
-                "Entre para conectar sua conta"
+                "Credenciais ainda não salvas"
             },
         );
+    }
+
+    fn set_profile_status(&mut self, cx: &mut Cx, message: &str) {
         self.ui
-            .widget(id!(profile_login_button))
-            .set_visible(cx, !self.profile_authenticated);
+            .widget(id!(profile_credentials_status))
+            .set_text(cx, message);
     }
 
-    fn set_login_status(&mut self, cx: &mut Cx, message: &str) {
-        self.ui.widget(id!(login_status)).set_text(cx, message);
+    fn request_credential_status(&mut self, cx: &mut Cx) {
+        self.credential_status_pending = true;
+        let request = HttpRequest::new(
+            "suap-native://credentials/status".to_owned(),
+            HttpMethod::GET,
+        );
+        cx.http_request(LiveId(SUAP_CREDENTIAL_STATUS_REQUEST_ID), request);
     }
 
-    fn begin_login(&mut self, cx: &mut Cx) {
+    fn save_credentials(&mut self, cx: &mut Cx) {
         let username = self.login_username.trim().to_owned();
         if username.is_empty() || !username.chars().all(|character| character.is_ascii_digit()) {
-            self.set_login_status(cx, "Informe uma matrícula numérica.");
+            self.set_profile_status(cx, "Informe uma matrícula numérica.");
+            return;
+        }
+        if self.login_password.is_empty() || self.login_password.contains('\0') {
+            self.set_profile_status(cx, "Informe uma senha válida do SUAP.");
+            return;
+        }
+        if self.credential_save_pending {
             return;
         }
 
-        let password = std::mem::take(&mut self.login_password);
-        self.ui
-            .text_input(id!(password_input))
-            .restore_state(cx, Default::default());
-        match LoginFlow::begin(username.clone(), password) {
+        let mut body = username.as_bytes().to_vec();
+        body.push(0);
+        body.extend_from_slice(self.login_password.as_bytes());
+        let mut request = HttpRequest::new(
+            "suap-native://credentials/save".to_owned(),
+            HttpMethod::POST,
+        );
+        request.set_body(body);
+        self.credential_save_pending = true;
+        self.set_profile_status(cx, "Salvando com proteção do Android…");
+        cx.http_request(LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID), request);
+    }
+
+    fn request_saved_credentials(&mut self, cx: &mut Cx) {
+        if self.credential_load_pending {
+            return;
+        }
+        self.credential_load_pending = true;
+        self.set_profile_status(cx, "Lendo as credenciais protegidas…");
+        let request = HttpRequest::new(
+            "suap-native://credentials/load".to_owned(),
+            HttpMethod::GET,
+        );
+        cx.http_request(LiveId(SUAP_CREDENTIAL_LOAD_REQUEST_ID), request);
+    }
+
+    fn begin_saved_login(&mut self, cx: &mut Cx, username: String, password: String) {
+        if username.is_empty() || !username.chars().all(|character| character.is_ascii_digit()) {
+            self.set_profile_status(cx, "A matrícula salva é inválida. Atualize as credenciais.");
+            return;
+        }
+        self.login_username = username.trim().to_owned();
+        self.login_password.clear();
+        match LoginFlow::begin(self.login_username.clone(), password) {
             Ok((flow, request)) => {
-                self.login_username = username;
                 self.login_flow = Some(flow);
-                self.ui
-                    .widget(id!(verification_button))
-                    .set_visible(cx, false);
-                self.set_login_status(cx, "Conectando ao SUAP…");
+                self.profile_authenticated = false;
+                self.profile_request_pending = false;
+                self.set_profile_status(cx, "Conectando ao SUAP…");
                 self.send_auth_request(cx, request);
             }
-            Err(error) => self.set_login_status(cx, error.user_message()),
+            Err(error) => self.set_profile_status(cx, error.user_message()),
+        }
+    }
+
+    fn request_profile_data(&mut self, cx: &mut Cx) {
+        if self.login_username.is_empty() || self.profile_request_pending {
+            return;
+        }
+        self.profile_request_pending = true;
+        self.set_profile_status(cx, "Sessão confirmada. Carregando seu perfil…");
+        let mut request = HttpRequest::new(
+            format!("{SUAP_ORIGIN}/edu/aluno/{}/", self.login_username),
+            HttpMethod::GET,
+        );
+        request.set_header("X-SUAP-Request".to_owned(), "1".to_owned());
+        request.set_header(
+            "User-Agent".to_owned(),
+            "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36".to_owned(),
+        );
+        cx.http_request(LiveId(SUAP_PROFILE_REQUEST_ID), request);
+    }
+
+    fn handle_profile_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
+        self.profile_request_pending = false;
+        if !(200..300).contains(&response.status_code) {
+            self.set_profile_status(
+                cx,
+                "O SUAP não carregou o perfil. Seus dados anteriores foram mantidos.",
+            );
+            return;
+        }
+        let final_url = suap_response_url(response, "/");
+        if !suap_integrations::auth::is_official_suap_url(&final_url)
+            || final_url.contains("/accounts/login")
+        {
+            self.profile_authenticated = false;
+            self.refresh_profile(cx);
+            self.set_profile_status(
+                cx,
+                "Sua sessão expirou. Salve novamente ou entre no SUAP oficial.",
+            );
+            return;
+        }
+        let html = response.get_string_body().unwrap_or_default();
+        match suap_integrations::student_profile::parse_student_profile(&html) {
+            Ok(profile) => {
+                let profile_registration = profile
+                    .registration
+                    .chars()
+                    .filter(char::is_ascii_digit)
+                    .collect::<String>();
+                let login_registration = self
+                    .login_username
+                    .chars()
+                    .filter(char::is_ascii_digit)
+                    .collect::<String>();
+                if profile_registration != login_registration {
+                    self.set_profile_status(cx, "O perfil recebido não corresponde à matrícula conectada.");
+                    return;
+                }
+                self.student_profile = Some(profile);
+                self.profile_authenticated = true;
+                self.refresh_profile(cx);
+                self.set_profile_status(cx, "Perfil carregado do SUAP.");
+            }
+            Err(_) => self.set_profile_status(
+                cx,
+                "O formato do perfil mudou. Os dados anteriores foram mantidos.",
+            ),
+        }
+    }
+
+    fn handle_credential_response(
+        &mut self,
+        cx: &mut Cx,
+        request_id: LiveId,
+        response: &HttpResponse,
+    ) {
+        if request_id == LiveId(SUAP_CREDENTIAL_STATUS_REQUEST_ID) {
+            self.credential_status_pending = false;
+            self.credentials_saved = response.status_code == 200;
+            if self.credentials_saved {
+                self.login_username = response
+                    .get_string_body()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if self.login_username.is_empty()
+                    || !self
+                        .login_username
+                        .chars()
+                        .all(|character| character.is_ascii_digit())
+                {
+                    self.credentials_saved = false;
+                    self.login_username.clear();
+                }
+            }
+            self.refresh_profile(cx);
+            if self.credentials_saved {
+                self.set_profile_status(
+                    cx,
+                    "Credenciais prontas. Role para conectar; para alterá-las, preencha os campos e salve novamente.",
+                );
+            } else if response.status_code != 404 {
+                self.set_profile_status(cx, "Não foi possível ler o armazenamento seguro do Android.");
+            } else if self.profile_scroll_pending {
+                self.set_profile_status(cx, "Salve suas credenciais para conectar ao SUAP.");
+            }
+            self.start_pending_profile_login(cx);
+        } else if request_id == LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID) {
+            self.credential_save_pending = false;
+            if response.status_code == 200 {
+                self.credentials_saved = true;
+                self.login_username = self.login_username.trim().to_owned();
+                self.login_password.clear();
+                self.ui
+                    .text_input(id!(profile_password_input))
+                    .restore_state(cx, Default::default());
+                self.refresh_profile(cx);
+                self.set_profile_status(
+                    cx,
+                    "Credenciais salvas com segurança. Role para baixo para conectar ao SUAP.",
+                );
+                self.start_pending_profile_login(cx);
+            } else {
+                self.profile_scroll_pending = false;
+                self.login_password.clear();
+                self.ui
+                    .text_input(id!(profile_password_input))
+                    .restore_state(cx, Default::default());
+                self.set_profile_status(cx, "Não foi possível salvar as credenciais com segurança.");
+            }
+        } else if request_id == LiveId(SUAP_CREDENTIAL_LOAD_REQUEST_ID) {
+            self.credential_load_pending = false;
+            if response.status_code != 200 {
+                self.set_profile_status(
+                    cx,
+                    "Não foi possível ler as credenciais salvas. Confira o armazenamento seguro.",
+                );
+                return;
+            }
+            let payload = response.get_string_body().unwrap_or_default();
+            let Some((username, password)) = payload.split_once('\0') else {
+                self.set_profile_status(cx, "As credenciais salvas estão inválidas. Salve-as novamente.");
+                return;
+            };
+            self.begin_saved_login(cx, username.to_owned(), password.to_owned());
+        }
+    }
+
+    fn handle_credential_request_error(&mut self, cx: &mut Cx, request_id: LiveId) {
+        if request_id == LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID) {
+            self.credential_save_pending = false;
+            self.profile_scroll_pending = false;
+            self.login_password.clear();
+            self.ui
+                .text_input(id!(profile_password_input))
+                .restore_state(cx, Default::default());
+            self.set_profile_status(cx, "Não foi possível salvar as credenciais com segurança.");
+        } else if request_id == LiveId(SUAP_CREDENTIAL_STATUS_REQUEST_ID) {
+            self.credential_status_pending = false;
+            self.profile_scroll_pending = false;
+            self.set_profile_status(cx, "O armazenamento seguro do Android está indisponível.");
+        } else if request_id == LiveId(SUAP_CREDENTIAL_LOAD_REQUEST_ID) {
+            self.credential_load_pending = false;
+            self.set_profile_status(cx, "Não foi possível ler as credenciais salvas.");
+        }
+    }
+
+    fn trigger_profile_login_on_scroll(&mut self, cx: &mut Cx, delta_y: f64) {
+        if !self.credentials_saved {
+            if self.credential_status_pending || self.credential_save_pending {
+                self.profile_scroll_pending = true;
+            } else if !self.profile_credential_hint_shown {
+                self.profile_credential_hint_shown = true;
+                self.set_profile_status(cx, "Salve suas credenciais para conectar ao SUAP.");
+            }
+            return;
+        }
+        if self.profile_authenticated || self.credential_load_pending || self.login_flow.is_some() {
+            return;
+        }
+        if self.profile_login_trigger.on_scroll(true, delta_y, self.credentials_saved) {
+            self.request_saved_credentials(cx);
+        }
+    }
+
+    fn start_pending_profile_login(&mut self, cx: &mut Cx) {
+        if !self.profile_scroll_pending {
+            return;
+        }
+        self.profile_scroll_pending = false;
+        if self.active_page == 4
+            && !self.profile_authenticated
+            && self.profile_login_trigger.on_scroll(true, 24.0, self.credentials_saved)
+        {
+            self.request_saved_credentials(cx);
         }
     }
 
@@ -887,11 +1205,13 @@ impl App {
     }
 
     fn request_bulletin(&mut self, cx: &mut Cx) {
+        if self.login_username.is_empty() {
+            return;
+        }
         let url = format!(
             "{SUAP_ORIGIN}/edu/aluno/{}/?tab=boletim",
             self.login_username
         );
-        self.set_login_status(cx, "Sessão confirmada. Carregando boletim…");
         let mut request = HttpRequest::new(url, HttpMethod::GET);
         request.set_header("X-SUAP-Request".to_owned(), "1".to_owned());
         request.set_header(
@@ -909,25 +1229,56 @@ impl App {
                     self.handle_auth_response(cx, response);
                 } else if request_id == LiveId(SUAP_BULLETIN_REQUEST_ID) {
                     self.handle_bulletin_response(cx, response);
+                } else if request_id == LiveId(SUAP_PROFILE_REQUEST_ID) {
+                    self.handle_profile_response(cx, response);
+                } else if request_id == LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID)
+                    || request_id == LiveId(SUAP_CREDENTIAL_STATUS_REQUEST_ID)
+                    || request_id == LiveId(SUAP_CREDENTIAL_LOAD_REQUEST_ID)
+                {
+                    self.handle_credential_response(cx, request_id, response);
                 } else if request_id == LiveId(SUAP_WEBVIEW_REQUEST_ID) {
                     if response.status_code == 200 {
-                        self.request_bulletin(cx);
+                        if self.login_username.is_empty() {
+                            self.set_profile_status(cx, "Informe sua matrícula no Perfil para carregar os dados.");
+                        } else {
+                            self.profile_authenticated = true;
+                            self.refresh_profile(cx);
+                            self.request_profile_data(cx);
+                            self.request_bulletin(cx);
+                        }
                     } else {
-                        self.set_login_status(cx, "A autenticação oficial foi cancelada.");
+                        self.set_profile_status(cx, "A autenticação oficial foi cancelada.");
                     }
                 }
             }
             NetworkResponse::HttpRequestError(_) => {
                 if request_id == LiveId(SUAP_AUTH_REQUEST_ID) {
                     self.login_flow = None;
-                    self.set_login_status(cx, "Não foi possível conectar ao SUAP. Verifique a internet.");
+                    self.set_profile_status(
+                        cx,
+                        "Não foi possível conectar ao SUAP. Verifique a internet.",
+                    );
                     self.ui
-                        .widget(id!(verification_button))
+                        .widget(id!(profile_official_login_button))
                         .set_visible(cx, true);
+                } else if request_id == LiveId(SUAP_PROFILE_REQUEST_ID) {
+                    self.profile_request_pending = false;
+                    self.set_profile_status(
+                        cx,
+                        "Perfil indisponível. Os dados anteriores foram mantidos.",
+                    );
                 } else if request_id == LiveId(SUAP_BULLETIN_REQUEST_ID) {
-                    self.set_login_status(cx, "Boletim indisponível. O último conteúdo permanece na tela.");
+                    self.set_profile_status(
+                        cx,
+                        "Boletim indisponível. O perfil carregado permanece na tela.",
+                    );
                 } else if request_id == LiveId(SUAP_WEBVIEW_REQUEST_ID) {
-                    self.set_login_status(cx, "Não foi possível abrir a autenticação oficial.");
+                    self.set_profile_status(cx, "Não foi possível abrir a autenticação oficial.");
+                } else if request_id == LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID)
+                    || request_id == LiveId(SUAP_CREDENTIAL_STATUS_REQUEST_ID)
+                    || request_id == LiveId(SUAP_CREDENTIAL_LOAD_REQUEST_ID)
+                {
+                    self.handle_credential_request_error(cx, request_id);
                 }
             }
             _ => {}
@@ -947,16 +1298,14 @@ impl App {
                 self.login_flow = None;
                 self.profile_authenticated = true;
                 self.refresh_profile(cx);
-                self.ui
-                    .widget(id!(verification_button))
-                    .set_visible(cx, false);
+                self.request_profile_data(cx);
                 self.request_bulletin(cx);
             }
             Err(error) => {
                 self.login_flow = None;
-                self.set_login_status(cx, error.user_message());
+                self.set_profile_status(cx, error.user_message());
                 self.ui
-                    .widget(id!(verification_button))
+                    .widget(id!(profile_official_login_button))
                     .set_visible(cx, true);
             }
         }
@@ -964,14 +1313,17 @@ impl App {
 
     fn handle_bulletin_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
         if !(200..300).contains(&response.status_code) {
-            self.set_login_status(cx, "O SUAP não conseguiu carregar o boletim.");
+            self.set_profile_status(cx, "O SUAP não conseguiu carregar o boletim.");
             return;
         }
         let final_url = suap_response_url(response, "/");
         if !suap_integrations::auth::is_official_suap_url(&final_url)
             || final_url.contains("/accounts/login")
         {
-            self.set_login_status(cx, "Sua sessão expirou. Entre novamente no SUAP.");
+            self.set_profile_status(
+                cx,
+                "Sua sessão expirou. Salve as credenciais e role para conectar novamente.",
+            );
             return;
         }
         let html = response.get_string_body().unwrap_or_default();
@@ -981,9 +1333,12 @@ impl App {
                 self.ui
                     .widget(id!(home_demo_badge))
                     .set_visible(cx, false);
-                self.set_login_status(cx, "Boletim carregado do SUAP.");
+                self.set_profile_status(cx, "Dados acadêmicos atualizados do SUAP.");
             }
-            Err(_) => self.set_login_status(cx, "O formato do boletim mudou. Os dados exibidos foram mantidos."),
+            Err(_) => self.set_profile_status(
+                cx,
+                "O formato do boletim mudou. Os dados exibidos foram mantidos.",
+            ),
         }
     }
 
@@ -1053,6 +1408,9 @@ impl App {
                         if active_touch.pointer == touch.uid {
                             let delta_y = active_touch.last_y - touch.abs.y;
                             if delta_y.abs() > f64::EPSILON {
+                                if self.active_page == 4 && delta_y > 0.0 {
+                                    self.trigger_profile_login_on_scroll(cx, delta_y);
+                                }
                                 let scroll_event = Event::Scroll(ScrollEvent {
                                     window_id: update.window_id,
                                     scroll: dvec2(0.0, delta_y),
@@ -1095,52 +1453,42 @@ impl MatchEvent for App {
             self.apply_subjects(cx, &subjects);
         }
         self.ui
-            .text_input(id!(password_input))
+            .text_input(id!(profile_password_input))
             .set_is_password(cx, true);
         self.ui
-            .widget(id!(verification_button))
+            .widget(id!(profile_official_login_button))
             .set_visible(cx, true);
         self.profile_censored = true;
         self.refresh_profile(cx);
+        self.request_credential_status(cx);
         cx.redraw_all();
     }
 
     fn handle_actions(&mut self, cx: &mut Cx, actions: &Actions) {
-        if self.ui.button(id!(connect_account_button)).clicked(actions) {
-            self.login_expanded = !self.login_expanded;
-            self.ui
-                .widget(id!(login_form))
-                .set_visible(cx, self.login_expanded);
-            self.ui.button(id!(connect_account_button)).set_text(
-                cx,
-                if self.login_expanded {
-                    "Fechar"
-                } else {
-                    "Entrar"
-                },
-            );
-        }
-        if let Some(username) = self.ui.text_input(id!(username_input)).changed(actions) {
+        let connect_account_clicked = self.ui.button(id!(connect_account_button)).clicked(actions);
+        if let Some(username) = self.ui.text_input(id!(profile_username_input)).changed(actions) {
             self.login_username = username;
         }
-        if let Some(password) = self.ui.text_input(id!(password_input)).changed(actions) {
+        if let Some(password) = self.ui.text_input(id!(profile_password_input)).changed(actions) {
             self.login_password = password;
         }
-        if self.ui.button(id!(login_button)).clicked(actions) {
-            self.begin_login(cx);
+        if self
+            .ui
+            .button(id!(profile_save_credentials_button))
+            .clicked(actions)
+        {
+            self.save_credentials(cx);
         }
-        if self.ui.button(id!(verification_button)).clicked(actions) {
+        if self
+            .ui
+            .button(id!(profile_official_login_button))
+            .clicked(actions)
+        {
             self.open_official_login(cx);
         }
-        let profile_login_clicked = self.ui.button(id!(profile_login_button)).clicked(actions);
         if self.ui.button(id!(profile_privacy_button)).clicked(actions) {
             self.profile_censored = !self.profile_censored;
             self.refresh_profile(cx);
-        }
-        if profile_login_clicked {
-            self.login_expanded = true;
-            self.ui.widget(id!(login_form)).set_visible(cx, true);
-            self.ui.button(id!(connect_account_button)).set_text(cx, "Fechar");
         }
 
         let selected = if self.ui.button(id!(tab_home)).clicked(actions) {
@@ -1153,8 +1501,8 @@ impl MatchEvent for App {
             Some(3)
         } else if self.ui.button(id!(tab_profile)).clicked(actions) {
             Some(4)
-        } else if profile_login_clicked {
-            Some(0)
+        } else if connect_account_clicked {
+            Some(4)
         } else if self.ui.button(id!(shortcut_bulletin)).clicked(actions) {
             Some(1)
         } else if self.ui.button(id!(shortcut_schedule)).clicked(actions) {
@@ -1168,6 +1516,12 @@ impl MatchEvent for App {
         if let Some(selected) = selected {
             self.active_page = selected;
             self.scroll_touch = None;
+            if selected == 4 {
+                self.profile_login_trigger.begin_profile_visit();
+                self.profile_credential_hint_shown = false;
+            } else {
+                self.profile_scroll_pending = false;
+            }
             self.ui
                 .widget(id!(home_page))
                 .set_visible(cx, selected == 0);
@@ -1209,4 +1563,33 @@ impl AppMain for App {
 #[allow(dead_code)]
 fn main() {
     app_main();
+}
+
+#[cfg(test)]
+mod profile_login_trigger_tests {
+    use super::ProfileLoginTrigger;
+
+    #[test]
+    fn starts_only_on_downward_profile_scroll_after_credentials_are_saved() {
+        let mut trigger = ProfileLoginTrigger::default();
+        assert!(!trigger.on_scroll(true, -12.0, true));
+        assert!(!trigger.on_scroll(true, 12.0, false));
+        assert!(!trigger.on_scroll(true, 12.0, true));
+        assert!(trigger.on_scroll(true, 12.0, true));
+    }
+
+    #[test]
+    fn triggers_at_most_once_during_a_profile_visit() {
+        let mut trigger = ProfileLoginTrigger::default();
+        assert!(trigger.on_scroll(true, 1.0, true));
+        assert!(!trigger.on_scroll(true, 40.0, true));
+        trigger.begin_profile_visit();
+        assert!(trigger.on_scroll(true, 1.0, true));
+    }
+
+    #[test]
+    fn does_not_trigger_when_profile_is_not_active() {
+        let mut trigger = ProfileLoginTrigger::default();
+        assert!(!trigger.on_scroll(false, 1.0, true));
+    }
 }
