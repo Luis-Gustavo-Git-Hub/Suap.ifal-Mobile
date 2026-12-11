@@ -80,7 +80,7 @@ def visual_summary(path):
         red, green, blue = pixels[index : index + 3]
         if max(red, green, blue) > 30:
             visible += 1
-        if abs(red - 23) <= 8 and abs(green - 63) <= 8 and abs(blue - 57) <= 8:
+        if abs(red - 226) <= 8 and abs(green - 238) <= 8 and abs(blue - 233) <= 8:
             today_card += 1
     total = width * height
     if visible < total // 5:
@@ -146,11 +146,11 @@ def main(paths):
         raise ValueError("expected the home image followed by screenshots of all four tabs")
     summaries = [visual_summary(path) for path in paths]
     if summaries[0][1] < HOME_CARD_MIN_PIXELS:
-        raise ValueError("home screen did not render its green next-class card")
+        raise ValueError("home screen did not render its compact next-class card")
     # Paths are passed in tab order: initial home, home-after-tap, bulletin,
     # schedule, and notices. The final home tap must restore the dashboard.
     if summaries[1][1] < HOME_CARD_MIN_PIXELS:
-        raise ValueError("tapping the home tab did not restore the green next-class card")
+        raise ValueError("tapping the home tab did not restore the next-class card")
     content_tabs = summaries[2:]
     if any(today_card >= HOME_CARD_MIN_PIXELS for _, today_card in content_tabs):
         raise ValueError("a content tab tap left the dashboard visible")

@@ -26,9 +26,9 @@ live_design! {
     SurfaceCard = <RoundedView> {
         width: Fill
         height: Fit
-        padding: 16
+        padding: 12
         flow: Down
-        spacing: 11
+        spacing: 8
         draw_bg: { color: #xffffff border_radius: 18.0 }
     }
 
@@ -216,31 +216,37 @@ live_design! {
                         <RoundedView> {
                             width: Fill
                             height: Fit
-                            padding: 14
-                            flow: Down
-                            spacing: 6
-                            draw_bg: { color: #x173f39 border_radius: 16.0 }
-                            <Label> {
-                                text: "PRÓXIMA AULA"
-                                draw_text: { color: #xb6d8ce text_style: { font_size: 10 } }
-                            }
-                            <Label> {
-                                text: "Matemática"
-                                draw_text: { color: #xffffff text_style: { font_size: 19 } }
-                            }
-                            <Label> {
-                                text: "09:40  ·  Funções  ·  Sala 04"
-                                draw_text: { color: #xd2e4df text_style: { font_size: 11 } }
+                            flow: Right
+                            spacing: 10
+                            padding: 12
+                            draw_bg: { color: #xe2eee9 border_radius: 16.0 }
+                            <RoundedView> {
+                                width: 42
+                                height: 42
+                                align: { x: 0.5, y: 0.5 }
+                                draw_bg: { color: #xcce4dc border_radius: 13.0 }
+                                <Label> {
+                                    text: "09:40"
+                                    draw_text: { color: #x276257 text_style: { font_size: 10 } }
+                                }
                             }
                             <View> {
                                 width: Fill
-                                height: 1
-                                show_bg: true
-                                draw_bg: { color: #x3d655f }
-                            }
-                            <Label> {
-                                text: "Começa em breve"
-                                draw_text: { color: #xffffff text_style: { font_size: 11 } }
+                                height: Fit
+                                flow: Down
+                                spacing: 3
+                                <Label> {
+                                    text: "PRÓXIMA AULA"
+                                    draw_text: { color: #x087f72 text_style: { font_size: 10 } }
+                                }
+                                <Label> {
+                                    text: "Matemática"
+                                    draw_text: { color: #x142f4f text_style: { font_size: 17 } }
+                                }
+                                <Label> {
+                                    text: "Funções  ·  Sala 04"
+                                    draw_text: { color: #x5d6b7a text_style: { font_size: 11 } }
+                                }
                             }
                         }
 
@@ -322,11 +328,11 @@ live_design! {
                         width: Fill
                         height: Fill
                         flow: Down
-                        spacing: 16
-                        padding: 22
+                        spacing: 8
+                        padding: 16
                         <Label> {
                             text: "Boletim"
-                            draw_text: { color: #x142f4f text_style: { font_size: 28 } }
+                            draw_text: { color: #x142f4f text_style: { font_size: 22 } }
                         }
                         <DemoBadge> {}
                         <SurfaceCard> {
@@ -356,11 +362,11 @@ live_design! {
                         width: Fill
                         height: Fill
                         flow: Down
-                        spacing: 16
-                        padding: 22
-                        <Label> { text: "Horários" draw_text: { color: #x142f4f text_style: { font_size: 28 } } }
+                        spacing: 8
+                        padding: 16
+                        <Label> { text: "Horários" draw_text: { color: #x142f4f text_style: { font_size: 22 } } }
                         <DemoBadge> {}
-                        <Label> { text: "Hoje  ·  Sexta-feira" draw_text: { color: #x5d6b7a text_style: { font_size: 14 } } }
+                        <Label> { text: "Hoje  ·  Sexta-feira" draw_text: { color: #x5d6b7a text_style: { font_size: 12 } } }
                         <SurfaceCard> {
                             <Label> { text: "08:00 — 09:30" draw_text: { color: #x087f72 text_style: { font_size: 11 } } }
                             <Label> { text: "Programação I" draw_text: { color: #x142f4f text_style: { font_size: 17 } } }
@@ -384,11 +390,11 @@ live_design! {
                         width: Fill
                         height: Fill
                         flow: Down
-                        spacing: 16
-                        padding: 22
-                        <Label> { text: "Avisos" draw_text: { color: #x142f4f text_style: { font_size: 28 } } }
+                        spacing: 8
+                        padding: 16
+                        <Label> { text: "Avisos" draw_text: { color: #x142f4f text_style: { font_size: 22 } } }
                         <DemoBadge> {}
-                        <Label> { text: "Comunicados recentes" draw_text: { color: #x5d6b7a text_style: { font_size: 14 } } }
+                        <Label> { text: "Comunicados recentes" draw_text: { color: #x5d6b7a text_style: { font_size: 12 } } }
                         <SurfaceCard> {
                             <Label> { text: "ACADÊMICO  ·  HOJE" draw_text: { color: #x087f72 text_style: { font_size: 10 } } }
                             <Label> { text: "Calendário de avaliações" draw_text: { color: #x142f4f text_style: { font_size: 16 } } }
