@@ -45,6 +45,7 @@ jobs:
           test "$(git -C "$RUNNER_TEMP/makepad" rev-parse HEAD)" = "6a6466341c228c0f308a5992bd25ae9bbfed5a3c"
           python3 "$GITHUB_WORKSPACE/.github/scripts/patch-makepad-android-tooling.py" "$RUNNER_TEMP/makepad"
           python3 "$GITHUB_WORKSPACE/.github/scripts/patch-makepad-android-diagnostics.py" "$RUNNER_TEMP/makepad"
+          python3 "$GITHUB_WORKSPACE/.github/scripts/patch-makepad-android-suap-network.py" "$RUNNER_TEMP/makepad"
           cargo install --path "$RUNNER_TEMP/makepad/tools/cargo_makepad" --locked
       - name: Patch the Makepad Rust crate used by the app
         run: |
