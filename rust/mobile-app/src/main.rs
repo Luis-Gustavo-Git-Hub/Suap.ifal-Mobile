@@ -1,7 +1,10 @@
-use makepad_widgets::*;
 use makepad_widgets::event::{ScrollEvent, TouchState};
+use makepad_widgets::makepad_platform::event::{
+    HttpMethod, HttpRequest, NetworkResponse, NetworkResponseItem,
+};
+use makepad_widgets::makepad_platform::{HttpResponse, LiveId};
+use makepad_widgets::*;
 use std::cell::Cell;
-use makepad_widgets::makepad_platform::event::{HttpMethod, HttpRequest, NetworkResponse, NetworkResponseItem};
 use makepad_widgets::makepad_platform::{HttpResponse, LiveId};
 use suap_integrations::auth::{AuthMethod, AuthPage, AuthRequest, LoginFlow};
 use suap_integrations::student_profile::StudentProfile;
@@ -835,10 +838,9 @@ impl App {
             .filter(|value| !value.is_empty())
             .unwrap_or("Ainda não carregado do SUAP");
         self.ui.widget(id!(profile_name)).set_text(cx, full_name);
-        self.ui.widget(id!(profile_full_name)).set_text(
-            cx,
-            full_name,
-        );
+        self.ui
+            .widget(id!(profile_full_name))
+            .set_text(cx, full_name);
         self.ui.widget(id!(profile_registration)).set_text(
             cx,
             profile
@@ -950,10 +952,8 @@ impl App {
         }
         self.credential_load_pending = true;
         self.set_profile_status(cx, "Lendo as credenciais protegidas…");
-        let request = HttpRequest::new(
-            "suap-native://credentials/load".to_owned(),
-            HttpMethod::GET,
-        );
+        let request =
+            HttpRequest::new("suap-native://credentials/load".to_owned(), HttpMethod::GET);
         cx.http_request(LiveId(SUAP_CREDENTIAL_LOAD_REQUEST_ID), request);
     }
 
@@ -1029,7 +1029,10 @@ impl App {
                     .filter(char::is_ascii_digit)
                     .collect::<String>();
                 if profile_registration != login_registration {
-                    self.set_profile_status(cx, "O perfil recebido não corresponde à matrícula conectada.");
+                    self.set_profile_status(
+                        cx,
+                        "O perfil recebido não corresponde à matrícula conectada.",
+                    );
                     return;
                 }
                 self.student_profile = Some(profile);
@@ -1076,7 +1079,10 @@ impl App {
                     "Credenciais prontas. Role para conectar; para alterá-las, preencha os campos e salve novamente.",
                 );
             } else if response.status_code != 404 {
-                self.set_profile_status(cx, "Não foi possível ler o armazenamento seguro do Android.");
+                self.set_profile_status(
+                    cx,
+                    "Não foi possível ler o armazenamento seguro do Android.",
+                );
             } else if self.profile_scroll_pending {
                 self.set_profile_status(cx, "Salve suas credenciais para conectar ao SUAP.");
             }
@@ -1102,7 +1108,10 @@ impl App {
                 self.ui
                     .text_input(id!(profile_password_input))
                     .restore_state(cx, Default::default());
-                self.set_profile_status(cx, "Não foi possível salvar as credenciais com segurança.");
+                self.set_profile_status(
+                    cx,
+                    "Não foi possível salvar as credenciais com segurança.",
+                );
             }
         } else if request_id == LiveId(SUAP_CREDENTIAL_LOAD_REQUEST_ID) {
             self.credential_load_pending = false;
@@ -1115,7 +1124,10 @@ impl App {
             }
             let payload = response.get_string_body().unwrap_or_default();
             let Some((username, password)) = payload.split_once('\0') else {
-                self.set_profile_status(cx, "As credenciais salvas estão inválidas. Salve-as novamente.");
+                self.set_profile_status(
+                    cx,
+                    "As credenciais salvas estão inválidas. Salve-as novamente.",
+                );
                 return;
             };
             self.begin_saved_login(cx, username.to_owned(), password.to_owned());
@@ -1154,7 +1166,10 @@ impl App {
         if self.profile_authenticated || self.credential_load_pending || self.login_flow.is_some() {
             return;
         }
-        if self.profile_login_trigger.on_scroll(true, delta_y, self.credentials_saved) {
+        if self
+            .profile_login_trigger
+            .on_scroll(true, delta_y, self.credentials_saved)
+        {
             self.request_saved_credentials(cx);
         }
     }
@@ -1166,7 +1181,9 @@ impl App {
         self.profile_scroll_pending = false;
         if self.active_page == 4
             && !self.profile_authenticated
-            && self.profile_login_trigger.on_scroll(true, 24.0, self.credentials_saved)
+            && self
+                .profile_login_trigger
+                .on_scroll(true, 24.0, self.credentials_saved)
         {
             self.request_saved_credentials(cx);
         }
@@ -1197,10 +1214,7 @@ impl App {
     }
 
     fn open_official_login(&self, cx: &mut Cx) {
-        let request = HttpRequest::new(
-            "suap-native://open-login".to_owned(),
-            HttpMethod::GET,
-        );
+        let request = HttpRequest::new("suap-native://open-login".to_owned(), HttpMethod::GET);
         cx.http_request(LiveId(SUAP_WEBVIEW_REQUEST_ID), request);
     }
 
@@ -1239,7 +1253,10 @@ impl App {
                 } else if request_id == LiveId(SUAP_WEBVIEW_REQUEST_ID) {
                     if response.status_code == 200 {
                         if self.login_username.is_empty() {
-                            self.set_profile_status(cx, "Informe sua matrícula no Perfil para carregar os dados.");
+                            self.set_profile_status(
+                                cx,
+                                "Informe sua matrícula no Perfil para carregar os dados.",
+                            );
                         } else {
                             self.profile_authenticated = true;
                             self.refresh_profile(cx);
@@ -1330,9 +1347,7 @@ impl App {
         match suap_integrations::bulletin::parse_subjects(&html) {
             Ok(subjects) => {
                 self.apply_subjects(cx, &subjects);
-                self.ui
-                    .widget(id!(home_demo_badge))
-                    .set_visible(cx, false);
+                self.ui.widget(id!(home_demo_badge)).set_visible(cx, false);
                 self.set_profile_status(cx, "Dados acadêmicos atualizados do SUAP.");
             }
             Err(_) => self.set_profile_status(
@@ -1350,9 +1365,7 @@ impl App {
             .unwrap_or_else(|| "—".to_owned())
             .replace('.', ",");
         self.ui.widget(id!(average_value)).set_text(cx, &overall);
-        self.ui
-            .widget(id!(bulletin_average))
-            .set_text(cx, &overall);
+        self.ui.widget(id!(bulletin_average)).set_text(cx, &overall);
         self.ui
             .widget(id!(subject_count))
             .set_text(cx, &subjects.len().to_string());
@@ -1421,8 +1434,7 @@ impl App {
                                     is_mouse: false,
                                     time: update.time,
                                 });
-                                self.ui
-                                    .handle_event(cx, &scroll_event, &mut Scope::empty());
+                                self.ui.handle_event(cx, &scroll_event, &mut Scope::empty());
                             }
                             active_touch.last_y = touch.abs.y;
                             self.scroll_touch = Some(active_touch);
@@ -1445,9 +1457,8 @@ impl App {
 
 impl MatchEvent for App {
     fn handle_startup(&mut self, cx: &mut Cx) {
-        const DEMO_BULLETIN: &str = include_str!(
-            "../../crates/suap-integrations/tests/fixtures/boletim.html"
-        );
+        const DEMO_BULLETIN: &str =
+            include_str!("../../crates/suap-integrations/tests/fixtures/boletim.html");
 
         if let Ok(subjects) = suap_integrations::bulletin::parse_subjects(DEMO_BULLETIN) {
             self.apply_subjects(cx, &subjects);
@@ -1466,10 +1477,18 @@ impl MatchEvent for App {
 
     fn handle_actions(&mut self, cx: &mut Cx, actions: &Actions) {
         let connect_account_clicked = self.ui.button(id!(connect_account_button)).clicked(actions);
-        if let Some(username) = self.ui.text_input(id!(profile_username_input)).changed(actions) {
+        if let Some(username) = self
+            .ui
+            .text_input(id!(profile_username_input))
+            .changed(actions)
+        {
             self.login_username = username;
         }
-        if let Some(password) = self.ui.text_input(id!(profile_password_input)).changed(actions) {
+        if let Some(password) = self
+            .ui
+            .text_input(id!(profile_password_input))
+            .changed(actions)
+        {
             self.login_password = password;
         }
         if self
@@ -1537,11 +1556,46 @@ impl MatchEvent for App {
             self.ui
                 .widget(id!(profile_page))
                 .set_visible(cx, selected == 4);
-            self.ui.widget(id!(tab_home)).set_text(cx, if selected == 0 { "• Painel" } else { "Painel" });
-            self.ui.widget(id!(tab_grades)).set_text(cx, if selected == 1 { "• Boletim" } else { "Boletim" });
-            self.ui.widget(id!(tab_schedule)).set_text(cx, if selected == 2 { "• Horários" } else { "Horários" });
-            self.ui.widget(id!(tab_notices)).set_text(cx, if selected == 3 { "• Avisos" } else { "Avisos" });
-            self.ui.widget(id!(tab_profile)).set_text(cx, if selected == 4 { "• Perfil" } else { "Perfil" });
+            self.ui.widget(id!(tab_home)).set_text(
+                cx,
+                if selected == 0 {
+                    "• Painel"
+                } else {
+                    "Painel"
+                },
+            );
+            self.ui.widget(id!(tab_grades)).set_text(
+                cx,
+                if selected == 1 {
+                    "• Boletim"
+                } else {
+                    "Boletim"
+                },
+            );
+            self.ui.widget(id!(tab_schedule)).set_text(
+                cx,
+                if selected == 2 {
+                    "• Horários"
+                } else {
+                    "Horários"
+                },
+            );
+            self.ui.widget(id!(tab_notices)).set_text(
+                cx,
+                if selected == 3 {
+                    "• Avisos"
+                } else {
+                    "Avisos"
+                },
+            );
+            self.ui.widget(id!(tab_profile)).set_text(
+                cx,
+                if selected == 4 {
+                    "• Perfil"
+                } else {
+                    "Perfil"
+                },
+            );
         }
     }
 }
