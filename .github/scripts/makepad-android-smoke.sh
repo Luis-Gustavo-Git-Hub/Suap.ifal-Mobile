@@ -91,7 +91,7 @@ trap 'kill "$logcat_pid" 2>/dev/null || true; wait "$logcat_pid" 2>/dev/null || 
 adb_input() {
   local attempt output status
   for attempt in $(seq 1 10); do
-    if output="$(adb_input "$@" 2>&1)"; then
+    if output="$(adb shell input "$@" 2>&1)"; then
       if [ -n "$output" ]; then
         printf '%s\n' "$output"
       fi
