@@ -108,6 +108,26 @@ def check_login_webview(path):
     print("Official SUAP login WebView opened and rendered its toolbar.")
 
 
+def check_login_form(before_path, after_path):
+    before = read_png(before_path)
+    after = read_png(after_path)
+    if before[:3] != after[:3]:
+        raise ValueError("login screenshots have different dimensions or color formats")
+    before_pixels = before[3]
+    after_pixels = after[3]
+    changed = sum(
+        before_pixels[index : index + 3] != after_pixels[index : index + 3]
+        for index in range(0, len(before_pixels), before[2])
+    )
+    minimum_changed = before[0] * before[1] // 100
+    if changed < minimum_changed:
+        raise ValueError(
+            "tapping the account button did not reveal the login form "
+            f"({changed} changed pixels; expected at least {minimum_changed})"
+        )
+    print("SUAP login form expanded from the dashboard.")
+
+
 def check_scroll_changed(before_path, after_path):
     before = read_png(before_path)
     after = read_png(after_path)
@@ -138,6 +158,9 @@ def main(paths):
         return
     if len(paths) == 2 and paths[0] == "--check-login-webview":
         check_login_webview(paths[1])
+        return
+    if len(paths) == 3 and paths[0] == "--check-login-form":
+        check_login_form(paths[1], paths[2])
         return
     if len(paths) == 3 and paths[0] == "--check-scroll":
         check_scroll_changed(paths[1], paths[2])
