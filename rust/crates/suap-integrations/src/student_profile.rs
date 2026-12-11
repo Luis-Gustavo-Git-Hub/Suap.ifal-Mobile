@@ -32,16 +32,14 @@ impl Error for StudentProfileParseError {}
 /// Extracts identity fields from the `dl.definition-list` used by SUAP.
 /// A page without a name and registration is rejected so login pages or a
 /// changed portal layout cannot replace previously displayed student data.
-pub fn parse_student_profile(
-    html: &str,
-) -> Result<StudentProfile, StudentProfileParseError> {
+pub fn parse_student_profile(html: &str) -> Result<StudentProfile, StudentProfileParseError> {
     let document = Html::parse_document(html);
     let item_selector = Selector::parse("dl.definition-list div.list-item")
         .expect("static SUAP profile selector is valid");
     let term_selector = Selector::parse("dt").expect("static dt selector is valid");
     let value_selector = Selector::parse("dd").expect("static dd selector is valid");
-    let title_selector = Selector::parse("div.title-container h2")
-        .expect("static SUAP title selector is valid");
+    let title_selector =
+        Selector::parse("div.title-container h2").expect("static SUAP title selector is valid");
 
     let mut profile = StudentProfile::default();
     for item in document.select(&item_selector) {
@@ -82,7 +80,11 @@ pub fn parse_student_profile(
 }
 
 fn text<'a>(pieces: impl Iterator<Item = &'a str>) -> String {
-    pieces.collect::<Vec<_>>().join(" ").split_whitespace().collect()
+    pieces
+        .collect::<Vec<_>>()
+        .join(" ")
+        .split_whitespace()
+        .collect()
 }
 
 fn strip_course_code(value: &str) -> String {
