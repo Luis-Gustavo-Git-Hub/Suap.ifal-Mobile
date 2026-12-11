@@ -131,25 +131,8 @@ pub fn login(
     ];
     let response = transport.post_form(SUAP_LOGIN_URL, SUAP_LOGIN_URL, &fields)?;
     validate_page(&response)?;
-    if !is_success(response.status) {
-        return Err(classify_http_status(response.status));
-    }
-
-    if requires_login(&response.status, &response.final_url, &response.body)
-        && contains_verification_challenge(&response.body)
-    {
-        return Err(AuthError::VerificationRequired);
-    }
-    if contains_invalid_credentials(&response.body) {
-        return Err(AuthError::InvalidCredentials);
-    }
-    if requires_login(&response.status, &response.final_url, &response.body)
-        || response.body.trim().is_empty()
-    {
-        return Err(AuthError::VerificationRequired);
-    }
-
-    Ok(())
+    classify_login_response(response.status, &response.final_url, &response.body)
+}
 }
 
 fn validate_page(page: &AuthPage) -> Result<(), AuthError> {
@@ -208,6 +191,194 @@ fn requires_login(status: &u16, final_url: &str, html: &str) -> bool {
     document.select(&login_form).next().is_some()
         || (document.select(&username).next().is_some()
             && document.select(&password).next().is_some())
+}
+
+/// HTTP verb requested by the asynchronous login flow.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AuthMethod {
+    Get,
+    Post,
+}
+
+/// One step in the GET-CSRF / POST login transaction.
+///
+/// Credentials live in the POST body only until the platform adapter submits
+/// it. Do not derive Debug or log this request.
+pub struct AuthRequest {
+    method: AuthMethod,
+    url: String,
+    referer: Option<String>,
+    form_fields: Vec<(String, String)>,
+}
+
+impl AuthRequest {
+    pub fn method(&self) -> AuthMethod {
+        self.method
+    }
+
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    pub fn referer(&self) -> Option<&str> {
+        self.referer.as_deref()
+    }
+
+    /// Returns an application/x-www-form-urlencoded body for POST requests.
+    pub fn form_body(&self) -> Option<Vec<u8>> {
+        if self.method == AuthMethod::Get {
+            return None;
+        }
+        let encoded = self
+            .form_fields
+            .iter()
+            .map(|(key, value)| format!("{}={}", form_component(key), form_component(value)))
+            .collect::<Vec<_>>()
+            .join("&");
+        Some(encoded.into_bytes())
+    }
+}
+
+/// Asynchronous form of the legacy login sequence for Makepad's event-driven
+/// HTTP API. The caller starts the GET, passes each response back, and submits
+/// the optional next request. There is exactly one POST and no hidden retry.
+pub struct LoginFlow {
+    username: String,
+    password: Option<String>,
+    stage: LoginFlowStage,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum LoginFlowStage {
+    AwaitingLoginPage,
+    AwaitingLoginResult,
+    Finished,
+}
+
+impl LoginFlow {
+    pub fn begin(
+        username: impl Into<String>,
+        password: impl Into<String>,
+    ) -> Result<(Self, AuthRequest), AuthError> {
+        let username = username.into();
+        let password = password.into();
+        if username.trim().is_empty() || password.trim().is_empty() {
+            return Err(AuthError::NoCredentials);
+        }
+
+        Ok((
+            Self {
+                username,
+                password: Some(password),
+                stage: LoginFlowStage::AwaitingLoginPage,
+            },
+            AuthRequest {
+                method: AuthMethod::Get,
+                url: SUAP_LOGIN_URL.to_owned(),
+                referer: None,
+                form_fields: Vec::new(),
+            },
+        ))
+    }
+
+    /// Consumes one HTTP response and yields the next request, or completes the
+    /// login. A failed or out-of-order response ends the flow and drops the
+    /// password held for the pending POST.
+    pub fn accept_response(
+        &mut self,
+        response: AuthPage,
+    ) -> Result<Option<AuthRequest>, AuthError> {
+        if self.stage == LoginFlowStage::Finished {
+            return Err(AuthError::UnexpectedResponse);
+        }
+        if let Err(error) = validate_page(&response) {
+            return self.fail(error);
+        }
+
+        match self.stage {
+            LoginFlowStage::AwaitingLoginPage => {
+                if !is_success(response.status) {
+                    return self.fail(classify_http_status(response.status));
+                }
+                let Some(csrf) = csrf_token(&response.body) else {
+                    return self.fail(AuthError::VerificationRequired);
+                };
+                let Some(password) = self.password.take() else {
+                    return self.fail(AuthError::UnexpectedResponse);
+                };
+                let fields = vec![
+                    ("username".to_owned(), self.username.clone()),
+                    ("password".to_owned(), password),
+                    ("csrfmiddlewaretoken".to_owned(), csrf),
+                    ("this_is_the_login_form".to_owned(), "1".to_owned()),
+                    ("next".to_owned(), "/".to_owned()),
+                ];
+                self.stage = LoginFlowStage::AwaitingLoginResult;
+                Ok(Some(AuthRequest {
+                    method: AuthMethod::Post,
+                    url: SUAP_LOGIN_URL.to_owned(),
+                    referer: Some(SUAP_LOGIN_URL.to_owned()),
+                    form_fields: fields,
+                }))
+            }
+            LoginFlowStage::AwaitingLoginResult => {
+                match classify_login_response(
+                    response.status,
+                    &response.final_url,
+                    &response.body,
+                ) {
+                    Ok(()) => {
+                        self.stage = LoginFlowStage::Finished;
+                        Ok(None)
+                    }
+                    Err(error) => self.fail(error),
+                }
+            }
+            LoginFlowStage::Finished => Err(AuthError::UnexpectedResponse),
+        }
+    }
+
+    fn fail<T>(&mut self, error: AuthError) -> Result<T, AuthError> {
+        self.password = None;
+        self.stage = LoginFlowStage::Finished;
+        Err(error)
+    }
+}
+
+fn classify_login_response(
+    status: u16,
+    final_url: &str,
+    html: &str,
+) -> Result<(), AuthError> {
+    if !is_success(status) {
+        return Err(classify_http_status(status));
+    }
+    if requires_login(&status, final_url, html) && contains_verification_challenge(html) {
+        return Err(AuthError::VerificationRequired);
+    }
+    if contains_invalid_credentials(html) {
+        return Err(AuthError::InvalidCredentials);
+    }
+    if requires_login(&status, final_url, html) || html.trim().is_empty() {
+        return Err(AuthError::VerificationRequired);
+    }
+    Ok(())
+}
+
+fn form_component(value: &str) -> String {
+    use std::fmt::Write;
+
+    let mut encoded = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'*' | b'-' | b'.' | b'_') {
+            encoded.push(char::from(byte));
+        } else if byte == b' ' {
+            encoded.push('+');
+        } else {
+            write!(&mut encoded, "%{byte:02X}").expect("writing to String cannot fail");
+        }
+    }
+    encoded
 }
 
 fn login_route(url: &str) -> bool {
@@ -309,6 +480,86 @@ mod tests {
             SUAP_LOGIN_URL,
             &format!(r#"<input name="csrfmiddlewaretoken" value="{CSRF}">"#),
         )
+    }
+
+    #[test]
+    fn asynchronous_flow_emits_csrf_post_then_finishes() {
+        let (mut flow, get) = LoginFlow::begin(USERNAME, PASSWORD).unwrap();
+        assert_eq!(get.method(), AuthMethod::Get);
+        assert_eq!(get.url(), SUAP_LOGIN_URL);
+        assert!(get.referer().is_none());
+        assert!(get.form_body().is_none());
+
+        let post = flow
+            .accept_response(AuthPage::new(
+                200,
+                SUAP_LOGIN_URL,
+                format!(r#"<input name="csrfmiddlewaretoken" value="{CSRF}">"#),
+            ))
+            .unwrap()
+            .expect("successful login page yields the single POST");
+        assert_eq!(post.method(), AuthMethod::Post);
+        assert_eq!(post.referer(), Some(SUAP_LOGIN_URL));
+        assert_eq!(
+            post.form_body().unwrap(),
+            format!(
+                "username={USERNAME}&password={PASSWORD}&csrfmiddlewaretoken={CSRF}&this_is_the_login_form=1&next=%2F"
+            )
+            .into_bytes()
+        );
+
+        assert!(flow
+            .accept_response(AuthPage::new(
+                200,
+                "https://suap.ifal.edu.br/",
+                "<main>Boletim</main>",
+            ))
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            flow.accept_response(AuthPage::new(
+                200,
+                "https://suap.ifal.edu.br/",
+                "<main>late response</main>",
+            ))
+            .unwrap_err(),
+            AuthError::UnexpectedResponse
+        );
+    }
+
+    #[test]
+    fn asynchronous_flow_encodes_special_credential_characters() {
+        let (mut flow, _) = LoginFlow::begin("user+tag", "a b&c/ç").unwrap();
+        let request = flow
+            .accept_response(AuthPage::new(
+                200,
+                SUAP_LOGIN_URL,
+                format!(r#"<input name="csrfmiddlewaretoken" value="{CSRF}">"#),
+            ))
+            .unwrap()
+            .unwrap();
+
+        let body = String::from_utf8(request.form_body().unwrap()).unwrap();
+        assert!(body.starts_with("username=user%2Btag&password=a+b%26c%2F%C3%A7&"));
+    }
+
+    #[test]
+    fn asynchronous_flow_stops_before_post_when_csrf_is_missing() {
+        let (mut flow, _) = LoginFlow::begin(USERNAME, PASSWORD).unwrap();
+        assert_eq!(
+            flow.accept_response(AuthPage::new(200, SUAP_LOGIN_URL, "<main>empty</main>"))
+                .unwrap_err(),
+            AuthError::VerificationRequired
+        );
+        assert_eq!(
+            flow.accept_response(AuthPage::new(
+                200,
+                "https://suap.ifal.edu.br/",
+                "<main>late response</main>",
+            ))
+            .unwrap_err(),
+            AuthError::UnexpectedResponse
+        );
     }
 
     #[test]
