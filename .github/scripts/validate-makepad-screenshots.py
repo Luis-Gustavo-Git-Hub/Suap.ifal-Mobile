@@ -75,17 +75,17 @@ def visual_summary(path):
     if width < 320 or height < 600:
         raise ValueError(f"{path}: screenshot is too small ({width}x{height})")
     visible = 0
-    green_card = 0
+    brand_card = 0
     for index in range(0, len(pixels), channels):
         red, green, blue = pixels[index : index + 3]
         if max(red, green, blue) > 30:
             visible += 1
-        if abs(red - 23) <= 8 and abs(green - 63) <= 8 and abs(blue - 57) <= 8:
-            green_card += 1
+        if abs(red - 0) <= 8 and abs(green - 91) <= 8 and abs(blue - 150) <= 8:
+            brand_card += 1
     total = width * height
     if visible < total // 5:
         raise ValueError(f"{path}: screen appears blank ({visible}/{total} visible pixels)")
-    return hashlib.sha256(pixels).hexdigest(), green_card
+    return hashlib.sha256(pixels).hexdigest(), brand_card
 
 
 def check_scroll_changed(before_path, after_path):
@@ -123,13 +123,13 @@ def main(paths):
         raise ValueError("expected the home image followed by screenshots of all four tabs")
     summaries = [visual_summary(path) for path in paths]
     if summaries[0][1] < HOME_CARD_MIN_PIXELS:
-        raise ValueError("home screen did not render its expected green dashboard card")
+        raise ValueError("home screen did not render its expected SUAP blue dashboard card")
     # Paths are passed in tab order: initial home, home-after-tap, bulletin,
     # schedule, and notices. The final home tap must restore the dashboard.
     if summaries[1][1] < HOME_CARD_MIN_PIXELS:
         raise ValueError("tapping the home tab did not restore the dashboard")
     content_tabs = summaries[2:]
-    if any(green_card >= HOME_CARD_MIN_PIXELS for _, green_card in content_tabs):
+    if any(brand_card >= HOME_CARD_MIN_PIXELS for _, brand_card in content_tabs):
         raise ValueError("a content tab tap left the dashboard visible")
     if len({digest for digest, _ in content_tabs}) != len(content_tabs):
         raise ValueError("one or more content tabs rendered the same screen")
