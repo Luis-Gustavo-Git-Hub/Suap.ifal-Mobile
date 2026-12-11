@@ -131,6 +131,70 @@ def check_profile_entry(before_path, after_path):
     print("Dashboard account shortcut opened the Profile tab.")
 
 
+def find_profile_credential_controls_from_pixels(width, height, channels, pixels):
+    def bands(color, tolerance, minimum_row_fraction, minimum_height_fraction, maximum_height_fraction):
+        first_y = height // 10
+        last_y = height * 85 // 100
+        row_counts = {}
+        x_start = width // 20
+        x_end = width * 19 // 20
+        for y in range(first_y, last_y):
+            count = 0
+            for x in range(x_start, x_end):
+                index = (y * width + x) * channels
+                if all(abs(pixels[index + channel] - color[channel]) <= tolerance for channel in range(3)):
+                    count += 1
+            row_counts[y] = count
+
+        active = [
+            y
+            for y, count in row_counts.items()
+            if count >= width * minimum_row_fraction
+        ]
+        groups = []
+        if not active:
+            return groups
+        start = previous = active[0]
+        for y in active[1:]:
+            if y - previous > 3:
+                groups.append((start, previous, max(row_counts[row] for row in range(start, previous + 1))))
+                start = y
+            previous = y
+        groups.append((start, previous, max(row_counts[row] for row in range(start, previous + 1))))
+        minimum_height = max(4, int(height * minimum_height_fraction))
+        maximum_height = max(minimum_height, int(height * maximum_height_fraction))
+        return [
+            group
+            for group in groups
+            if minimum_height <= group[1] - group[0] + 1 <= maximum_height
+        ]
+
+    input_bands = bands((241, 245, 248), 0, 0.40, 0.01, 0.10)
+    button_bands = bands((0, 91, 150), 4, 0.45, 0.01, 0.10)
+    if not button_bands:
+        raise ValueError("the Profile save button was not found in the screenshot")
+    button = max(button_bands, key=lambda group: (group[1] - group[0] + 1) * group[2])
+    fields = [group for group in input_bands if group[1] < button[0]]
+    if len(fields) < 2:
+        raise ValueError(
+            f"expected two visible SUAP credential inputs above the save button; found {len(fields)}"
+        )
+    username, password = fields[-2:]
+    center_x = width // 2
+    return (
+        center_x,
+        (username[0] + username[1]) // 2,
+        center_x,
+        (password[0] + password[1]) // 2,
+        center_x,
+        (button[0] + button[1]) // 2,
+    )
+
+
+def find_profile_credential_controls(path):
+    return find_profile_credential_controls_from_pixels(*read_png(path))
+
+
 def check_profile_credentials_saved(before_path, after_path):
     before = read_png(before_path)
     after = read_png(after_path)
@@ -232,6 +296,9 @@ def main(paths):
         return
     if len(paths) == 3 and paths[0] == "--check-profile-entry":
         check_profile_entry(paths[1], paths[2])
+        return
+    if len(paths) == 2 and paths[0] == "--find-profile-credential-controls":
+        print(" ".join(str(value) for value in find_profile_credential_controls(paths[1])))
         return
     if len(paths) == 3 and paths[0] == "--check-profile-credentials-saved":
         check_profile_credentials_saved(paths[1], paths[2])
