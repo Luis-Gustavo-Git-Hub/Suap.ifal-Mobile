@@ -1,6 +1,9 @@
 use makepad_widgets::*;
 use makepad_widgets::event::{ScrollEvent, TouchState};
 use std::cell::Cell;
+use makepad_widgets::makepad_platform::event::{HttpMethod, HttpRequest, NetworkResponse, NetworkResponseItem};
+use makepad_widgets::makepad_platform::{HttpResponse, LiveId};
+use suap_integrations::auth::{AuthMethod, AuthPage, AuthRequest, LoginFlow};
 
 // Keep this manifest compatible with makepad-widgets 1.0.0. The CI's current
 // cargo-makepad packaging tool reads the font list from the linked native app.
@@ -110,7 +113,57 @@ live_design! {
                             }
                         }
 
-                        <DemoBadge> {}
+                        home_demo_badge = <DemoBadge> {}
+                        <SurfaceCard> {
+                            <Label> {
+                                text: "CONECTE SUA CONTA"
+                                draw_text: { color: #x398171 text_style: { font_size: 10 } }
+                            }
+                            <Label> {
+                                text: "Entre pelo SUAP oficial para carregar seu boletim."
+                                draw_text: { color: #x71807c text_style: { font_size: 12 } }
+                            }
+                            username_input = <TextInput> {
+                                width: Fill
+                                height: 48
+                                empty_text: "Matrícula"
+                            }
+                            password_input = <TextInput> {
+                                width: Fill
+                                height: 48
+                                empty_text: "Senha do SUAP"
+                            }
+                            login_button = <Button> {
+                                text: "Entrar no SUAP"
+                                width: Fill
+                                height: 48
+                                draw_bg: { color: #x173f39 border_radius: 14.0 }
+                                draw_text: {
+                                    color: #xffffff
+                                    color_focus: #xffffff
+                                    color_hover: #xffffff
+                                    color_down: #xffffff
+                                    text_style: { font_size: 13 }
+                                }
+                            }
+                            verification_button = <Button> {
+                                text: "Continuar no site oficial"
+                                width: Fill
+                                height: 44
+                                draw_bg: { color: #xe8f2ef border_radius: 14.0 }
+                                draw_text: {
+                                    color: #x183d37
+                                    color_focus: #x183d37
+                                    color_hover: #x183d37
+                                    color_down: #x183d37
+                                    text_style: { font_size: 12 }
+                                }
+                            }
+                            login_status = <Label> {
+                                text: "A senha é enviada apenas ao SUAP oficial."
+                                draw_text: { color: #x71807c text_style: { font_size: 11 } }
+                            }
+                        }
 
                         <RoundedView> {
                             width: Fill
@@ -393,6 +446,11 @@ impl LiveRegister for App {
 
 app_main!(App);
 
+const SUAP_AUTH_REQUEST_ID: u64 = 0x5355_4150_0001;
+const SUAP_BULLETIN_REQUEST_ID: u64 = 0x5355_4150_0002;
+const SUAP_WEBVIEW_REQUEST_ID: u64 = 0x5355_4150_0003;
+const SUAP_ORIGIN: &str = "https://suap.ifal.edu.br";
+
 #[derive(Live, LiveHook)]
 pub struct App {
     #[live]
@@ -401,6 +459,24 @@ pub struct App {
     active_page: usize,
     #[rust]
     scroll_touch: Option<ScrollTouch>,
+    #[rust]
+    login_flow: Option<LoginFlow>,
+    #[rust]
+    login_username: String,
+    #[rust]
+    login_password: String,
+}
+
+fn suap_response_url(response: &HttpResponse, fallback_path: &str) -> String {
+    let path = response
+        .headers
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("X-SUAP-Final-Path"))
+        .and_then(|(_, values)| values.first())
+        .map(|value| value.trim())
+        .filter(|value| value.starts_with('/') && !value.starts_with("//"))
+        .unwrap_or(fallback_path);
+    format!("{SUAP_ORIGIN}{path}")
 }
 
 #[derive(Clone, Copy)]
@@ -410,6 +486,201 @@ struct ScrollTouch {
 }
 
 impl App {
+    fn set_login_status(&mut self, cx: &mut Cx, message: &str) {
+        self.ui.widget(id!(login_status)).set_text(cx, message);
+    }
+
+    fn begin_login(&mut self, cx: &mut Cx) {
+        let username = self.login_username.trim().to_owned();
+        if username.is_empty() || !username.chars().all(|character| character.is_ascii_digit()) {
+            self.set_login_status(cx, "Informe uma matrícula numérica.");
+            return;
+        }
+
+        let password = std::mem::take(&mut self.login_password);
+        self.ui
+            .text_input(id!(password_input))
+            .set_text(cx, "");
+        match LoginFlow::begin(username.clone(), password) {
+            Ok((flow, request)) => {
+                self.login_username = username;
+                self.login_flow = Some(flow);
+                self.ui
+                    .widget(id!(verification_button))
+                    .set_visible(cx, false);
+                self.set_login_status(cx, "Conectando ao SUAP…");
+                self.send_auth_request(cx, request);
+            }
+            Err(error) => self.set_login_status(cx, error.user_message()),
+        }
+    }
+
+    fn send_auth_request(&self, cx: &mut Cx, auth: AuthRequest) {
+        let method = match auth.method() {
+            AuthMethod::Get => HttpMethod::GET,
+            AuthMethod::Post => HttpMethod::POST,
+        };
+        let mut request = HttpRequest::new(auth.url().to_owned(), method);
+        request.set_header("X-SUAP-Request".to_owned(), "1".to_owned());
+        request.set_header(
+            "User-Agent".to_owned(),
+            "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36".to_owned(),
+        );
+        if let Some(referer) = auth.referer() {
+            request.set_header("Referer".to_owned(), referer.to_owned());
+        }
+        if let Some(body) = auth.form_body() {
+            request.set_header(
+                "Content-Type".to_owned(),
+                "application/x-www-form-urlencoded".to_owned(),
+            );
+            request.set_body(body);
+        }
+        cx.http_request(LiveId(SUAP_AUTH_REQUEST_ID), request);
+    }
+
+    fn open_official_login(&self, cx: &mut Cx) {
+        let request = HttpRequest::new(
+            "suap-native://open-login".to_owned(),
+            HttpMethod::GET,
+        );
+        cx.http_request(LiveId(SUAP_WEBVIEW_REQUEST_ID), request);
+    }
+
+    fn request_bulletin(&mut self, cx: &mut Cx) {
+        let url = format!(
+            "{SUAP_ORIGIN}/edu/aluno/{}/?tab=boletim",
+            self.login_username
+        );
+        self.set_login_status(cx, "Sessão confirmada. Carregando boletim…");
+        let mut request = HttpRequest::new(url, HttpMethod::GET);
+        request.set_header("X-SUAP-Request".to_owned(), "1".to_owned());
+        request.set_header(
+            "User-Agent".to_owned(),
+            "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36".to_owned(),
+        );
+        cx.http_request(LiveId(SUAP_BULLETIN_REQUEST_ID), request);
+    }
+
+    fn handle_network_response(&mut self, cx: &mut Cx, item: &NetworkResponseItem) {
+        let request_id = item.request_id;
+        match &item.response {
+            NetworkResponse::HttpResponse(response) => {
+                if request_id == LiveId(SUAP_AUTH_REQUEST_ID) {
+                    self.handle_auth_response(cx, response);
+                } else if request_id == LiveId(SUAP_BULLETIN_REQUEST_ID) {
+                    self.handle_bulletin_response(cx, response);
+                } else if request_id == LiveId(SUAP_WEBVIEW_REQUEST_ID) {
+                    if response.status_code == 200 {
+                        self.request_bulletin(cx);
+                    } else {
+                        self.set_login_status(cx, "A autenticação oficial foi cancelada.");
+                    }
+                }
+            }
+            NetworkResponse::HttpRequestError(_) => {
+                if request_id == LiveId(SUAP_AUTH_REQUEST_ID) {
+                    self.login_flow = None;
+                    self.set_login_status(cx, "Não foi possível conectar ao SUAP. Verifique a internet.");
+                } else if request_id == LiveId(SUAP_BULLETIN_REQUEST_ID) {
+                    self.set_login_status(cx, "Boletim indisponível. O último conteúdo permanece na tela.");
+                } else if request_id == LiveId(SUAP_WEBVIEW_REQUEST_ID) {
+                    self.set_login_status(cx, "Não foi possível abrir a autenticação oficial.");
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_auth_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
+        let final_url = suap_response_url(response, "/accounts/login/");
+        let body = response.get_string_body().unwrap_or_default();
+        let page = AuthPage::new(response.status_code, final_url, body);
+        let Some(flow) = self.login_flow.as_mut() else {
+            return;
+        };
+        match flow.accept_response(page) {
+            Ok(Some(request)) => self.send_auth_request(cx, request),
+            Ok(None) => {
+                self.login_flow = None;
+                self.ui
+                    .widget(id!(verification_button))
+                    .set_visible(cx, false);
+                self.request_bulletin(cx);
+            }
+            Err(error) => {
+                self.login_flow = None;
+                self.set_login_status(cx, error.user_message());
+                if error == suap_integrations::auth::AuthError::VerificationRequired {
+                    self.ui
+                        .widget(id!(verification_button))
+                        .set_visible(cx, true);
+                }
+            }
+        }
+    }
+
+    fn handle_bulletin_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
+        if !(200..300).contains(&response.status_code) {
+            self.set_login_status(cx, "O SUAP não conseguiu carregar o boletim.");
+            return;
+        }
+        let final_url = suap_response_url(response, "/");
+        if !suap_integrations::auth::is_official_suap_url(&final_url)
+            || final_url.contains("/accounts/login")
+        {
+            self.set_login_status(cx, "Sua sessão expirou. Entre novamente no SUAP.");
+            return;
+        }
+        let html = response.get_string_body().unwrap_or_default();
+        match suap_integrations::bulletin::parse_subjects(&html) {
+            Ok(subjects) => {
+                self.apply_subjects(cx, &subjects);
+                self.ui
+                    .widget(id!(home_demo_badge))
+                    .set_visible(cx, false);
+                self.set_login_status(cx, "Boletim carregado do SUAP.");
+            }
+            Err(_) => self.set_login_status(cx, "O formato do boletim mudou. Os dados exibidos foram mantidos."),
+        }
+    }
+
+    fn apply_subjects(&mut self, cx: &mut Cx, subjects: &[suap_domain::Subject]) {
+        let statistics = suap_domain::calculate_statistics(subjects, None, None, None, None);
+        let overall = statistics
+            .overall_average
+            .map(|value| suap_domain::format_grade(Some(value)))
+            .unwrap_or_else(|| "—".to_owned())
+            .replace('.', ",");
+        self.ui.widget(id!(average_value)).set_text(cx, &overall);
+        self.ui
+            .widget(id!(bulletin_average))
+            .set_text(cx, &overall);
+
+        let name_widgets = [
+            self.ui.widget(id!(subject_1_name)),
+            self.ui.widget(id!(subject_2_name)),
+            self.ui.widget(id!(subject_3_name)),
+        ];
+        let summary_widgets = [
+            self.ui.widget(id!(subject_1_summary)),
+            self.ui.widget(id!(subject_2_summary)),
+            self.ui.widget(id!(subject_3_summary)),
+        ];
+
+        for (index, subject) in subjects.iter().take(3).enumerate() {
+            name_widgets[index].set_text(cx, &subject.name);
+            let average = statistics.subjects[index]
+                .average
+                .map(|value| suap_domain::format_grade(Some(value)))
+                .unwrap_or_else(|| "—".to_owned())
+                .replace('.', ",");
+            let absences = subject.absences.as_deref().unwrap_or("—");
+            let summary = format!("Média {average}  ·  {absences} faltas");
+            summary_widgets[index].set_text(cx, &summary);
+        }
+    }
+
     fn handle_touch_scroll(&mut self, cx: &mut Cx, event: &Event) {
         let Event::TouchUpdate(update) = event else {
             return;
@@ -475,45 +746,31 @@ impl MatchEvent for App {
         );
 
         if let Ok(subjects) = suap_integrations::bulletin::parse_subjects(DEMO_BULLETIN) {
-            let statistics =
-                suap_domain::calculate_statistics(&subjects, None, None, None, None);
-            let overall = statistics
-                .overall_average
-                .map(|value| suap_domain::format_grade(Some(value)))
-                .unwrap_or_else(|| "—".to_owned())
-                .replace('.', ",");
-            self.ui.widget(id!(average_value)).set_text(cx, &overall);
-            self.ui
-                .widget(id!(bulletin_average))
-                .set_text(cx, &overall);
-
-            let name_widgets = [
-                self.ui.widget(id!(subject_1_name)),
-                self.ui.widget(id!(subject_2_name)),
-                self.ui.widget(id!(subject_3_name)),
-            ];
-            let summary_widgets = [
-                self.ui.widget(id!(subject_1_summary)),
-                self.ui.widget(id!(subject_2_summary)),
-                self.ui.widget(id!(subject_3_summary)),
-            ];
-
-            for (index, subject) in subjects.iter().take(3).enumerate() {
-                name_widgets[index].set_text(cx, &subject.name);
-                let average = statistics.subjects[index]
-                    .average
-                    .map(|value| suap_domain::format_grade(Some(value)))
-                    .unwrap_or_else(|| "—".to_owned())
-                    .replace('.', ",");
-                let absences = subject.absences.as_deref().unwrap_or("—");
-                let summary = format!("Média {average}  ·  {absences} faltas");
-                summary_widgets[index].set_text(cx, &summary);
-            }
+            self.apply_subjects(cx, &subjects);
         }
+        self.ui
+            .text_input(id!(password_input))
+            .set_is_password(cx, true);
+        self.ui
+            .widget(id!(verification_button))
+            .set_visible(cx, false);
         cx.redraw_all();
     }
 
     fn handle_actions(&mut self, cx: &mut Cx, actions: &Actions) {
+        if let Some(username) = self.ui.text_input(id!(username_input)).changed(actions) {
+            self.login_username = username;
+        }
+        if let Some(password) = self.ui.text_input(id!(password_input)).changed(actions) {
+            self.login_password = password;
+        }
+        if self.ui.button(id!(login_button)).clicked(actions) {
+            self.begin_login(cx);
+        }
+        if self.ui.button(id!(verification_button)).clicked(actions) {
+            self.open_official_login(cx);
+        }
+
         let selected = if self.ui.button(id!(tab_home)).clicked(actions) {
             Some(0)
         } else if self.ui.button(id!(tab_grades)).clicked(actions) {
@@ -555,6 +812,11 @@ impl MatchEvent for App {
 impl AppMain for App {
     fn handle_event(&mut self, cx: &mut Cx, event: &Event) {
         self.handle_touch_scroll(cx, event);
+        if let Event::NetworkResponses(responses) = event {
+            for response in responses {
+                self.handle_network_response(cx, response);
+            }
+        }
         self.match_event(cx, event);
         self.ui.handle_event(cx, event, &mut Scope::empty());
     }
