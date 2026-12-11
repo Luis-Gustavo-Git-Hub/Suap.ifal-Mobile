@@ -229,7 +229,7 @@ def main(makepad_root):
         raise ValueError("expected MakepadActivity$2 in the D8 input list")
     android_compile = android_compile.replace(
         anonymous_activity,
-        anonymous_activity + '\\n            (compiled_java_classes_dir.join("MakepadActivity$3.class").to_str().unwrap()),',
+        anonymous_activity + '\n            (compiled_java_classes_dir.join("MakepadActivity$3.class").to_str().unwrap()),',
         1,
     )
     android_compile_source.write_text(android_compile, encoding="utf-8")
