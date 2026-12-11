@@ -283,7 +283,60 @@ def patch_d8_diagnostics_class(makepad_root):
     compile_path.write_text(source, encoding="utf-8")
 
 
+def patch_egl_config(platform_root):
+    egl_path = platform_root / "src/os/linux/egl_sys.rs"
+    source = egl_path.read_text(encoding="utf-8")
+    old_config = """    #[rustfmt::skip]
+    let cfg_attributes = vec![
+        EGL_SURFACE_TYPE,
+        EGL_WINDOW_BIT,
+        EGL_RED_SIZE,
+        8,
+        EGL_GREEN_SIZE,
+        8,
+        EGL_BLUE_SIZE,
+        8,
+        EGL_ALPHA_SIZE,
+        0,
+        EGL_DEPTH_SIZE,
+        24,
+        EGL_STENCIL_SIZE,
+        0,
+        EGL_NONE,
+    ];"""
+    new_config = """    #[cfg(use_gles_3)]
+    let renderable_type = EGL_OPENGL_ES3_BIT_KHR;
+    #[cfg(not(use_gles_3))]
+    let renderable_type = EGL_OPENGL_ES2_BIT;
+    #[rustfmt::skip]
+    let cfg_attributes = vec![
+        EGL_SURFACE_TYPE,
+        EGL_WINDOW_BIT,
+        EGL_RED_SIZE,
+        8,
+        EGL_GREEN_SIZE,
+        8,
+        EGL_BLUE_SIZE,
+        8,
+        EGL_ALPHA_SIZE,
+        0,
+        EGL_RENDERABLE_TYPE,
+        renderable_type,
+        EGL_DEPTH_SIZE,
+        24,
+        EGL_STENCIL_SIZE,
+        0,
+        EGL_NONE,
+    ];"""
+    if source.count(new_config) == 1 and old_config not in source:
+        return
+    if source.count(old_config) != 1:
+        raise ValueError("expected one Android EGL config selection to patch")
+    egl_path.write_text(source.replace(old_config, new_config, 1), encoding="utf-8")
+
+
 def patch_rust_logging(platform_root):
+    patch_egl_config(platform_root)
     jni_path = platform_root / "src/os/linux/android/android_jni.rs"
     source = jni_path.read_text(encoding="utf-8")
     attach_marker = """pub unsafe fn attach_jni_env() -> *mut jni_sys::JNIEnv {
@@ -448,6 +501,61 @@ fn should_persist_android_diagnostic(message: &str, level: LogLevel) -> bool {
 """
     log_path.write_text(source, encoding="utf-8")
 
+    opengl_path = platform_root / "src/os/linux/opengl.rs"
+    source = opengl_path.read_text(encoding="utf-8")
+    for shader_kind, shader_variable, shader_source in (
+        ("vertex", "vs", "vertex"),
+        ("fragment", "fs", "pixel"),
+    ):
+        marker = f'''                if let Some(error) = Self::opengl_has_shader_error(gl, true, {shader_variable} as usize, &{shader_source}) {{
+                    panic!("ERROR::SHADER::{shader_kind.upper()}::COMPILATION_FAILED\\n{{}}", error);
+                }}'''
+        replacement = f'''                if let Some(error) = Self::opengl_has_shader_error(gl, true, {shader_variable} as usize, &{shader_source}) {{
+                    #[cfg(target_os = "android")]
+                    {{
+                        let compiler_log = error.split_once("\\n1:").map(|(log, _)| log).unwrap_or(error.as_str());
+                        crate::error!("SUAP_DIAGNOSTIC: shader_{shader_kind}_compile_failed: {{}}", compiler_log);
+                    }}
+                    panic!("ERROR::SHADER::{shader_kind.upper()}::COMPILATION_FAILED\\n{{}}", error);
+                }}'''
+        source = replace_once(
+            source,
+            marker,
+            replacement,
+            f"OpenGL ES {shader_kind} shader diagnostic",
+        )
+
+    link_marker = '''                if let Some(error) = Self::opengl_has_shader_error(gl, false, program as usize, "") {
+                    panic!("ERROR::SHADER::LINK::COMPILATION_FAILED\\n{}", error);
+                }'''
+    link_replacement = '''                if let Some(error) = Self::opengl_has_shader_error(gl, false, program as usize, "") {
+                    #[cfg(target_os = "android")]
+                    crate::error!("SUAP_DIAGNOSTIC: shader_program_link_failed: {}", error);
+                    panic!("ERROR::SHADER::LINK::COMPILATION_FAILED\\n{}", error);
+                }'''
+    source = replace_once(source, link_marker, link_replacement, "OpenGL ES program link diagnostic")
+    source = replace_once(
+        source,
+        "    pub fn opengl_compile_shaders(&mut self) {\n        //let p = profile_start();\n",
+        "    pub fn opengl_compile_shaders(&mut self) {\n"
+        '        #[cfg(target_os = "android")]\n'
+        "        let compile_count = self.draw_shaders.compile_set.len();\n"
+        "        //let p = profile_start();\n",
+        "OpenGL ES shader count",
+    )
+    source = replace_once(
+        source,
+        "        self.draw_shaders.compile_set.clear();\n    }\n",
+        "        self.draw_shaders.compile_set.clear();\n"
+        '        #[cfg(target_os = "android")]\n'
+        "        if compile_count > 0 {\n"
+        '            crate::log!("SUAP_DIAGNOSTIC: renderer_shader_compilation_completed count={}", compile_count);\n'
+        "        }\n"
+        "    }\n",
+        "OpenGL ES shader completion marker",
+    )
+    opengl_path.write_text(source, encoding="utf-8")
+
     android_path = platform_root / "src/os/linux/android/android.rs"
     source = android_path.read_text(encoding="utf-8")
     source = replace_once(
@@ -482,6 +590,7 @@ fn should_persist_android_diagnostic(message: &str, level: LogLevel) -> bool {
             cx.android_load_dependencies();
             crate::log!("SUAP_DIAGNOSTIC: loading EGL library");
             let mut libegl = LibEgl::try_load().expect("Cant load LibEGL");
+            crate::log!("SUAP_DIAGNOSTIC: EGL library loaded");
 """,
         "Android startup stage markers",
     )
