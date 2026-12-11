@@ -63,6 +63,7 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertIn('"suap-native://credentials/save".equals(url)', patched)
         self.assertIn('"suap-native://credentials/load".equals(url)', patched)
         self.assertIn("Os.rename(temporary.getAbsolutePath(), destination.getAbsolutePath())", patched)
+        self.assertNotIn("class SuapLocalResponse", patched)
         self.assertLess(
             patched.index("handleSuapCredentialsRequest(id, metadataId, url, body)"),
             patched.index("new MakepadNetwork()"),
