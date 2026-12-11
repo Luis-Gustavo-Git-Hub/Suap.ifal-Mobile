@@ -5,7 +5,6 @@ use makepad_widgets::makepad_platform::event::{
 use makepad_widgets::makepad_platform::{HttpResponse, LiveId};
 use makepad_widgets::*;
 use std::cell::Cell;
-use makepad_widgets::makepad_platform::{HttpResponse, LiveId};
 use suap_integrations::auth::{AuthMethod, AuthPage, AuthRequest, LoginFlow};
 use suap_integrations::student_profile::StudentProfile;
 
