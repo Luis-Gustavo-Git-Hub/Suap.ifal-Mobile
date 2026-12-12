@@ -4,7 +4,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::{error::Error, fmt, path::Path};
 use suap_domain::{
     merge_subjects, AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeAttachment,
-    NoticeDetail, ScheduleEntry, Subject, SubjectMaterial, TeacherContact,
+    NoticeDetail, ScheduleEntry, Subject, SubjectClassEntry, SubjectMaterial, TeacherContact,
 };
 
 const SUBJECT_COLUMNS: &str = "id, name, url, grade1, grade2, grade3, grade4, \
@@ -158,6 +158,19 @@ impl SqliteSubjectStore {
                  title TEXT NOT NULL,
                  date TEXT NOT NULL,
                  PRIMARY KEY (account_scope, academic_period, subject_id, url)
+             );
+             CREATE TABLE IF NOT EXISTS rust_subject_class_cache (
+                 account_scope TEXT NOT NULL,
+                 academic_period TEXT NOT NULL,
+                 subject_id TEXT NOT NULL,
+                 id TEXT NOT NULL,
+                 date TEXT NOT NULL,
+                 stage TEXT NOT NULL,
+                 class_count TEXT NOT NULL,
+                 absences TEXT NOT NULL,
+                 content TEXT NOT NULL,
+                 teacher TEXT NOT NULL,
+                 PRIMARY KEY (account_scope, academic_period, subject_id, id)
              );
              CREATE TABLE IF NOT EXISTS rust_notice_cache (
                  account_scope TEXT NOT NULL,
@@ -520,6 +533,76 @@ impl SqliteSubjectStore {
                     material.url,
                     material.title,
                     material.date
+                ],
+            )?;
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn load_subject_classes(
+        &self,
+        scope: &CacheScope,
+        subject_id: &str,
+    ) -> Result<Vec<SubjectClassEntry>, StorageError> {
+        let mut statement = self.connection.prepare(
+            "SELECT id, date, stage, class_count, absences, content, teacher
+             FROM rust_subject_class_cache
+             WHERE account_scope = ?1 AND academic_period = ?2 AND subject_id = ?3
+             ORDER BY date DESC, id",
+        )?;
+        let entries = statement
+            .query_map(
+                params![scope.account_scope, scope.academic_period, subject_id],
+                |row| {
+                    Ok(SubjectClassEntry {
+                        id: row.get(0)?,
+                        date: row.get(1)?,
+                        stage: row.get(2)?,
+                        class_count: row.get(3)?,
+                        absences: row.get(4)?,
+                        content: row.get(5)?,
+                        teacher: row.get(6)?,
+                    })
+                },
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(entries)
+    }
+
+    /// Atomically replaces the saved history for one account and subject.
+    pub fn save_subject_classes(
+        &self,
+        scope: &CacheScope,
+        subject_id: &str,
+        entries: &[SubjectClassEntry],
+    ) -> Result<(), StorageError> {
+        let transaction = self.connection.unchecked_transaction()?;
+        transaction.execute(
+            "DELETE FROM rust_subject_class_cache
+             WHERE account_scope = ?1 AND academic_period = ?2 AND subject_id = ?3",
+            params![scope.account_scope, scope.academic_period, subject_id],
+        )?;
+        for entry in entries.iter().take(500) {
+            if entry.id.trim().is_empty() {
+                continue;
+            }
+            transaction.execute(
+                "INSERT INTO rust_subject_class_cache (
+                     account_scope, academic_period, subject_id, id, date, stage,
+                     class_count, absences, content, teacher
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    scope.account_scope,
+                    scope.academic_period,
+                    subject_id,
+                    entry.id,
+                    entry.date,
+                    entry.stage,
+                    entry.class_count,
+                    entry.absences,
+                    entry.content,
+                    entry.teacher
                 ],
             )?;
         }

@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use suap_domain::{
     AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeAttachment, NoticeDetail,
-    ScheduleEntry, Subject, SubjectMaterial, TeacherContact,
+    ScheduleEntry, Subject, SubjectClassEntry, SubjectMaterial, TeacherContact,
 };
 use suap_storage::{CacheScope, SqliteSubjectStore, StorageError};
 
@@ -385,6 +385,46 @@ fn subject_materials_survive_reopen_and_are_isolated_by_account_and_subject() {
         .is_empty());
     assert!(store
         .load_subject_materials(&account_b, "/edu/aluno_disciplina/1/")
+        .unwrap()
+        .is_empty());
+    drop(store);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn subject_class_history_survives_reopen_and_is_account_scoped() {
+    static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "suap-class-history-{}-{}.sqlite",
+        std::process::id(),
+        NEXT_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let account_a = CacheScope::new("account-a", "active").unwrap();
+    let account_b = CacheScope::new("account-b", "active").unwrap();
+    let entry = SubjectClassEntry {
+        id: "class-0-10/12/2026".into(),
+        date: "10/12/2026".into(),
+        stage: "3ª etapa".into(),
+        class_count: "2".into(),
+        absences: "0".into(),
+        content: "Funções e limites".into(),
+        teacher: "Professora Ana".into(),
+    };
+    {
+        let store = SqliteSubjectStore::open(&path).unwrap();
+        store
+            .save_subject_classes(&account_a, "/edu/disciplina/101/", std::slice::from_ref(&entry))
+            .unwrap();
+    }
+    let store = SqliteSubjectStore::open(&path).unwrap();
+    assert_eq!(
+        store
+            .load_subject_classes(&account_a, "/edu/disciplina/101/")
+            .unwrap(),
+        vec![entry]
+    );
+    assert!(store
+        .load_subject_classes(&account_b, "/edu/disciplina/101/")
         .unwrap()
         .is_empty());
     drop(store);

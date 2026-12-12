@@ -203,6 +203,18 @@ pub struct SubjectMaterial {
     pub date: String,
 }
 
+/// A lesson row from the history tab of a SUAP discipline page.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct SubjectClassEntry {
+    pub id: String,
+    pub date: String,
+    pub stage: String,
+    pub class_count: String,
+    pub absences: String,
+    pub content: String,
+    pub teacher: String,
+}
+
 /// Mensagem recebida na caixa de avisos do SUAP.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Notice {

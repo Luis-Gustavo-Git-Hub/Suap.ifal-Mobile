@@ -1,6 +1,7 @@
 //! Adapters for parsing institution-provided pages into domain data.
 
 pub mod academic_calendar;
+pub mod classes;
 pub mod auth;
 pub mod bulletin;
 pub mod evaluations;
