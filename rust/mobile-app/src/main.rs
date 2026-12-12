@@ -4535,6 +4535,12 @@ impl App {
             }
         } else if request_id == LiveId(SIGAA_CREDENTIAL_SAVE_REQUEST_ID) {
             self.sigaa_credential_save_pending = false;
+            // Restoring the password input after a successful save can leave
+            // the Makepad button hidden on Android until it is explicitly
+            // made visible again.
+            self.ui
+                .widget(id!(profile_sigaa_save_button))
+                .set_visible(cx, true);
             if response.status_code == 200 {
                 self.sigaa_credentials_saved = true;
                 self.sigaa_session_authenticated = false;
