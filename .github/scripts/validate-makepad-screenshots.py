@@ -88,7 +88,7 @@ def visual_summary(path):
     return hashlib.sha256(pixels).hexdigest(), today_card
 
 
-def check_login_webview(path):
+def check_login_webview(path, service="SUAP"):
     width, height, channels, pixels = read_png(path)
     x_start = width // 10
     x_end = width * 9 // 10
@@ -105,7 +105,7 @@ def check_login_webview(path):
         raise ValueError(
             f"{path}: official login WebView toolbar was not visible ({blue_pixels} blue pixels)"
         )
-    print("Official SUAP login WebView opened and rendered its toolbar.")
+    print(f"Official {service} login WebView opened and rendered its toolbar.")
 
 
 def check_profile_entry(before_path, after_path):
@@ -195,7 +195,7 @@ def find_profile_credential_controls(path):
     return find_profile_credential_controls_from_pixels(*read_png(path))
 
 
-def find_profile_official_login_button_from_pixels(width, height, channels, pixels):
+def find_profile_quick_action_bands(width, height, channels, pixels):
     x_start = width // 20
     x_end = width * 19 // 20
     first_y = height // 10
@@ -214,7 +214,7 @@ def find_profile_official_login_button_from_pixels(width, height, channels, pixe
 
     active = [y for y, count in row_counts.items() if count >= width * 0.45]
     if not active:
-        raise ValueError("the official SUAP action was not found in the Profile screenshot")
+        return []
     groups = []
     start = previous = active[0]
     for y in active[1:]:
@@ -230,6 +230,52 @@ def find_profile_official_login_button_from_pixels(width, height, channels, pixe
         for group in groups
         if minimum_height <= group[1] - group[0] + 1 <= maximum_height
     ]
+    return buttons
+
+
+def find_profile_primary_action_bands(width, height, channels, pixels):
+    x_start = width // 20
+    x_end = width * 19 // 20
+    first_y = height // 10
+    last_y = height * 85 // 100
+    row_counts = {}
+    for y in range(first_y, last_y):
+        count = 0
+        for x in range(x_start, x_end):
+            index = (y * width + x) * channels
+            if all(
+                abs(pixels[index + channel] - color) <= 4
+                for channel, color in enumerate((0, 91, 150))
+            ):
+                count += 1
+        row_counts[y] = count
+
+    active = [y for y, count in row_counts.items() if count >= width * 0.45]
+    if not active:
+        return []
+    groups = []
+    start = previous = active[0]
+    for y in active[1:]:
+        if y - previous > 3:
+            groups.append(
+                (start, previous, max(row_counts[row] for row in range(start, previous + 1)))
+            )
+            start = y
+        previous = y
+    groups.append(
+        (start, previous, max(row_counts[row] for row in range(start, previous + 1)))
+    )
+    minimum_height = max(4, int(height * 0.01))
+    maximum_height = max(minimum_height, int(height * 0.10))
+    return [
+        group
+        for group in groups
+        if minimum_height <= group[1] - group[0] + 1 <= maximum_height
+    ]
+
+
+def find_profile_official_login_button_from_pixels(width, height, channels, pixels):
+    buttons = find_profile_quick_action_bands(width, height, channels, pixels)
     if not buttons:
         raise ValueError("the official SUAP action band was not found in the Profile screenshot")
     button = max(buttons, key=lambda group: (group[1] - group[0] + 1) * group[2])
@@ -238,6 +284,108 @@ def find_profile_official_login_button_from_pixels(width, height, channels, pixe
 
 def find_profile_official_login_button(path):
     return find_profile_official_login_button_from_pixels(*read_png(path))
+
+
+def find_profile_sigaa_login_button_from_pixels(width, height, channels, pixels):
+    quick_actions = find_profile_quick_action_bands(width, height, channels, pixels)
+    primary_actions = find_profile_primary_action_bands(width, height, channels, pixels)
+    candidates = []
+    for action in quick_actions:
+        action_y = (action[0] + action[1]) // 2
+        if any(
+            0 < action_y - (primary[0] + primary[1]) // 2 < height // 5
+            for primary in primary_actions
+        ):
+            candidates.append(action)
+    if not candidates:
+        raise ValueError(
+            "the SIGAA action band was not visible below its credential save button"
+        )
+    button = max(candidates, key=lambda group: (group[0] + group[1]) // 2)
+    return width // 2, (button[0] + button[1]) // 2
+
+
+def find_profile_sigaa_login_button(path):
+    return find_profile_sigaa_login_button_from_pixels(*read_png(path))
+
+
+def find_profile_sigaa_save_button_from_pixels(width, height, channels, pixels):
+    buttons = find_profile_primary_action_bands(width, height, channels, pixels)
+    if not buttons:
+        raise ValueError("the SIGAA credential save button was not visible")
+    button = max(buttons, key=lambda group: (group[0] + group[1]) // 2)
+    return width // 2, (button[0] + button[1]) // 2
+
+
+def find_profile_sigaa_save_button(path):
+    return find_profile_sigaa_save_button_from_pixels(*read_png(path))
+
+
+def find_profile_sigaa_credential_controls_from_pixels(width, height, channels, pixels):
+    _, sigaa_login_y = find_profile_sigaa_login_button_from_pixels(
+        width, height, channels, pixels
+    )
+
+    def bands(color, tolerance, minimum_row_fraction, minimum_height_fraction, maximum_height_fraction):
+        first_y = height // 10
+        last_y = height * 85 // 100
+        row_counts = {}
+        x_start = width // 20
+        x_end = width * 19 // 20
+        for y in range(first_y, last_y):
+            count = 0
+            for x in range(x_start, x_end):
+                index = (y * width + x) * channels
+                if all(abs(pixels[index + channel] - color[channel]) <= tolerance for channel in range(3)):
+                    count += 1
+            row_counts[y] = count
+
+        active = [y for y, count in row_counts.items() if count >= width * minimum_row_fraction]
+        groups = []
+        if not active:
+            return groups
+        start = previous = active[0]
+        for y in active[1:]:
+            if y - previous > 3:
+                groups.append((start, previous, max(row_counts[row] for row in range(start, previous + 1))))
+                start = y
+            previous = y
+        groups.append((start, previous, max(row_counts[row] for row in range(start, previous + 1))))
+        minimum_height = max(4, int(height * minimum_height_fraction))
+        maximum_height = max(minimum_height, int(height * maximum_height_fraction))
+        return [
+            group
+            for group in groups
+            if minimum_height <= group[1] - group[0] + 1 <= maximum_height
+        ]
+
+    inputs = bands((191, 191, 191), 2, 0.40, 0.01, 0.10)
+    buttons = bands((0, 91, 150), 4, 0.45, 0.01, 0.10)
+    sigaa_save_buttons = [
+        group
+        for group in buttons
+        if 0 < sigaa_login_y - (group[0] + group[1]) // 2 < height // 5
+    ]
+    if not sigaa_save_buttons:
+        raise ValueError("the SIGAA save button was not visible above the SIGAA login action")
+    button = max(sigaa_save_buttons, key=lambda group: (group[0] + group[1]) // 2)
+    fields = [group for group in inputs if group[1] < button[0]]
+    if len(fields) < 2:
+        raise ValueError("expected visible SIGAA username and password inputs above the save button")
+    username, password = fields[-2:]
+    center_x = width // 2
+    return (
+        center_x,
+        (username[0] + username[1]) // 2,
+        center_x,
+        (password[0] + password[1]) // 2,
+        center_x,
+        (button[0] + button[1]) // 2,
+    )
+
+
+def find_profile_sigaa_credential_controls(path):
+    return find_profile_sigaa_credential_controls_from_pixels(*read_png(path))
 
 
 def check_profile_credentials_saved(before_path, after_path):
@@ -254,11 +402,41 @@ def check_profile_credentials_saved(before_path, after_path):
     minimum_changed = before[0] * before[1] // 2_000
     if changed < minimum_changed:
         raise ValueError(
-            "saving SUAP credentials did not change the visible saved state "
+            "saving credentials did not change the visible saved state "
             f"({changed} changed pixels; expected at least {minimum_changed})"
         )
     visual_summary(after_path)
     print("Profile displayed the saved credentials state.")
+
+
+def sigaa_saved_status_changed_pixels(width, height, channels, before_pixels, after_pixels, save_y):
+    status_top = max(height // 10, save_y - height * 25 // 100)
+    status_bottom = min(height * 85 // 100, save_y - height * 19 // 100)
+    changed = 0
+    for y in range(status_top, status_bottom):
+        for x in range(width // 20, width * 19 // 20):
+            index = (y * width + x) * channels
+            if before_pixels[index : index + 3] != after_pixels[index : index + 3]:
+                changed += 1
+    return changed
+
+
+def check_sigaa_credentials_saved(before_path, after_path):
+    before = read_png(before_path)
+    after = read_png(after_path)
+    if before[:3] != after[:3]:
+        raise ValueError("SIGAA credential screenshots have different dimensions or formats")
+    _, save_y = find_profile_sigaa_save_button_from_pixels(*after[:3], after[3])
+    changed = sigaa_saved_status_changed_pixels(
+        after[0], after[1], after[2], before[3], after[3], save_y
+    )
+    if changed < 20:
+        raise ValueError(
+            "SIGAA saved-credentials status did not change above the save button "
+            f"({changed} changed pixels; expected at least 20)"
+        )
+    visual_summary(after_path)
+    print("Profile displayed the saved SIGAA credentials state.")
 
 
 def check_profile_privacy(before_path, after_path):
@@ -339,6 +517,9 @@ def main(paths):
     if len(paths) == 2 and paths[0] == "--check-login-webview":
         check_login_webview(paths[1])
         return
+    if len(paths) == 2 and paths[0] == "--check-sigaa-login-webview":
+        check_login_webview(paths[1], "SIGAA")
+        return
     if len(paths) == 3 and paths[0] == "--check-profile-entry":
         check_profile_entry(paths[1], paths[2])
         return
@@ -348,8 +529,20 @@ def main(paths):
     if len(paths) == 2 and paths[0] == "--find-profile-official-login":
         print(" ".join(str(value) for value in find_profile_official_login_button(paths[1])))
         return
+    if len(paths) == 2 and paths[0] == "--find-profile-sigaa-login":
+        print(" ".join(str(value) for value in find_profile_sigaa_login_button(paths[1])))
+        return
+    if len(paths) == 2 and paths[0] == "--find-profile-sigaa-save-button":
+        print(" ".join(str(value) for value in find_profile_sigaa_save_button(paths[1])))
+        return
+    if len(paths) == 2 and paths[0] == "--find-profile-sigaa-credential-controls":
+        print(" ".join(str(value) for value in find_profile_sigaa_credential_controls(paths[1])))
+        return
     if len(paths) == 3 and paths[0] == "--check-profile-credentials-saved":
         check_profile_credentials_saved(paths[1], paths[2])
+        return
+    if len(paths) == 3 and paths[0] == "--check-sigaa-credentials-saved":
+        check_sigaa_credentials_saved(paths[1], paths[2])
         return
     if len(paths) == 3 and paths[0] == "--check-profile-privacy":
         check_profile_privacy(paths[1], paths[2])

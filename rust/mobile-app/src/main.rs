@@ -10,14 +10,15 @@ use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use suap_application::sync::SyncModule;
 use suap_domain::{
-    AcademicEvent, BulletinMetrics, DiaryEntry, EvaluationEntry, Notice, NoticeDetail,
+    AcademicEvent, BulletinMetrics, DiaryEntry, EvaluationEntry, MealOption, Notice, NoticeDetail,
     ScheduleEntry, Subject, SubjectClassEntry, SubjectMaterial, TeacherContact,
 };
 use suap_integrations::academic_calendar::{academic_calendar_path, parse_academic_calendar};
-use suap_integrations::auth::{AuthMethod, AuthPage, AuthRequest, LoginFlow};
+use suap_integrations::auth::{AuthError, AuthMethod, AuthPage, AuthRequest, LoginFlow};
 use suap_integrations::evaluations::parse_evaluations;
 use suap_integrations::notices::{parse_notice_detail, parse_notices};
 use suap_integrations::schedule::parse_schedule;
+use suap_integrations::sigaa::{meal_confirmation_succeeded, parse_meal_options};
 use suap_integrations::student_profile::StudentProfile;
 use suap_storage::{CacheScope, SqliteSubjectStore};
 
@@ -908,7 +909,71 @@ live_design! {
                             }
                             <SurfaceCard> {
                                 <Label> { text: "SIGAA" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
-                                <Label> { text: "Conexão ainda não migrada" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
+                                profile_sigaa_credentials = <Label> { text: "Credenciais ainda não salvas" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
+                                profile_sigaa_username_input = <LoginInput> {
+                                    empty_text: "Usuário ou CPF do SIGAA"
+                                }
+                                profile_sigaa_password_input = <LoginInput> {
+                                    empty_text: "Senha do SIGAA"
+                                }
+                                profile_sigaa_save_button = <PrimaryAction> {
+                                    text: "Salvar credenciais SIGAA"
+                                }
+                                profile_sigaa_credentials_status = <Label> {
+                                    text: "Salvar guarda os dados neste dispositivo."
+                                    draw_text: { color: #x5d6b7a text_style: { font_size: 9 } }
+                                }
+                                profile_sigaa_status = <Label> { text: "Sessão não conectada" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
+                                profile_sigaa_login_button = <QuickAction> {
+                                    text: "Entrar no SIGAA oficial"
+                                }
+                            }
+                            <SurfaceCard> {
+                                <Label> { text: "Refeitório" draw_text: { color: #x142f4f text_style: { font_size: 13 } } }
+                                <Label> {
+                                    text: "Carregue as datas do SIGAA, escolha os dias e confirme para enviar."
+                                    draw_text: { color: #x5d6b7a text_style: { font_size: 9 } }
+                                }
+                                sigaa_meal_status = <Label> {
+                                    text: "As marcações ainda não foram carregadas."
+                                    draw_text: { color: #x5d6b7a text_style: { font_size: 9 } }
+                                }
+                                sigaa_meals_load_button = <QuickAction> { text: "Carregar datas do refeitório" }
+                                sigaa_meal_option_0 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_1 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_2 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_3 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_4 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_5 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_6 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_7 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_8 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_9 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_10 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_11 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_12 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_13 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_14 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_15 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_16 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_17 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_18 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_19 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_20 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_21 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_22 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_23 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_24 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_25 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_26 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_27 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_28 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_29 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_30 = <QuickAction> { visible: false text: "" }
+                                sigaa_meals_confirm_button = <PrimaryAction> {
+                                    visible: false
+                                    text: "Confirmar marcações no SIGAA"
+                                }
                             }
                         }
 
@@ -1043,6 +1108,13 @@ const SUAP_SUBJECT_MATERIALS_REQUEST_ID: u64 = 0x5355_4150_000e;
 const SUAP_SUBJECT_CLASSES_REQUEST_ID: u64 = 0x5355_4150_000f;
 const SUAP_DOCUMENT_DOWNLOAD_REQUEST_ID: u64 = 0x5355_4150_0010;
 const SUAP_BULLETIN_EXPORT_REQUEST_ID: u64 = 0x5355_4150_0011;
+const SUAP_DIAGNOSTIC_REQUEST_ID: u64 = 0x5355_4150_0012;
+const SIGAA_WEBVIEW_REQUEST_ID: u64 = 0x5349_4741_0001;
+const SIGAA_CREDENTIAL_SAVE_REQUEST_ID: u64 = 0x5349_4741_0002;
+const SIGAA_CREDENTIAL_STATUS_REQUEST_ID: u64 = 0x5349_4741_0003;
+const SIGAA_CREDENTIAL_LOGIN_LOAD_REQUEST_ID: u64 = 0x5349_4741_0004;
+const SIGAA_MEAL_CREDENTIAL_LOAD_REQUEST_ID: u64 = 0x5349_4741_0005;
+const SIGAA_MEALS_REQUEST_ID: u64 = 0x5349_4741_0006;
 const SUAP_ORIGIN: &str = "https://suap.ifal.edu.br";
 
 enum CacheCommand {
@@ -2592,6 +2664,10 @@ pub struct App {
     #[rust]
     login_flow: Option<LoginFlow>,
     #[rust]
+    login_post_submitted: bool,
+    #[rust]
+    suap_webview_login_pending: bool,
+    #[rust]
     login_username: String,
     #[rust]
     login_password: String,
@@ -2621,6 +2697,36 @@ pub struct App {
     student_profile: Option<StudentProfile>,
     #[rust]
     profile_login_trigger: ProfileLoginTrigger,
+    #[rust]
+    profile_scroll_diagnostic_logged: bool,
+    #[rust]
+    profile_scroll_block_reason_logged: bool,
+    #[rust]
+    sigaa_session_authenticated: bool,
+    #[rust]
+    sigaa_login_pending: bool,
+    #[rust]
+    sigaa_username: String,
+    #[rust]
+    sigaa_password: String,
+    #[rust]
+    sigaa_credentials_saved: bool,
+    #[rust]
+    sigaa_credential_status_pending: bool,
+    #[rust]
+    sigaa_credential_save_pending: bool,
+    #[rust]
+    sigaa_login_credential_load_pending: bool,
+    #[rust]
+    sigaa_meal_options: Vec<MealOption>,
+    #[rust]
+    sigaa_meal_options_current: bool,
+    #[rust]
+    sigaa_meal_credential_load_pending: bool,
+    #[rust]
+    sigaa_meal_request_pending: bool,
+    #[rust]
+    sigaa_meal_confirm_pending: bool,
     #[rust]
     cache_sender: Option<Sender<CacheCommand>>,
     #[rust]
@@ -2735,6 +2841,49 @@ fn suap_response_url(response: &HttpResponse, fallback_path: &str) -> String {
         .filter(|value| value.starts_with('/') && !value.starts_with("//"))
         .unwrap_or(fallback_path);
     format!("{SUAP_ORIGIN}{path}")
+}
+
+fn auth_error_diagnostic(error: AuthError, post_submitted: bool) -> &'static str {
+    match error {
+        AuthError::NoCredentials => "login_failed_no_credentials",
+        AuthError::InvalidCredentials => "login_failed_invalid_credentials",
+        AuthError::VerificationRequired if !post_submitted => "login_csrf_missing",
+        AuthError::VerificationRequired => "login_failed_verification_required",
+        AuthError::NoInternet => "login_failed_no_internet",
+        AuthError::Timeout => "login_failed_timeout",
+        AuthError::SuapUnavailable => "login_failed_suap_unavailable",
+        AuthError::UnsafeRedirect => "login_failed_unsafe_redirect",
+        AuthError::UnexpectedResponse => "login_failed_unexpected_response",
+    }
+}
+
+#[cfg(test)]
+mod auth_error_diagnostic_tests {
+    use super::{auth_error_diagnostic, AuthError};
+
+    #[test]
+    fn classifies_authentication_failures_without_sensitive_details() {
+        assert_eq!(
+            auth_error_diagnostic(AuthError::VerificationRequired, false),
+            "login_csrf_missing"
+        );
+        assert_eq!(
+            auth_error_diagnostic(AuthError::VerificationRequired, true),
+            "login_failed_verification_required"
+        );
+        assert_eq!(
+            auth_error_diagnostic(AuthError::InvalidCredentials, true),
+            "login_failed_invalid_credentials"
+        );
+        assert_eq!(
+            auth_error_diagnostic(AuthError::Timeout, false),
+            "login_failed_timeout"
+        );
+        assert_eq!(
+            auth_error_diagnostic(AuthError::UnsafeRedirect, true),
+            "login_failed_unsafe_redirect"
+        );
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -2909,6 +3058,8 @@ impl App {
     fn advance_session_generation(&mut self) {
         self.account_generation = self.account_generation.wrapping_add(1);
         self.login_flow = None;
+        self.login_post_submitted = false;
+        self.suap_webview_login_pending = false;
         self.profile_request_pending = false;
         self.bulletin_request_pending = false;
         self.schedule_request_pending = false;
@@ -4079,11 +4230,68 @@ impl App {
 
     fn request_credential_status(&mut self, cx: &mut Cx) {
         self.credential_status_pending = true;
+        self.record_suap_diagnostic(cx, "credential_status_requested");
         let request = HttpRequest::new(
             "suap-native://credentials/status".to_owned(),
             HttpMethod::GET,
         );
         cx.http_request(LiveId(SUAP_CREDENTIAL_STATUS_REQUEST_ID), request);
+    }
+
+    fn request_sigaa_credential_status(&mut self, cx: &mut Cx) {
+        self.sigaa_credential_status_pending = true;
+        let request = HttpRequest::new(
+            "sigaa-native://credentials/status".to_owned(),
+            HttpMethod::GET,
+        );
+        cx.http_request(LiveId(SIGAA_CREDENTIAL_STATUS_REQUEST_ID), request);
+    }
+
+    fn save_sigaa_credentials(&mut self, cx: &mut Cx) {
+        let username = self.sigaa_username.trim().to_owned();
+        if username.is_empty() || username.len() > 128 || username.chars().any(char::is_control) {
+            self.ui
+                .widget(id!(profile_sigaa_credentials_status))
+                .set_text(cx, "Informe um usuário ou CPF válido.");
+            return;
+        }
+        if self.sigaa_credential_status_pending {
+            self.ui
+                .widget(id!(profile_sigaa_credentials_status))
+                .set_text(cx, "Aguarde a verificação do armazenamento protegido.");
+            return;
+        }
+        if self.sigaa_credential_save_pending {
+            self.ui
+                .widget(id!(profile_sigaa_credentials_status))
+                .set_text(cx, "Aguarde o salvamento das credenciais SIGAA.");
+            return;
+        }
+        if self.sigaa_password.is_empty() || self.sigaa_password.contains('\0') {
+            self.ui
+                .widget(id!(profile_sigaa_credentials_status))
+                .set_text(cx, "Informe uma senha válida do SIGAA.");
+            return;
+        }
+        if username.len() + 1 + self.sigaa_password.len() > 4096 {
+            self.ui
+                .widget(id!(profile_sigaa_credentials_status))
+                .set_text(cx, "As credenciais excedem o limite de armazenamento.");
+            return;
+        }
+        let mut body = username.as_bytes().to_vec();
+        body.push(0);
+        body.extend_from_slice(self.sigaa_password.as_bytes());
+        let mut request = HttpRequest::new(
+            "sigaa-native://credentials/save".to_owned(),
+            HttpMethod::POST,
+        );
+        request.set_body(body);
+        self.sigaa_credential_save_pending = true;
+        self.ui
+            .widget(id!(profile_sigaa_credentials_status))
+            .set_text(cx, "Salvando no armazenamento protegido do Android…");
+        cx.http_request(LiveId(SIGAA_CREDENTIAL_SAVE_REQUEST_ID), request);
     }
 
     fn save_credentials(&mut self, cx: &mut Cx) {
@@ -4110,6 +4318,7 @@ impl App {
         );
         request.set_body(body);
         self.credential_save_pending = true;
+        self.record_suap_diagnostic(cx, "credential_save_requested");
         self.set_profile_status(cx, "Salvando com proteção do Android…");
         cx.http_request(LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID), request);
     }
@@ -4119,6 +4328,8 @@ impl App {
             return;
         }
         self.credential_load_pending = true;
+        self.record_suap_diagnostic(cx, "profile_login_triggered");
+        self.record_suap_diagnostic(cx, "saved_credentials_read_started");
         self.set_profile_status(cx, "Lendo as credenciais protegidas…");
         let request =
             HttpRequest::new("suap-native://credentials/load".to_owned(), HttpMethod::GET);
@@ -4126,25 +4337,36 @@ impl App {
     }
 
     fn begin_saved_login(&mut self, cx: &mut Cx, username: String, password: String) {
+        let username = username.trim().to_owned();
         if username.is_empty() || !username.chars().all(|character| character.is_ascii_digit()) {
+            self.record_suap_diagnostic(cx, "login_failed_invalid_saved_username");
             self.set_profile_status(cx, "A matrícula salva é inválida. Atualize as credenciais.");
             return;
         }
-        self.login_username = username.trim().to_owned();
+        self.login_username = username;
+        self.record_suap_diagnostic(cx, "saved_credentials_loaded");
+        self.record_suap_diagnostic(cx, "saved_login_started");
         self.set_cache_scope_for_registration(cx, &self.login_username.clone());
         self.advance_session_generation();
         self.login_password.clear();
+        self.profile_authenticated = false;
         self.profile_session_confirmed = false;
+        self.profile_request_pending = false;
+        self.demo_mode = false;
         match LoginFlow::begin(self.login_username.clone(), password) {
             Ok((flow, request)) => {
                 self.login_flow = Some(flow);
-                self.profile_authenticated = false;
-                self.profile_session_confirmed = false;
-                self.profile_request_pending = false;
+                self.suap_webview_login_pending = false;
                 self.set_profile_status(cx, "Conectando ao SUAP…");
                 self.send_auth_request(cx, request);
             }
-            Err(error) => self.set_profile_status(cx, error.user_message()),
+            Err(error) => {
+                self.record_suap_diagnostic(cx, auth_error_diagnostic(error, false));
+                self.set_profile_status(cx, error.user_message());
+                self.ui
+                    .widget(id!(profile_official_login_button))
+                    .set_visible(cx, true);
+            }
         }
     }
 
@@ -4156,6 +4378,7 @@ impl App {
             return;
         }
         self.profile_request_pending = true;
+        self.record_suap_diagnostic(cx, "profile_request_started");
         self.set_profile_status(cx, "Sessão confirmada. Carregando seu perfil…");
         let mut request = HttpRequest::new(
             format!("{SUAP_ORIGIN}/edu/aluno/{}/", self.login_username),
@@ -4175,6 +4398,7 @@ impl App {
     fn handle_profile_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
         self.profile_request_pending = false;
         if !(200..300).contains(&response.status_code) {
+            self.record_suap_diagnostic(cx, "profile_http_failed");
             self.set_profile_status(
                 cx,
                 "O SUAP não carregou o perfil. Seus dados anteriores foram mantidos.",
@@ -4187,6 +4411,7 @@ impl App {
         {
             self.profile_authenticated = false;
             self.profile_session_confirmed = false;
+            self.record_suap_diagnostic(cx, "profile_redirected_to_login");
             self.refresh_profile(cx);
             self.set_profile_status(
                 cx,
@@ -4208,6 +4433,7 @@ impl App {
                     .filter(char::is_ascii_digit)
                     .collect::<String>();
                 if profile_registration != login_registration {
+                    self.record_suap_diagnostic(cx, "profile_registration_mismatch");
                     self.profile_authenticated = false;
                     self.profile_session_confirmed = false;
                     self.student_profile = None;
@@ -4218,6 +4444,7 @@ impl App {
                     );
                     return;
                 }
+                self.record_suap_diagnostic(cx, "profile_validated");
                 self.student_profile = Some(profile);
                 self.profile_authenticated = true;
                 self.profile_session_confirmed = true;
@@ -4225,10 +4452,14 @@ impl App {
                 self.refresh_profile(cx);
                 self.set_profile_status(cx, "Perfil carregado do SUAP.");
             }
-            Err(_) => self.set_profile_status(
-                cx,
-                "O formato do perfil mudou. Os dados anteriores foram mantidos.",
-            ),
+            Err(_) => {
+                self.record_suap_diagnostic(cx, "profile_parse_failed");
+                self.record_suap_diagnostic(cx, "profile_parse_missing_fields");
+                self.set_profile_status(
+                    cx,
+                    "O formato do perfil mudou. Os dados anteriores foram mantidos.",
+                );
+            }
         }
     }
 
@@ -4260,6 +4491,16 @@ impl App {
                     self.set_cache_scope_for_registration(cx, &self.login_username.clone());
                 }
             }
+            self.record_suap_diagnostic(
+                cx,
+                if self.credentials_saved {
+                    "credential_status_available"
+                } else if response.status_code == 404 {
+                    "credential_status_missing"
+                } else {
+                    "credential_status_failed"
+                },
+            );
             self.refresh_profile(cx);
             if self.credentials_saved {
                 self.set_profile_status(
@@ -4286,6 +4527,7 @@ impl App {
             self.credential_save_pending = false;
             self.profile_scroll_pending = false;
             if response.status_code == 200 {
+                self.record_suap_diagnostic(cx, "credential_save_succeeded");
                 self.credentials_saved = true;
                 self.login_username = self.login_username.trim().to_owned();
                 self.set_cache_scope_for_registration(cx, &self.login_username.clone());
@@ -4302,6 +4544,7 @@ impl App {
                     "Credenciais salvas com segurança. Role para baixo para conectar ao SUAP.",
                 );
             } else {
+                self.record_suap_diagnostic(cx, "credential_save_failed");
                 self.profile_scroll_pending = false;
                 self.login_password.clear();
                 self.ui
@@ -4315,6 +4558,7 @@ impl App {
         } else if request_id == LiveId(SUAP_CREDENTIAL_LOAD_REQUEST_ID) {
             self.credential_load_pending = false;
             if response.status_code != 200 {
+                self.record_suap_diagnostic(cx, "saved_credentials_read_failed");
                 self.set_profile_status(
                     cx,
                     "Não foi possível ler as credenciais salvas. Confira o armazenamento seguro.",
@@ -4323,18 +4567,446 @@ impl App {
             }
             let payload = response.get_string_body().unwrap_or_default();
             let Some((username, password)) = payload.split_once('\0') else {
+                self.record_suap_diagnostic(cx, "saved_credentials_read_invalid");
                 self.set_profile_status(
                     cx,
                     "As credenciais salvas estão inválidas. Salve-as novamente.",
                 );
                 return;
             };
+            self.record_suap_diagnostic(cx, "saved_credentials_read_complete");
             self.begin_saved_login(cx, username.to_owned(), password.to_owned());
+        }
+    }
+
+    fn handle_sigaa_credential_response(
+        &mut self,
+        cx: &mut Cx,
+        request_id: LiveId,
+        response: &HttpResponse,
+    ) {
+        if request_id == LiveId(SIGAA_CREDENTIAL_STATUS_REQUEST_ID) {
+            self.sigaa_credential_status_pending = false;
+            self.sigaa_credentials_saved = response.status_code == 200;
+            if self.sigaa_credentials_saved {
+                self.sigaa_username = response
+                    .get_string_body()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                if self.sigaa_username.is_empty()
+                    || self.sigaa_username.len() > 128
+                    || self.sigaa_username.chars().any(char::is_control)
+                {
+                    self.sigaa_credentials_saved = false;
+                    self.sigaa_username.clear();
+                }
+                if self.sigaa_credentials_saved {
+                    self.ui
+                        .text_input(id!(profile_sigaa_username_input))
+                        .set_text(cx, &self.sigaa_username);
+                    self.ui
+                        .widget(id!(profile_sigaa_credentials_status))
+                        .set_text(cx, "Login só começa quando você tocar em Entrar no SIGAA.");
+                }
+            }
+            self.ui.widget(id!(profile_sigaa_credentials)).set_text(
+                cx,
+                if self.sigaa_credentials_saved {
+                    "Credenciais protegidas neste dispositivo"
+                } else {
+                    "Credenciais ainda não salvas"
+                },
+            );
+            if !self.sigaa_credentials_saved && response.status_code != 404 {
+                self.ui
+                    .widget(id!(profile_sigaa_credentials_status))
+                    .set_text(
+                        cx,
+                        "Não foi possível ler o armazenamento protegido do Android.",
+                    );
+            }
+        } else if request_id == LiveId(SIGAA_CREDENTIAL_SAVE_REQUEST_ID) {
+            self.sigaa_credential_save_pending = false;
+            // Release the active text field before clearing it. On Android,
+            // keeping the password input focused can cover sibling controls
+            // after the IME closes, even though their layout areas are valid.
+            cx.hide_text_ime();
+            cx.set_key_focus(Area::Empty);
+            if response.status_code == 200 {
+                self.sigaa_credentials_saved = true;
+                self.sigaa_session_authenticated = false;
+                self.sigaa_meal_options_current = false;
+                self.render_sigaa_meal_options(cx);
+                self.sigaa_username = self.sigaa_username.trim().to_owned();
+                self.sigaa_password.clear();
+                self.ui
+                    .text_input(id!(profile_sigaa_username_input))
+                    .set_text(cx, &self.sigaa_username);
+                self.ui
+                    .text_input(id!(profile_sigaa_password_input))
+                    .set_text(cx, "");
+                self.ui
+                    .widget(id!(profile_sigaa_credentials))
+                    .set_text(cx, "Credenciais protegidas neste dispositivo");
+                self.ui
+                    .widget(id!(profile_sigaa_credentials_status))
+                    .set_text(cx, "Login só começa quando você tocar em Entrar no SIGAA.");
+            } else {
+                self.sigaa_password.clear();
+                self.ui
+                    .text_input(id!(profile_sigaa_password_input))
+                    .set_text(cx, "");
+                self.ui
+                    .widget(id!(profile_sigaa_credentials_status))
+                    .set_text(cx, "Não foi possível salvar as credenciais com segurança.");
+            }
+            self.ui
+                .button(id!(profile_sigaa_save_button))
+                .set_enabled(cx, true);
+            self.ui
+                .button(id!(profile_sigaa_save_button))
+                .set_text(cx, "Salvar credenciais SIGAA");
+            self.ui
+                .button(id!(profile_sigaa_save_button))
+                .set_visible(cx, true);
+            self.ui.widget(id!(profile_page)).redraw(cx);
+            cx.redraw_all();
+        } else if request_id == LiveId(SIGAA_CREDENTIAL_LOGIN_LOAD_REQUEST_ID) {
+            self.sigaa_login_credential_load_pending = false;
+            if response.status_code != 200 {
+                self.sigaa_login_pending = false;
+                self.ui
+                    .widget(id!(profile_sigaa_status))
+                    .set_text(cx, "Não foi possível ler as credenciais SIGAA protegidas.");
+                return;
+            }
+            let payload = response.get_string_body().unwrap_or_default();
+            let Some((username, password)) = payload.split_once('\0') else {
+                self.sigaa_login_pending = false;
+                self.ui.widget(id!(profile_sigaa_status)).set_text(
+                    cx,
+                    "As credenciais SIGAA salvas estão inválidas. Salve-as novamente.",
+                );
+                return;
+            };
+            if username.trim().is_empty() || password.is_empty() {
+                self.sigaa_login_pending = false;
+                self.ui.widget(id!(profile_sigaa_status)).set_text(
+                    cx,
+                    "As credenciais SIGAA salvas estão inválidas. Salve-as novamente.",
+                );
+                return;
+            }
+            self.start_official_sigaa_webview(cx, Some((username.to_owned(), password.to_owned())));
+        } else if request_id == LiveId(SIGAA_MEAL_CREDENTIAL_LOAD_REQUEST_ID) {
+            self.sigaa_meal_credential_load_pending = false;
+            if response.status_code != 200 {
+                self.sigaa_meal_confirm_pending = false;
+                self.sigaa_meal_options_current = false;
+                self.render_sigaa_meal_options(cx);
+                self.ui.widget(id!(sigaa_meal_status)).set_text(
+                    cx,
+                    "Não foi possível ler as credenciais SIGAA protegidas. Revise-as no Perfil.",
+                );
+                return;
+            }
+            let credentials = response.get_string_body().unwrap_or_default();
+            self.start_sigaa_meal_request(cx, credentials);
+        }
+    }
+
+    fn request_sigaa_meal_credentials(&mut self, cx: &mut Cx, confirm: bool) {
+        if self.sigaa_meal_request_pending || self.sigaa_meal_credential_load_pending {
+            return;
+        }
+        if self.sigaa_credential_save_pending {
+            self.ui
+                .widget(id!(sigaa_meal_status))
+                .set_text(cx, "Aguarde o salvamento das credenciais SIGAA no Perfil.");
+            return;
+        }
+        if self.sigaa_credential_status_pending {
+            self.ui.widget(id!(sigaa_meal_status)).set_text(
+                cx,
+                "Aguarde a verificação das credenciais SIGAA salvas no Perfil.",
+            );
+            return;
+        }
+        if !self.sigaa_credentials_saved {
+            self.ui.widget(id!(sigaa_meal_status)).set_text(
+                cx,
+                "Salve as credenciais SIGAA no Perfil antes de carregar o refeitório.",
+            );
+            return;
+        }
+        if confirm && (self.sigaa_meal_options.is_empty() || !self.sigaa_meal_options_current) {
+            self.ui
+                .widget(id!(sigaa_meal_status))
+                .set_text(cx, "Atualize as datas antes de confirmar.");
+            return;
+        }
+        self.sigaa_meal_confirm_pending = confirm;
+        self.sigaa_meal_credential_load_pending = true;
+        self.ui.widget(id!(sigaa_meal_status)).set_text(
+            cx,
+            if confirm {
+                "Preparando a confirmação protegida…"
+            } else {
+                "Conectando ao SIGAA para carregar as datas…"
+            },
+        );
+        let request = HttpRequest::new(
+            "sigaa-native://credentials/load".to_owned(),
+            HttpMethod::GET,
+        );
+        cx.http_request(LiveId(SIGAA_MEAL_CREDENTIAL_LOAD_REQUEST_ID), request);
+    }
+
+    fn start_sigaa_meal_request(&mut self, cx: &mut Cx, credentials: String) {
+        let Some((username, password)) = credentials.split_once('\0') else {
+            self.sigaa_meal_confirm_pending = false;
+            self.sigaa_meal_options_current = false;
+            self.render_sigaa_meal_options(cx);
+            self.ui.widget(id!(sigaa_meal_status)).set_text(
+                cx,
+                "As credenciais SIGAA salvas estão inválidas. Salve-as novamente no Perfil.",
+            );
+            return;
+        };
+        if username.trim().is_empty() || password.is_empty() || password.contains('\0') {
+            self.sigaa_meal_confirm_pending = false;
+            self.sigaa_meal_options_current = false;
+            self.render_sigaa_meal_options(cx);
+            self.ui.widget(id!(sigaa_meal_status)).set_text(
+                cx,
+                "As credenciais SIGAA salvas estão inválidas. Salve-as novamente no Perfil.",
+            );
+            return;
+        }
+        if self.sigaa_meal_confirm_pending
+            && self.sigaa_meal_options.iter().any(|option| {
+                !option
+                    .id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"_:-.".contains(&byte))
+            })
+        {
+            self.sigaa_meal_confirm_pending = false;
+            self.sigaa_meal_options_current = false;
+            self.render_sigaa_meal_options(cx);
+            self.ui.widget(id!(sigaa_meal_status)).set_text(
+                cx,
+                "O SIGAA retornou um identificador de data inválido. Atualize as opções.",
+            );
+            return;
+        }
+
+        let mut body = credentials.into_bytes();
+        let url = if self.sigaa_meal_confirm_pending {
+            body.push(0);
+            for option in &self.sigaa_meal_options {
+                body.extend_from_slice(option.id.as_bytes());
+                body.push(b'\t');
+                body.extend_from_slice(if option.checked {
+                    b"true".as_slice()
+                } else {
+                    b"false".as_slice()
+                });
+                body.push(b'\n');
+            }
+            "sigaa-native://confirm-meals"
+        } else {
+            "sigaa-native://open-meals"
+        };
+        if body.len() > 12_000 {
+            self.sigaa_meal_confirm_pending = false;
+            self.sigaa_meal_options_current = false;
+            self.render_sigaa_meal_options(cx);
+            self.ui.widget(id!(sigaa_meal_status)).set_text(
+                cx,
+                "A resposta do SIGAA excede o limite seguro. Atualize as opções.",
+            );
+            return;
+        }
+        let mut request = HttpRequest::new(url.to_owned(), HttpMethod::GET);
+        request.set_body(body);
+        self.sigaa_meal_request_pending = true;
+        self.ui.widget(id!(sigaa_meal_status)).set_text(
+            cx,
+            if self.sigaa_meal_confirm_pending {
+                "Enviando as datas escolhidas ao SIGAA…"
+            } else {
+                "Lendo as opções oficiais do refeitório…"
+            },
+        );
+        cx.http_request(LiveId(SIGAA_MEALS_REQUEST_ID), request);
+    }
+
+    fn render_sigaa_meal_options(&mut self, cx: &mut Cx) {
+        let buttons = [
+            id!(sigaa_meal_option_0),
+            id!(sigaa_meal_option_1),
+            id!(sigaa_meal_option_2),
+            id!(sigaa_meal_option_3),
+            id!(sigaa_meal_option_4),
+            id!(sigaa_meal_option_5),
+            id!(sigaa_meal_option_6),
+            id!(sigaa_meal_option_7),
+            id!(sigaa_meal_option_8),
+            id!(sigaa_meal_option_9),
+            id!(sigaa_meal_option_10),
+            id!(sigaa_meal_option_11),
+            id!(sigaa_meal_option_12),
+            id!(sigaa_meal_option_13),
+            id!(sigaa_meal_option_14),
+            id!(sigaa_meal_option_15),
+            id!(sigaa_meal_option_16),
+            id!(sigaa_meal_option_17),
+            id!(sigaa_meal_option_18),
+            id!(sigaa_meal_option_19),
+            id!(sigaa_meal_option_20),
+            id!(sigaa_meal_option_21),
+            id!(sigaa_meal_option_22),
+            id!(sigaa_meal_option_23),
+            id!(sigaa_meal_option_24),
+            id!(sigaa_meal_option_25),
+            id!(sigaa_meal_option_26),
+            id!(sigaa_meal_option_27),
+            id!(sigaa_meal_option_28),
+            id!(sigaa_meal_option_29),
+            id!(sigaa_meal_option_30),
+        ];
+        for (index, button_id) in buttons.into_iter().enumerate() {
+            let button = self.ui.widget(button_id);
+            if let Some(option) = self.sigaa_meal_options.get(index) {
+                let state = if option.checked { "✓" } else { "○" };
+                let availability = if option.disabled {
+                    " · indisponível"
+                } else {
+                    ""
+                };
+                button.set_text(cx, &format!("{state}  {}{availability}", option.date));
+                button.set_visible(cx, true);
+            } else {
+                button.set_visible(cx, false);
+                button.set_text(cx, "");
+            }
+        }
+        self.ui.widget(id!(sigaa_meals_confirm_button)).set_visible(
+            cx,
+            !self.sigaa_meal_options.is_empty() && self.sigaa_meal_options_current,
+        );
+    }
+
+    fn handle_sigaa_meals_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
+        self.sigaa_meal_request_pending = false;
+        let confirming = self.sigaa_meal_confirm_pending;
+        self.sigaa_meal_confirm_pending = false;
+        let html = response.get_string_body().unwrap_or_default();
+        if confirming {
+            if response.status_code == 200 && meal_confirmation_succeeded(&html) {
+                self.sigaa_meal_options.clear();
+                self.sigaa_meal_options_current = false;
+                self.render_sigaa_meal_options(cx);
+                self.ui.widget(id!(sigaa_meal_status)).set_text(
+                    cx,
+                    "O SIGAA confirmou as marcações. Você já pode atualizar as datas novamente.",
+                );
+            } else if response.status_code == 401 {
+                self.sigaa_meal_options_current = false;
+                self.render_sigaa_meal_options(cx);
+                self.ui.widget(id!(sigaa_meal_status)).set_text(
+                    cx,
+                    "O SIGAA recusou as credenciais. Revise-as no Perfil antes de tentar de novo.",
+                );
+            } else if response.status_code == 499 {
+                self.sigaa_meal_options_current = false;
+                self.render_sigaa_meal_options(cx);
+                self.ui.widget(id!(sigaa_meal_status)).set_text(
+                    cx,
+                    "A operação foi cancelada. Nenhuma confirmação foi registrada pelo app.",
+                );
+            } else {
+                self.sigaa_meal_options_current = false;
+                self.render_sigaa_meal_options(cx);
+                self.ui.widget(id!(sigaa_meal_status)).set_text(
+                    cx,
+                    "O SIGAA não mostrou uma confirmação explícita. Confira o portal antes de reenviar.",
+                );
+            }
+            return;
+        }
+        if response.status_code == 401 {
+            self.sigaa_meal_options_current = false;
+            self.render_sigaa_meal_options(cx);
+            self.ui.widget(id!(sigaa_meal_status)).set_text(
+                cx,
+                "O SIGAA recusou as credenciais salvas. Revise-as no Perfil.",
+            );
+            return;
+        }
+        if response.status_code == 499 {
+            self.sigaa_meal_options_current = false;
+            self.render_sigaa_meal_options(cx);
+            self.ui
+                .widget(id!(sigaa_meal_status))
+                .set_text(cx, "Conexão SIGAA cancelada.");
+            return;
+        }
+        if response.status_code != 200 {
+            self.sigaa_meal_options_current = false;
+            self.render_sigaa_meal_options(cx);
+            self.ui.widget(id!(sigaa_meal_status)).set_text(
+                cx,
+                "O SIGAA não retornou as datas. Atualize novamente antes de confirmar.",
+            );
+            return;
+        }
+        match parse_meal_options(&html) {
+            Ok(options) if options.len() <= 31 => {
+                self.sigaa_meal_options = options;
+                self.sigaa_meal_options_current = true;
+                self.render_sigaa_meal_options(cx);
+                self.ui.widget(id!(sigaa_meal_status)).set_text(
+                    cx,
+                    if self.sigaa_meal_options.is_empty() {
+                        "Não há datas disponíveis para marcar no momento."
+                    } else {
+                        "Toque nas datas para alterar a seleção. O envio só ocorre após confirmar."
+                    },
+                );
+            }
+            Ok(_) => {
+                self.sigaa_meal_options_current = false;
+                self.render_sigaa_meal_options(cx);
+                self.ui.widget(id!(sigaa_meal_status)).set_text(
+                    cx,
+                    "O SIGAA retornou mais de 31 datas; atualize o app antes de confirmar opções incompletas.",
+                );
+            }
+            Err(suap_integrations::sigaa::SigaaMealParseError::LoginRequired) => {
+                self.sigaa_meal_options_current = false;
+                self.render_sigaa_meal_options(cx);
+                self.ui.widget(id!(sigaa_meal_status)).set_text(
+                    cx,
+                    "A sessão do SIGAA expirou ou o login foi recusado. Revise as credenciais.",
+                );
+            }
+            Err(_) => {
+                self.sigaa_meal_options_current = false;
+                self.render_sigaa_meal_options(cx);
+                self.ui.widget(id!(sigaa_meal_status)).set_text(
+                    cx,
+                    "Não reconheci a página do refeitório. As opções anteriores foram mantidas.",
+                );
+            }
         }
     }
 
     fn handle_credential_request_error(&mut self, cx: &mut Cx, request_id: LiveId) {
         if request_id == LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID) {
+            self.record_suap_diagnostic(cx, "credential_save_failed");
             self.credential_save_pending = false;
             self.profile_scroll_pending = false;
             self.login_password.clear();
@@ -4343,29 +5015,49 @@ impl App {
                 .restore_state(cx, Default::default());
             self.set_profile_status(cx, "Não foi possível salvar as credenciais com segurança.");
         } else if request_id == LiveId(SUAP_CREDENTIAL_STATUS_REQUEST_ID) {
+            self.record_suap_diagnostic(cx, "credential_status_failed");
             self.credential_status_pending = false;
             self.profile_scroll_pending = false;
             self.set_profile_status(cx, "O armazenamento seguro do Android está indisponível.");
         } else if request_id == LiveId(SUAP_CREDENTIAL_LOAD_REQUEST_ID) {
+            self.record_suap_diagnostic(cx, "saved_credentials_read_failed");
             self.credential_load_pending = false;
             self.set_profile_status(cx, "Não foi possível ler as credenciais salvas.");
         }
     }
 
     fn trigger_profile_login_on_scroll(&mut self, cx: &mut Cx, delta_y: f64) {
+        if !self.profile_scroll_diagnostic_logged {
+            self.profile_scroll_diagnostic_logged = true;
+            self.record_suap_diagnostic(cx, "profile_scroll_detected");
+        }
         if self.credential_save_pending {
+            if !self.profile_scroll_block_reason_logged {
+                self.profile_scroll_block_reason_logged = true;
+                self.record_suap_diagnostic(cx, "profile_scroll_blocked_credential_save");
+            }
             return;
         }
         if !self.credentials_saved {
             if self.credential_status_pending || self.credential_save_pending {
                 self.profile_scroll_pending = true;
+                if !self.profile_scroll_block_reason_logged {
+                    self.profile_scroll_block_reason_logged = true;
+                    self.record_suap_diagnostic(cx, "profile_scroll_waiting_for_credentials");
+                }
             } else if !self.profile_credential_hint_shown {
                 self.profile_credential_hint_shown = true;
+                self.profile_scroll_block_reason_logged = true;
+                self.record_suap_diagnostic(cx, "profile_scroll_blocked_no_credentials");
                 self.set_profile_status(cx, "Salve suas credenciais para conectar ao SUAP.");
             }
             return;
         }
-        if self.profile_authenticated || self.credential_load_pending || self.login_flow.is_some() {
+        if self.profile_authenticated
+            || self.credential_load_pending
+            || self.login_flow.is_some()
+            || self.suap_webview_login_pending
+        {
             return;
         }
         if self
@@ -4391,11 +5083,26 @@ impl App {
         }
     }
 
-    fn send_auth_request(&self, cx: &mut Cx, auth: AuthRequest) {
+    fn record_suap_diagnostic(&self, cx: &mut Cx, stage: &'static str) {
+        let request =
+            HttpRequest::new(format!("suap-native://diagnostic/{stage}"), HttpMethod::GET);
+        cx.http_request(LiveId(SUAP_DIAGNOSTIC_REQUEST_ID), request);
+    }
+
+    fn send_auth_request(&mut self, cx: &mut Cx, auth: AuthRequest) {
         let method = match auth.method() {
             AuthMethod::Get => HttpMethod::GET,
             AuthMethod::Post => HttpMethod::POST,
         };
+        self.login_post_submitted = auth.method() == AuthMethod::Post;
+        self.record_suap_diagnostic(
+            cx,
+            if self.login_post_submitted {
+                "login_http_post_started"
+            } else {
+                "login_http_get_started"
+            },
+        );
         let mut request = HttpRequest::new(auth.url().to_owned(), method);
         request.set_header("X-SUAP-Request".to_owned(), "1".to_owned());
         request.set_header(
@@ -4420,6 +5127,7 @@ impl App {
 
     fn open_official_login(&mut self, cx: &mut Cx) {
         self.advance_session_generation();
+        self.suap_webview_login_pending = true;
         self.profile_authenticated = false;
         self.profile_session_confirmed = false;
         let request = HttpRequest::new("suap-native://open-login".to_owned(), HttpMethod::GET);
@@ -4427,6 +5135,47 @@ impl App {
             scoped_request_id(SUAP_WEBVIEW_REQUEST_ID, self.account_generation),
             request,
         );
+    }
+
+    fn open_official_sigaa_login(&mut self, cx: &mut Cx) {
+        if self.sigaa_login_pending {
+            return;
+        }
+        if self.sigaa_credential_status_pending {
+            self.ui
+                .widget(id!(profile_sigaa_status))
+                .set_text(cx, "Verificando se há credenciais SIGAA salvas…");
+            return;
+        }
+        self.sigaa_login_pending = true;
+        self.sigaa_session_authenticated = false;
+        if self.sigaa_credentials_saved {
+            self.sigaa_login_credential_load_pending = true;
+            self.ui
+                .widget(id!(profile_sigaa_status))
+                .set_text(cx, "Preparando login com as credenciais salvas…");
+            let request = HttpRequest::new(
+                "sigaa-native://credentials/load".to_owned(),
+                HttpMethod::GET,
+            );
+            cx.http_request(LiveId(SIGAA_CREDENTIAL_LOGIN_LOAD_REQUEST_ID), request);
+            return;
+        }
+        self.start_official_sigaa_webview(cx, None);
+    }
+
+    fn start_official_sigaa_webview(&mut self, cx: &mut Cx, credentials: Option<(String, String)>) {
+        self.ui
+            .widget(id!(profile_sigaa_status))
+            .set_text(cx, "Abrindo sessão segura do SIGAA…");
+        let mut request = HttpRequest::new("sigaa-native://open-login".to_owned(), HttpMethod::GET);
+        if let Some((username, password)) = credentials {
+            let mut body = username.into_bytes();
+            body.push(0);
+            body.extend_from_slice(password.as_bytes());
+            request.set_body(body);
+        }
+        cx.http_request(LiveId(SIGAA_WEBVIEW_REQUEST_ID), request);
     }
 
     fn request_bulletin(&mut self, cx: &mut Cx) {
@@ -4838,8 +5587,18 @@ impl App {
                     || request_id == LiveId(SUAP_CREDENTIAL_LOAD_REQUEST_ID)
                 {
                     self.handle_credential_response(cx, request_id, response);
+                } else if request_id == LiveId(SIGAA_CREDENTIAL_SAVE_REQUEST_ID)
+                    || request_id == LiveId(SIGAA_CREDENTIAL_STATUS_REQUEST_ID)
+                    || request_id == LiveId(SIGAA_CREDENTIAL_LOGIN_LOAD_REQUEST_ID)
+                    || request_id == LiveId(SIGAA_MEAL_CREDENTIAL_LOAD_REQUEST_ID)
+                {
+                    self.handle_sigaa_credential_response(cx, request_id, response);
+                } else if request_id == LiveId(SIGAA_MEALS_REQUEST_ID) {
+                    self.handle_sigaa_meals_response(cx, response);
                 } else if self.is_current_suap_request(request_id, SUAP_WEBVIEW_REQUEST_ID) {
+                    self.suap_webview_login_pending = false;
                     if response.status_code == 200 {
+                        self.record_suap_diagnostic(cx, "webview_login_confirmed");
                         if self.login_username.is_empty() {
                             self.set_profile_status(
                                 cx,
@@ -4853,9 +5612,43 @@ impl App {
                             self.refresh_profile(cx);
                             self.request_profile_data(cx);
                         }
-                    } else {
+                    } else if response.status_code == 401 {
+                        self.record_suap_diagnostic(cx, "webview_credentials_rejected");
+                        self.set_profile_status(
+                            cx,
+                            "O SUAP recusou as credenciais. Revise matrícula e senha no Perfil.",
+                        );
+                    } else if response.status_code == 499 {
+                        self.record_suap_diagnostic(cx, "webview_login_cancelled");
                         self.set_profile_status(cx, "A autenticação oficial foi cancelada.");
+                    } else {
+                        self.record_suap_diagnostic(cx, "webview_login_unconfirmed");
+                        self.set_profile_status(
+                            cx,
+                            "O SUAP não confirmou a autenticação. Consulte o diagnóstico do app.",
+                        );
                     }
+                } else if request_id == LiveId(SIGAA_WEBVIEW_REQUEST_ID) {
+                    self.sigaa_login_pending = false;
+                    self.sigaa_session_authenticated = response.status_code == 200;
+                    self.ui.widget(id!(profile_sigaa_status)).set_text(
+                        cx,
+                        if self.sigaa_session_authenticated {
+                            "Sessão SIGAA reconhecida neste dispositivo."
+                        } else if response.status_code == 401 {
+                            "O SIGAA recusou as credenciais salvas. Revise-as no Perfil."
+                        } else {
+                            "Conexão cancelada; nenhuma sessão foi confirmada."
+                        },
+                    );
+                    self.ui.widget(id!(profile_sigaa_login_button)).set_text(
+                        cx,
+                        if self.sigaa_session_authenticated {
+                            "Abrir sessão do SIGAA"
+                        } else {
+                            "Entrar no SIGAA oficial"
+                        },
+                    );
                 }
                 if self.is_current_suap_request(request_id, SUAP_BULLETIN_REQUEST_ID) {
                     self.request_academic_modules(cx);
@@ -4876,7 +5669,16 @@ impl App {
             }
             NetworkResponse::HttpRequestError(_) => {
                 if self.is_current_suap_request(request_id, SUAP_AUTH_REQUEST_ID) {
+                    self.record_suap_diagnostic(
+                        cx,
+                        if self.login_post_submitted {
+                            "login_http_post_failed"
+                        } else {
+                            "login_http_get_failed"
+                        },
+                    );
                     self.login_flow = None;
+                    self.login_post_submitted = false;
                     self.set_profile_status(
                         cx,
                         "Não foi possível conectar ao SUAP. Verifique a internet.",
@@ -4884,14 +5686,24 @@ impl App {
                     self.ui
                         .widget(id!(profile_official_login_button))
                         .set_visible(cx, true);
+                } else if self.is_current_suap_request(request_id, SUAP_WEBVIEW_REQUEST_ID) {
+                    self.suap_webview_login_pending = false;
+                    self.login_flow = None;
+                    self.record_suap_diagnostic(cx, "webview_open_failed");
+                    self.set_profile_status(
+                        cx,
+                        "Não foi possível abrir o login seguro do SUAP. Consulte o diagnóstico do app.",
+                    );
                 } else if self.is_current_suap_request(request_id, SUAP_PROFILE_REQUEST_ID) {
                     self.profile_request_pending = false;
+                    self.record_suap_diagnostic(cx, "profile_request_failed");
                     self.set_profile_status(
                         cx,
                         "Perfil indisponível. Os dados anteriores foram mantidos.",
                     );
                 } else if self.is_current_suap_request(request_id, SUAP_BULLETIN_REQUEST_ID) {
                     self.bulletin_request_pending = false;
+                    self.record_suap_diagnostic(cx, "bulletin_request_failed");
                     self.set_profile_status(
                         cx,
                         "Boletim indisponível. O perfil carregado permanece na tela.",
@@ -4963,11 +5775,58 @@ impl App {
                     // The app remains usable with its in-memory demonstration if local storage is unavailable.
                 } else if self.is_current_suap_request(request_id, SUAP_WEBVIEW_REQUEST_ID) {
                     self.set_profile_status(cx, "Não foi possível abrir a autenticação oficial.");
+                } else if request_id == LiveId(SIGAA_MEALS_REQUEST_ID) {
+                    self.sigaa_meal_request_pending = false;
+                    self.sigaa_meal_confirm_pending = false;
+                    self.sigaa_meal_options_current = false;
+                    self.render_sigaa_meal_options(cx);
+                    self.ui.widget(id!(sigaa_meal_status)).set_text(
+                        cx,
+                        "Falha de conexão com o SIGAA. As opções anteriores foram mantidas.",
+                    );
+                } else if request_id == LiveId(SIGAA_MEAL_CREDENTIAL_LOAD_REQUEST_ID) {
+                    self.sigaa_meal_credential_load_pending = false;
+                    self.sigaa_meal_confirm_pending = false;
+                    self.sigaa_meal_options_current = false;
+                    self.render_sigaa_meal_options(cx);
+                    self.ui
+                        .widget(id!(sigaa_meal_status))
+                        .set_text(cx, "Não foi possível ler as credenciais SIGAA protegidas.");
+                } else if request_id == LiveId(SIGAA_WEBVIEW_REQUEST_ID) {
+                    self.sigaa_login_pending = false;
+                    self.sigaa_session_authenticated = false;
+                    self.ui
+                        .widget(id!(profile_sigaa_status))
+                        .set_text(cx, "Não foi possível abrir o SIGAA. Tente novamente.");
                 } else if request_id == LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID)
                     || request_id == LiveId(SUAP_CREDENTIAL_STATUS_REQUEST_ID)
                     || request_id == LiveId(SUAP_CREDENTIAL_LOAD_REQUEST_ID)
                 {
                     self.handle_credential_request_error(cx, request_id);
+                } else if request_id == LiveId(SIGAA_CREDENTIAL_SAVE_REQUEST_ID) {
+                    self.sigaa_credential_save_pending = false;
+                    self.sigaa_password.clear();
+                    self.ui
+                        .text_input(id!(profile_sigaa_password_input))
+                        .set_text(cx, "");
+                    self.ui
+                        .widget(id!(profile_sigaa_credentials_status))
+                        .set_text(cx, "Não foi possível salvar as credenciais com segurança.");
+                } else if request_id == LiveId(SIGAA_CREDENTIAL_STATUS_REQUEST_ID) {
+                    self.sigaa_credential_status_pending = false;
+                    self.sigaa_credentials_saved = false;
+                    self.ui
+                        .widget(id!(profile_sigaa_credentials_status))
+                        .set_text(
+                            cx,
+                            "O armazenamento protegido do Android está indisponível.",
+                        );
+                } else if request_id == LiveId(SIGAA_CREDENTIAL_LOGIN_LOAD_REQUEST_ID) {
+                    self.sigaa_login_credential_load_pending = false;
+                    self.sigaa_login_pending = false;
+                    self.ui
+                        .widget(id!(profile_sigaa_status))
+                        .set_text(cx, "Não foi possível ler as credenciais SIGAA protegidas.");
                 }
                 if self.is_current_suap_request(request_id, SUAP_BULLETIN_REQUEST_ID) {
                     self.request_academic_modules(cx);
@@ -4992,14 +5851,31 @@ impl App {
     fn handle_auth_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
         let final_url = suap_response_url(response, "/accounts/login/");
         let body = response.get_string_body().unwrap_or_default();
+        self.record_suap_diagnostic(
+            cx,
+            if self.login_post_submitted {
+                "login_http_post_response"
+            } else {
+                "login_http_get_response"
+            },
+        );
         let page = AuthPage::new(response.status_code, final_url, body);
         let Some(flow) = self.login_flow.as_mut() else {
+            self.record_suap_diagnostic(cx, "login_response_ignored");
             return;
         };
-        match flow.accept_response(page) {
-            Ok(Some(request)) => self.send_auth_request(cx, request),
+        let flow_result = flow.accept_response(page);
+        match flow_result {
+            Ok(Some(request)) => {
+                if request.method() == AuthMethod::Post {
+                    self.record_suap_diagnostic(cx, "login_csrf_accepted");
+                }
+                self.send_auth_request(cx, request);
+            }
             Ok(None) => {
                 self.login_flow = None;
+                self.login_post_submitted = false;
+                self.record_suap_diagnostic(cx, "login_http_authenticated");
                 self.profile_authenticated = true;
                 self.profile_session_confirmed = false;
                 self.demo_mode = false;
@@ -5007,7 +5883,10 @@ impl App {
                 self.request_profile_data(cx);
             }
             Err(error) => {
+                let post_submitted = self.login_post_submitted;
                 self.login_flow = None;
+                self.login_post_submitted = false;
+                self.record_suap_diagnostic(cx, auth_error_diagnostic(error, post_submitted));
                 self.set_profile_status(cx, error.user_message());
                 self.ui
                     .widget(id!(profile_official_login_button))
@@ -5019,6 +5898,7 @@ impl App {
     fn handle_bulletin_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
         self.bulletin_request_pending = false;
         if !(200..300).contains(&response.status_code) {
+            self.record_suap_diagnostic(cx, "bulletin_http_failed");
             self.set_profile_status(cx, "O SUAP não conseguiu carregar o boletim.");
             return;
         }
@@ -5028,6 +5908,7 @@ impl App {
         {
             self.profile_authenticated = false;
             self.profile_session_confirmed = false;
+            self.record_suap_diagnostic(cx, "bulletin_redirected_to_login");
             self.set_profile_status(
                 cx,
                 "Sua sessão expirou. Salve as credenciais e role para conectar novamente.",
@@ -5037,6 +5918,7 @@ impl App {
         let html = response.get_string_body().unwrap_or_default();
         match suap_integrations::bulletin::parse_subjects(&html) {
             Ok(subjects) => {
+                self.record_suap_diagnostic(cx, "bulletin_parsed");
                 self.bulletin_metrics = suap_integrations::bulletin::parse_bulletin_metrics(&html);
                 self.bulletin_metrics_network_loaded = true;
                 if let (Some(sender), Some(scope)) = (&self.cache_sender, &self.cache_scope) {
@@ -5054,10 +5936,28 @@ impl App {
                 self.save_subjects_to_cache(&subjects);
                 self.set_profile_status(cx, "Dados acadêmicos atualizados do SUAP.");
             }
-            Err(_) => self.set_profile_status(
-                cx,
-                "O formato do boletim mudou. Os dados exibidos foram mantidos.",
-            ),
+            Err(error) => {
+                self.record_suap_diagnostic(cx, "bulletin_parse_failed");
+                let reason = match error {
+                    suap_integrations::bulletin::BulletinParseError::TableNotFoundOrEmpty => {
+                        "bulletin_parse_table_missing"
+                    }
+                    suap_integrations::bulletin::BulletinParseError::NoValidSubjects => {
+                        "bulletin_parse_no_valid_subjects"
+                    }
+                    suap_integrations::bulletin::BulletinParseError::IncompleteSubjectRow {
+                        ..
+                    } => "bulletin_parse_incomplete_row",
+                    suap_integrations::bulletin::BulletinParseError::MissingSubjectName {
+                        ..
+                    } => "bulletin_parse_subject_name_missing",
+                };
+                self.record_suap_diagnostic(cx, reason);
+                self.set_profile_status(
+                    cx,
+                    "O formato do boletim mudou. Os dados exibidos foram mantidos.",
+                );
+            }
         }
     }
 
@@ -5265,7 +6165,20 @@ impl App {
                             _ => self.ui.widget(id!(home_page)),
                         }
                     };
-                    if page.visible() && page.area().rect(cx).contains(touch.abs) {
+                    let touches_bottom_navigation = [
+                        id!(tab_home),
+                        id!(tab_grades),
+                        id!(tab_schedule),
+                        id!(tab_notices),
+                        id!(tab_profile),
+                    ]
+                    .into_iter()
+                    .any(|tab| self.ui.widget(tab).area().rect(cx).contains(touch.abs));
+                    // On Android the ScrollYView's hit rectangle can lag a frame
+                    // after changing tabs. Capture the gesture on any visible page
+                    // outside the fixed navigation so the app-level touch-to-scroll
+                    // bridge still moves long Profile content on real devices.
+                    if page.visible() && !touches_bottom_navigation {
                         self.scroll_touch = Some(ScrollTouch {
                             pointer: touch.uid,
                             last_y: touch.abs.y,
@@ -5321,12 +6234,16 @@ impl MatchEvent for App {
             .text_input(id!(profile_password_input))
             .set_is_password(cx, true);
         self.ui
+            .text_input(id!(profile_sigaa_password_input))
+            .set_is_password(cx, true);
+        self.ui
             .widget(id!(profile_official_login_button))
             .set_visible(cx, true);
         self.profile_censored = true;
         self.refresh_profile(cx);
         self.render_academic_agenda(cx);
         self.request_credential_status(cx);
+        self.request_sigaa_credential_status(cx);
         self.request_cache_directory(cx);
         cx.redraw_all();
     }
@@ -5515,6 +6432,20 @@ impl MatchEvent for App {
         {
             self.login_password = password;
         }
+        if let Some(username) = self
+            .ui
+            .text_input(id!(profile_sigaa_username_input))
+            .changed(actions)
+        {
+            self.sigaa_username = username;
+        }
+        if let Some(password) = self
+            .ui
+            .text_input(id!(profile_sigaa_password_input))
+            .changed(actions)
+        {
+            self.sigaa_password = password;
+        }
         if let Some(name) = self
             .ui
             .text_input(id!(teacher_contact_name_input))
@@ -5542,6 +6473,78 @@ impl MatchEvent for App {
             .clicked(actions)
         {
             self.open_official_login(cx);
+        }
+        if self
+            .ui
+            .button(id!(profile_sigaa_login_button))
+            .clicked(actions)
+        {
+            self.open_official_sigaa_login(cx);
+        }
+        if self
+            .ui
+            .button(id!(profile_sigaa_save_button))
+            .clicked(actions)
+        {
+            self.save_sigaa_credentials(cx);
+        }
+        let meal_option_buttons = [
+            id!(sigaa_meal_option_0),
+            id!(sigaa_meal_option_1),
+            id!(sigaa_meal_option_2),
+            id!(sigaa_meal_option_3),
+            id!(sigaa_meal_option_4),
+            id!(sigaa_meal_option_5),
+            id!(sigaa_meal_option_6),
+            id!(sigaa_meal_option_7),
+            id!(sigaa_meal_option_8),
+            id!(sigaa_meal_option_9),
+            id!(sigaa_meal_option_10),
+            id!(sigaa_meal_option_11),
+            id!(sigaa_meal_option_12),
+            id!(sigaa_meal_option_13),
+            id!(sigaa_meal_option_14),
+            id!(sigaa_meal_option_15),
+            id!(sigaa_meal_option_16),
+            id!(sigaa_meal_option_17),
+            id!(sigaa_meal_option_18),
+            id!(sigaa_meal_option_19),
+            id!(sigaa_meal_option_20),
+            id!(sigaa_meal_option_21),
+            id!(sigaa_meal_option_22),
+            id!(sigaa_meal_option_23),
+            id!(sigaa_meal_option_24),
+            id!(sigaa_meal_option_25),
+            id!(sigaa_meal_option_26),
+            id!(sigaa_meal_option_27),
+            id!(sigaa_meal_option_28),
+            id!(sigaa_meal_option_29),
+            id!(sigaa_meal_option_30),
+        ];
+        if let Some(index) = meal_option_buttons
+            .into_iter()
+            .position(|button_id| self.ui.button(button_id).clicked(actions))
+        {
+            if let Some(option) = self.sigaa_meal_options.get_mut(index) {
+                if !option.disabled {
+                    option.checked = !option.checked;
+                    self.render_sigaa_meal_options(cx);
+                }
+            }
+        }
+        if self
+            .ui
+            .button(id!(sigaa_meals_load_button))
+            .clicked(actions)
+        {
+            self.request_sigaa_meal_credentials(cx, false);
+        }
+        if self
+            .ui
+            .button(id!(sigaa_meals_confirm_button))
+            .clicked(actions)
+        {
+            self.request_sigaa_meal_credentials(cx, true);
         }
         if self.ui.button(id!(profile_privacy_button)).clicked(actions) {
             self.profile_censored = !self.profile_censored;
@@ -5577,6 +6580,9 @@ impl MatchEvent for App {
             if selected == 4 {
                 self.profile_login_trigger.begin_profile_visit();
                 self.profile_credential_hint_shown = false;
+                self.profile_scroll_diagnostic_logged = false;
+                self.profile_scroll_block_reason_logged = false;
+                self.record_suap_diagnostic(cx, "profile_opened");
             } else {
                 self.profile_scroll_pending = false;
             }

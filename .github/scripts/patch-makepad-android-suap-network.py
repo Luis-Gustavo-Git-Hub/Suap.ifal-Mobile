@@ -36,8 +36,10 @@ def patch_activity(root):
         "import android.view.Gravity;\n"
         "import android.view.ViewGroup;\n"
         "import android.webkit.CookieManager;\n"
+        "import android.webkit.ConsoleMessage;\n"
         "import android.webkit.WebResourceRequest;\n"
         "import android.webkit.WebSettings;\n"
+        "import android.webkit.WebChromeClient;\n"
         "import android.webkit.WebView;\n"
         "import android.webkit.WebViewClient;\n"
         "import android.widget.Button;\n"
@@ -67,8 +69,30 @@ def patch_activity(root):
         "    private WebView suapLoginWebView;\n"
         "    private View suapLoginOverlay;\n"
         "    private boolean suapLoginAuthenticated;\n"
+        "    private boolean suapLoginCredentialsProvided;\n"
+        "    private boolean suapLoginSubmitStarted;\n"
+        "    private boolean suapLoginRejected;\n"
+        "    private boolean suapLoginBulletinRequested;\n"
+        "    private boolean suapLoginCaptchaReported;\n"
+        "    private String suapLoginUsername;\n"
+        "    private String suapLoginLastProbeResult;\n"
         "    private long suapLoginRequestId;\n"
-        "    private long suapLoginMetadataId;\n",
+        "    private long suapLoginMetadataId;\n"
+        "    private WebView sigaaLoginWebView;\n"
+        "    private View sigaaLoginOverlay;\n"
+        "    private boolean sigaaLoginAuthenticated;\n"
+        "    private boolean sigaaLoginRejected;\n"
+        "    private boolean sigaaLoginCredentialsProvided;\n"
+        "    private boolean sigaaLoginSubmitStarted;\n"
+        "    private String sigaaLoginUsername;\n"
+        "    private String sigaaLoginPassword;\n"
+        "    private long sigaaLoginRequestId;\n"
+        "    private long sigaaLoginMetadataId;\n"
+        "    private boolean sigaaMealFlow;\n"
+        "    private boolean sigaaMealConfirm;\n"
+        "    private boolean sigaaMealSubmitStarted;\n"
+        "    private boolean sigaaMealRequestFinished;\n"
+        "    private String sigaaMealUpdatesJson;\n",
         "native SUAP WebView state",
     )
     source = replace_once(
@@ -86,6 +110,16 @@ def patch_activity(root):
     )
 
     request_method = r'''public void requestHttp(long id, long metadataId, String url, String method, String headers, byte[] body) {
+        if (url != null && url.startsWith("suap-native://diagnostic/")) {
+            String stage = url.substring("suap-native://diagnostic/".length());
+            if (isAllowedSuapDiagnosticStage(stage)) {
+                appendDiagnostic("SUAP_AUTH: stage=" + stage);
+            } else {
+                appendDiagnostic("SUAP_AUTH: stage=diagnostic_event_rejected");
+            }
+            MakepadNative.onHttpResponse(id, metadataId, 204, "", new byte[0]);
+            return;
+        }
         if ("suap-native://storage/path".equals(url)) {
             CompletableFuture.supplyAsync(() -> {
                 File databaseFile = getDatabasePath("suap-mobile-cache.sqlite");
@@ -107,6 +141,18 @@ def patch_activity(root):
             handleSuapCredentialsRequest(id, metadataId, url, body);
             return;
         }
+        if (url != null && url.startsWith("sigaa-native://credentials/")) {
+            handleSigaaCredentialsRequest(id, metadataId, url, body);
+            return;
+        }
+        if ("sigaa-native://open-meals".equals(url)) {
+            openSigaaMealsWebView(id, metadataId, body, false);
+            return;
+        }
+        if ("sigaa-native://confirm-meals".equals(url)) {
+            openSigaaMealsWebView(id, metadataId, body, true);
+            return;
+        }
         if ("suap-native://documents/download".equals(url)) {
             handleSuapDocumentDownloadRequest(id, metadataId, body);
             return;
@@ -116,21 +162,54 @@ def patch_activity(root):
             return;
         }
         if ("suap-native://open-login".equals(url)) {
-            openSuapLoginWebView(id, metadataId);
+            openSuapLoginWebView(id, metadataId, body);
             return;
         }
+        if ("sigaa-native://open-login".equals(url)) {
+            openSigaaLoginWebView(id, metadataId, body);
+            return;
+        }
+        boolean logSuapRequest = isSuapDiagnosticRequest(url, headers);
+        long startedAt = android.os.SystemClock.elapsedRealtime();
         try {
             MakepadNetwork network = new MakepadNetwork();
             CompletableFuture<HttpResponse> future = network.performHttpRequest(url, method, headers, body);
             future.thenAccept(response -> {
-                runOnUiThread(() -> MakepadNative.onHttpResponse(
-                    id, metadataId, response.getStatusCode(), response.getHeaders(), response.getBody()));
-            }).exceptionally(ex -> {
-                runOnUiThread(() -> MakepadNative.onHttpRequestError(id, metadataId, ex.toString()));
+                runOnUiThread(() -> {
+                    if (logSuapRequest) {
+                        long elapsed = android.os.SystemClock.elapsedRealtime() - startedAt;
+                        String safeMethod = "POST".equalsIgnoreCase(method) ? "POST" : "GET";
+                        appendDiagnostic("SUAP_AUTH: stage=http_complete route=" + safeSuapRoute(url)
+                            + " final_route=" + safeSuapResponseRoute(response.getHeaders())
+                            + " method=" + safeMethod + " status=" + response.getStatusCode()
+                            + " elapsed_ms=" + elapsed);
+                    }
+                    MakepadNative.onHttpResponse(
+                        id, metadataId, response.getStatusCode(), response.getHeaders(), response.getBody());
+                });
+            }).exceptionally(error -> {
+                Throwable cause = rootCause(error);
+                if (logSuapRequest) {
+                    long elapsed = android.os.SystemClock.elapsedRealtime() - startedAt;
+                    String safeMethod = "POST".equalsIgnoreCase(method) ? "POST" : "GET";
+                    appendDiagnostic("SUAP_AUTH: stage=http_failed route=" + safeSuapRoute(url)
+                        + " method=" + safeMethod + " error_type=" + safeSuapErrorType(cause)
+                        + " elapsed_ms=" + elapsed);
+                }
+                String safeMessage = logSuapRequest ? "SUAP request failed" : error.toString();
+                runOnUiThread(() -> MakepadNative.onHttpRequestError(id, metadataId, safeMessage));
                 return null;
             });
-        } catch (Exception e) {
-            MakepadNative.onHttpRequestError(id, metadataId, e.toString());
+        } catch (Exception error) {
+            if (logSuapRequest) {
+                long elapsed = android.os.SystemClock.elapsedRealtime() - startedAt;
+                String safeMethod = "POST".equalsIgnoreCase(method) ? "POST" : "GET";
+                appendDiagnostic("SUAP_AUTH: stage=http_failed route=" + safeSuapRoute(url)
+                    + " method=" + safeMethod + " error_type=" + safeSuapErrorType(error)
+                    + " elapsed_ms=" + elapsed);
+            }
+            String safeMessage = logSuapRequest ? "SUAP request failed" : error.toString();
+            MakepadNative.onHttpRequestError(id, metadataId, safeMessage);
         }
     }
 
@@ -390,22 +469,48 @@ def patch_activity(root):
     }
 
     private static final String suapCredentialsKeyAlias = "suap_mobile_credentials_v1";
+    private static final String sigaaCredentialsKeyAlias = "sigaa_mobile_credentials_v1";
     private static final String suapCredentialsMagic = "SUAP";
+    private static final String sigaaCredentialsMagic = "SIGA";
     private void handleSuapCredentialsRequest(long id, long metadataId, String url, byte[] requestBody) {
+        handleCredentialsRequest(id, metadataId, url, requestBody, "SUAP");
+    }
+    private void handleSigaaCredentialsRequest(long id, long metadataId, String url, byte[] requestBody) {
+        handleCredentialsRequest(id, metadataId, url, requestBody, "SIGAA");
+    }
+    private void handleCredentialsRequest(long id, long metadataId, String url, byte[] requestBody, String service) {
+        String diagnosticAction = null;
+        if ("SUAP".equals(service)) {
+            if (credentialsUrl(service, "save").equals(url)) {
+                diagnosticAction = "save";
+            } else if (credentialsUrl(service, "status").equals(url)) {
+                diagnosticAction = "status";
+            } else if (credentialsUrl(service, "load").equals(url)) {
+                diagnosticAction = "load";
+            }
+        }
+        final String safeCredentialAction = diagnosticAction;
+        if (safeCredentialAction != null) {
+            appendDiagnostic("SUAP_AUTH: stage=credential_store_start action=" + safeCredentialAction);
+        }
         byte[] copiedBody = requestBody == null ? new byte[0] : requestBody.clone();
         if (requestBody != null) {
             Arrays.fill(requestBody, (byte) 0);
         }
         CompletableFuture.supplyAsync(() -> {
             try {
-                if ("suap-native://credentials/save".equals(url)) {
-                    saveSuapCredentials(copiedBody);
+                if (credentialsUrl(service, "save").equals(url)) {
+                    saveCredentials(copiedBody, service);
                     return android.util.Pair.create(200, "saved".getBytes(StandardCharsets.UTF_8));
                 }
-                byte[] plaintext = readSuapCredentials();
+                byte[] plaintext = readCredentials(service);
                 if (plaintext == null) {
+                    if (safeCredentialAction != null) {
+                        appendDiagnostic("SUAP_AUTH: stage=credential_store_missing action="
+                            + safeCredentialAction);
+                    }
                     return android.util.Pair.create(
-                        "suap-native://credentials/status".equals(url) ? 404 : 410, new byte[0]);
+                        credentialsUrl(service, "status").equals(url) ? 404 : 410, new byte[0]);
                 }
                 int separator = -1;
                 for (int index = 0; index < plaintext.length; index++) {
@@ -416,31 +521,68 @@ def patch_activity(root):
                 }
                 if (separator <= 0 || separator == plaintext.length - 1) {
                     Arrays.fill(plaintext, (byte) 0);
+                    if (safeCredentialAction != null) {
+                        appendDiagnostic("SUAP_AUTH: stage=credential_store_corrupt action="
+                            + safeCredentialAction + " reason=separator_invalid");
+                    }
                     return android.util.Pair.create(500, new byte[0]);
                 }
                 byte[] responseBody;
-                if ("suap-native://credentials/status".equals(url)) {
+                if (credentialsUrl(service, "status").equals(url)) {
                     responseBody = Arrays.copyOfRange(plaintext, 0, separator);
                     Arrays.fill(plaintext, (byte) 0);
-                } else if ("suap-native://credentials/load".equals(url)) {
+                } else if (credentialsUrl(service, "load").equals(url)) {
                     responseBody = plaintext;
                 } else {
                     Arrays.fill(plaintext, (byte) 0);
                     return android.util.Pair.create(404, new byte[0]);
                 }
                 return android.util.Pair.create(200, responseBody);
-            } catch (Exception ignored) {
+            } catch (Exception error) {
+                if (safeCredentialAction != null) {
+                    appendDiagnostic("SUAP_AUTH: stage=credential_store_failed action="
+                        + safeCredentialAction + " error_type=" + error.getClass().getSimpleName());
+                }
                 return android.util.Pair.create(500, new byte[0]);
             } finally {
                 Arrays.fill(copiedBody, (byte) 0);
             }
         }).thenAccept(response -> runOnUiThread(() -> {
+            if (safeCredentialAction != null) {
+                appendDiagnostic("SUAP_AUTH: stage=credential_store_complete action="
+                    + safeCredentialAction + " status=" + response.first);
+            }
             MakepadNative.onHttpResponse(id, metadataId, response.first, "", response.second);
             Arrays.fill(response.second, (byte) 0);
         }));
     }
 
+    private String credentialsUrl(String service, String action) {
+        String scheme = "SIGAA".equals(service) ? "sigaa-native" : "suap-native";
+        return scheme + "://credentials/" + action;
+    }
+
+    private String credentialsKeyAlias(String service) {
+        return "SIGAA".equals(service) ? sigaaCredentialsKeyAlias : suapCredentialsKeyAlias;
+    }
+
+    private String credentialsMagic(String service) {
+        return "SIGAA".equals(service) ? sigaaCredentialsMagic : suapCredentialsMagic;
+    }
+
+    private String credentialsFileName(String service) {
+        return "SIGAA".equals(service) ? "sigaa-credentials.bin" : "credentials.bin";
+    }
+
     private void saveSuapCredentials(byte[] plaintext) throws Exception {
+        saveCredentials(plaintext, "SUAP");
+    }
+
+    private void saveSigaaCredentials(byte[] plaintext) throws Exception {
+        saveCredentials(plaintext, "SIGAA");
+    }
+
+    private void saveCredentials(byte[] plaintext, String service) throws Exception {
         if (plaintext.length > 4096) {
             throw new IllegalArgumentException("credential record is too large");
         }
@@ -455,43 +597,66 @@ def patch_activity(root):
             throw new IllegalArgumentException("invalid credential record");
         }
         String username = new String(plaintext, 0, separator, StandardCharsets.UTF_8);
-        if (username.isEmpty()) {
+        if (username.trim().isEmpty() || username.length() > 128) {
             throw new IllegalArgumentException("invalid credential record");
         }
         for (int index = 0; index < username.length(); index++) {
-            if (!Character.isDigit(username.charAt(index))) {
+            char character = username.charAt(index);
+            if (Character.isISOControl(character)
+                || ("SUAP".equals(service) && !Character.isDigit(character))) {
+                throw new IllegalArgumentException("invalid credential record");
+            }
+        }
+        for (int index = separator + 1; index < plaintext.length; index++) {
+            if (plaintext[index] == 0) {
                 throw new IllegalArgumentException("invalid credential record");
             }
         }
 
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, getSuapCredentialsKey());
+        cipher.init(Cipher.ENCRYPT_MODE, getCredentialsKey(service));
         byte[] iv = cipher.getIV();
         byte[] ciphertext = cipher.doFinal(plaintext);
         ByteBuffer record = ByteBuffer.allocate(8 + iv.length + ciphertext.length);
-        record.put(suapCredentialsMagic.getBytes(StandardCharsets.US_ASCII));
+        record.put(credentialsMagic(service).getBytes(StandardCharsets.US_ASCII));
         record.putInt(iv.length);
         record.put(iv);
         record.put(ciphertext);
 
         File directory = new File(getFilesDir(), "suap_secure");
-        if (!directory.exists() && !directory.mkdirs()) {
-            throw new IOException("secure credential directory unavailable");
+        String fileName = credentialsFileName(service);
+        File temporary = new File(directory, fileName + ".tmp");
+        File destination = new File(directory, fileName);
+        try {
+            if (!directory.exists() && !directory.mkdirs()) {
+                throw new IOException("secure credential directory unavailable");
+            }
+            try (FileOutputStream output = new FileOutputStream(temporary, false)) {
+                output.write(record.array());
+                output.getFD().sync();
+            }
+            Os.rename(temporary.getAbsolutePath(), destination.getAbsolutePath());
+        } finally {
+            Arrays.fill(ciphertext, (byte) 0);
+            Arrays.fill(iv, (byte) 0);
+            Arrays.fill(record.array(), (byte) 0);
+            if (temporary.exists()) {
+                temporary.delete();
+            }
         }
-        File temporary = new File(directory, "credentials.tmp");
-        File destination = new File(directory, "credentials.bin");
-        try (FileOutputStream output = new FileOutputStream(temporary, false)) {
-            output.write(record.array());
-            output.getFD().sync();
-        }
-        Os.rename(temporary.getAbsolutePath(), destination.getAbsolutePath());
-        Arrays.fill(ciphertext, (byte) 0);
-        Arrays.fill(iv, (byte) 0);
-        Arrays.fill(record.array(), (byte) 0);
     }
 
     private byte[] readSuapCredentials() throws Exception {
-        File file = new File(new File(getFilesDir(), "suap_secure"), "credentials.bin");
+        return readCredentials("SUAP");
+    }
+
+    private byte[] readSigaaCredentials() throws Exception {
+        return readCredentials("SIGAA");
+    }
+
+    private byte[] readCredentials(String service) throws Exception {
+        File file = new File(
+            new File(getFilesDir(), "suap_secure"), credentialsFileName(service));
         if (!file.isFile()) {
             return null;
         }
@@ -509,7 +674,7 @@ def patch_activity(root):
                 offset += count;
             }
         }
-        if (record.length < 8 || !suapCredentialsMagic.equals(
+        if (record.length < 8 || !credentialsMagic(service).equals(
             new String(record, 0, 4, StandardCharsets.US_ASCII))) {
             Arrays.fill(record, (byte) 0);
             throw new IOException("invalid secure credential record");
@@ -525,25 +690,36 @@ def patch_activity(root):
         buffer.get(iv);
         byte[] ciphertext = new byte[buffer.remaining()];
         buffer.get(ciphertext);
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE, getSuapCredentialsKey(), new GCMParameterSpec(128, iv));
-        byte[] plaintext = cipher.doFinal(ciphertext);
-        Arrays.fill(record, (byte) 0);
-        Arrays.fill(ciphertext, (byte) 0);
-        Arrays.fill(iv, (byte) 0);
-        return plaintext;
+        try {
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, getCredentialsKey(service), new GCMParameterSpec(128, iv));
+            return cipher.doFinal(ciphertext);
+        } finally {
+            Arrays.fill(record, (byte) 0);
+            Arrays.fill(ciphertext, (byte) 0);
+            Arrays.fill(iv, (byte) 0);
+        }
     }
 
     private SecretKey getSuapCredentialsKey() throws Exception {
+        return getCredentialsKey("SUAP");
+    }
+
+    private SecretKey getSigaaCredentialsKey() throws Exception {
+        return getCredentialsKey("SIGAA");
+    }
+
+    private SecretKey getCredentialsKey(String service) throws Exception {
+        String alias = credentialsKeyAlias(service);
         KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
         keyStore.load(null);
-        if (keyStore.containsAlias(suapCredentialsKeyAlias)) {
-            return (SecretKey) keyStore.getKey(suapCredentialsKeyAlias, null);
+        if (keyStore.containsAlias(alias)) {
+            return (SecretKey) keyStore.getKey(alias, null);
         }
         KeyGenerator generator = KeyGenerator.getInstance(
             KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
         generator.init(new KeyGenParameterSpec.Builder(
-            suapCredentialsKeyAlias,
+            alias,
             KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
@@ -553,19 +729,62 @@ def patch_activity(root):
         return generator.generateKey();
     }
 
-    private void openSuapLoginWebView(long id, long metadataId) {
+    private void openSuapLoginWebView(long id, long metadataId, byte[] requestBody) {
+        byte[] copiedBody = requestBody == null ? new byte[0] : requestBody.clone();
+        if (requestBody != null) {
+            Arrays.fill(requestBody, (byte) 0);
+        }
+        String username = null;
+        String password = null;
+        if (copiedBody.length > 0) {
+            int separator = -1;
+            for (int index = 0; index < copiedBody.length; index++) {
+                if (copiedBody[index] == 0) {
+                    separator = index;
+                    break;
+                }
+            }
+            if (separator <= 0 || separator == copiedBody.length - 1) {
+                Arrays.fill(copiedBody, (byte) 0);
+                appendDiagnostic("SUAP_AUTH: stage=credentials_payload_invalid");
+                runOnUiThread(() -> MakepadNative.onHttpResponse(id, metadataId, 400, "", new byte[0]));
+                return;
+            }
+            username = new String(copiedBody, 0, separator, StandardCharsets.UTF_8);
+            password = new String(
+                copiedBody, separator + 1, copiedBody.length - separator - 1, StandardCharsets.UTF_8);
+            Arrays.fill(copiedBody, (byte) 0);
+            if (!username.matches("[0-9]{1,20}")) {
+                appendDiagnostic("SUAP_AUTH: stage=credentials_payload_invalid");
+                runOnUiThread(() -> MakepadNative.onHttpResponse(id, metadataId, 400, "", new byte[0]));
+                return;
+            }
+        }
+        final String loginUsername = username;
+        final String loginPassword = password;
         runOnUiThread(() -> {
             if (activityRoot == null) {
+                appendDiagnostic("SUAP_AUTH: stage=webview_unavailable");
                 MakepadNative.onHttpRequestError(id, metadataId, "SUAP login view is unavailable.");
                 return;
             }
             if (suapLoginWebView != null) {
+                appendDiagnostic("SUAP_AUTH: stage=webview_already_open");
                 MakepadNative.onHttpRequestError(id, metadataId, "SUAP authentication is already open.");
                 return;
             }
             suapLoginRequestId = id;
             suapLoginMetadataId = metadataId;
             suapLoginAuthenticated = false;
+            suapLoginCredentialsProvided = loginUsername != null && loginPassword != null;
+            suapLoginSubmitStarted = false;
+            suapLoginRejected = false;
+            suapLoginBulletinRequested = false;
+            suapLoginCaptchaReported = false;
+            suapLoginUsername = loginUsername;
+            suapLoginLastProbeResult = null;
+            appendDiagnostic("SUAP_AUTH: stage=webview_open mode="
+                + (suapLoginCredentialsProvided ? "saved_credentials" : "manual"));
 
             LinearLayout overlay = new LinearLayout(this);
             overlay.setOrientation(LinearLayout.VERTICAL);
@@ -609,32 +828,157 @@ def patch_activity(root):
             webView.setWebViewClient(new WebViewClient() {
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                    return !isAllowedSuapWebViewUrl(request.getUrl().toString());
+                    String target = request.getUrl().toString();
+                    if (!isAllowedSuapWebViewUrl(target)) {
+                        appendDiagnostic("SUAP_AUTH: stage=navigation_blocked route=" + safeSuapRoute(target));
+                        return true;
+                    }
+                    return false;
                 }
 
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                    return !isAllowedSuapWebViewUrl(url);
+                    if (!isAllowedSuapWebViewUrl(url)) {
+                        appendDiagnostic("SUAP_AUTH: stage=navigation_blocked route=" + safeSuapRoute(url));
+                        return true;
+                    }
+                    return false;
+                }
+
+                @Override
+                public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                    super.onPageStarted(view, url, favicon);
+                    if (view == suapLoginWebView) {
+                        appendDiagnostic("SUAP_AUTH: stage=page_started route=" + safeSuapRoute(url));
+                    }
+                }
+
+                @Override
+                public void onPageCommitVisible(WebView view, String url) {
+                    super.onPageCommitVisible(view, url);
+                    if (view == suapLoginWebView) {
+                        appendDiagnostic("SUAP_AUTH: stage=page_commit_visible route=" + safeSuapRoute(url));
+                    }
+                }
+
+                @Override
+                public void onReceivedError(
+                    WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
+                    super.onReceivedError(view, request, error);
+                    if (view == suapLoginWebView && request.isForMainFrame()) {
+                        revealSuapLoginWebView();
+                        appendDiagnostic("SUAP_AUTH: stage=webview_network_error route="
+                            + safeSuapRoute(request.getUrl().toString())
+                            + " code=" + (error == null ? -1 : error.getErrorCode()));
+                    }
+                }
+
+                @Override
+                public void onReceivedHttpError(
+                    WebView view, WebResourceRequest request, android.webkit.WebResourceResponse response) {
+                    super.onReceivedHttpError(view, request, response);
+                    if (view == suapLoginWebView && request.isForMainFrame()) {
+                        revealSuapLoginWebView();
+                        appendDiagnostic("SUAP_AUTH: stage=webview_http_error route="
+                            + safeSuapRoute(request.getUrl().toString())
+                            + " status=" + (response == null ? -1 : response.getStatusCode()));
+                    }
+                }
+
+                @Override
+                public void onReceivedSslError(
+                    WebView view, android.webkit.SslErrorHandler handler, android.net.http.SslError error) {
+                    if (view == suapLoginWebView) {
+                        revealSuapLoginWebView();
+                        appendDiagnostic("SUAP_AUTH: stage=ssl_error route=" + safeSuapRoute(view.getUrl())
+                            + " primary_error=" + (error == null ? -1 : error.getPrimaryError()));
+                    }
+                    handler.cancel();
                 }
 
                 @Override
                 public void onPageFinished(WebView view, String url) {
                     super.onPageFinished(view, url);
-                    if (!isOfficialSuapPage(url)) {
+                    if (view != suapLoginWebView) {
                         return;
                     }
+                    appendDiagnostic("SUAP_AUTH: stage=page_finished route=" + safeSuapRoute(url));
+                    if (!isOfficialSuapPage(url)) {
+                        if (suapLoginCredentialsProvided && isAllowedSuapWebViewUrl(url)) {
+                            revealSuapLoginWebView();
+                            appendDiagnostic("SUAP_AUTH: stage=challenge_page_shown route=challenge");
+                        }
+                        return;
+                    }
+                    Uri pageUri = Uri.parse(url);
+                    String pagePath = pageUri.getPath() == null ? "/" : pageUri.getPath();
+                    boolean isLoginPage = pagePath.startsWith("/accounts/login");
+                    if (isLoginPage) {
+                        if (suapLoginCredentialsProvided && !suapLoginSubmitStarted) {
+                            attemptSuapCredentialForm(view, title, close, loginUsername, loginPassword, 0);
+                        } else if (suapLoginSubmitStarted) {
+                            inspectSuapLoginFailure(view, title);
+                        }
+                        return;
+                    }
+                    appendDiagnostic("SUAP_AUTH: stage=session_check_started route=" + safeSuapRoute(url));
                     String checkAuthenticated =
-                        "(function(){return !!document.body"
-                        + " && !document.querySelector('input[type=password],input[name=password]')"
-                        + " && document.location.pathname.indexOf('/accounts/login') === -1"
-                        + " && !!document.querySelector('a[href*=\"/accounts/logout\"],form[action*=\"/accounts/logout\"]');})()";
+                        "(function(){var path=document.location.pathname;"
+                        + "var logout=!!document.querySelector('a[href*=\"/accounts/logout\"],form[action*=\"/accounts/logout\"]');"
+                        + "var student=/^\\/edu\\/aluno\\/\\d+\\/?$/.test(path);"
+                        + "var landing=path==='/'||path.indexOf('/dashboard')>=0"
+                        + "||(path.charAt(0)==='/'&&path.indexOf('/accounts/login')!==0&&path.indexOf('/edu/aluno/')!==0);"
+                        + "return !!document.body&&!document.querySelector('input[type=password],input[name=password]')"
+                        + "&&(logout||student||landing);})()";
                     view.evaluateJavascript(checkAuthenticated, result -> {
-                        if ("true".equals(result) && suapLoginWebView == view) {
-                            suapLoginAuthenticated = true;
+                        if (suapLoginWebView != view) {
+                            return;
+                        }
+                        if (!"true".equals(result)) {
+                            appendDiagnostic("SUAP_AUTH: stage=session_check_result result=not_confirmed route="
+                                + safeSuapRoute(url));
+                            appendDiagnostic("SUAP_AUTH: stage=session_not_confirmed route=" + safeSuapRoute(url));
+                            revealSuapLoginWebView();
+                            return;
+                        }
+                        appendDiagnostic("SUAP_AUTH: stage=session_check_result result=confirmed route="
+                            + safeSuapRoute(url));
+                        suapLoginAuthenticated = true;
+                        boolean cookiesPresent = CookieManager.getInstance().getCookie("https://suap.ifal.edu.br") != null;
+                        appendDiagnostic("SUAP_AUTH: stage=authenticated route=" + safeSuapRoute(url)
+                            + " cookie_present=" + cookiesPresent);
+                        if (suapLoginCredentialsProvided) {
+                            String expectedPath = "/edu/aluno/" + suapLoginUsername + "/";
+                            boolean onBulletin = expectedPath.equals(pagePath)
+                                && "boletim".equals(pageUri.getQueryParameter("tab"));
+                            if (!onBulletin && !suapLoginBulletinRequested) {
+                                suapLoginBulletinRequested = true;
+                                String bulletinUrl = "https://suap.ifal.edu.br" + expectedPath + "?tab=boletim";
+                                appendDiagnostic("SUAP_AUTH: stage=bulletin_navigation route=/edu/aluno/{matricula}");
+                                view.loadUrl(bulletinUrl);
+                            } else if (onBulletin) {
+                                appendDiagnostic("SUAP_AUTH: stage=bulletin_loaded cookie_present=" + cookiesPresent);
+                                title.setText("Sessão SUAP confirmada");
+                                close.setText("Concluir");
+                                completeSuapLogin(true);
+                            }
+                        } else {
                             title.setText("Sessão SUAP reconhecida");
                             close.setText("Concluir");
                         }
                     });
+                }
+            });
+
+            webView.setWebChromeClient(new WebChromeClient() {
+                @Override
+                public boolean onConsoleMessage(ConsoleMessage message) {
+                    if (message != null && message.messageLevel() == ConsoleMessage.MessageLevel.ERROR
+                        && webView == suapLoginWebView) {
+                        appendDiagnostic("SUAP_AUTH: stage=webview_console_error route="
+                            + safeSuapRoute(message.sourceId()) + " line=" + message.lineNumber());
+                    }
+                    return true;
                 }
             });
 
@@ -643,10 +987,290 @@ def patch_activity(root):
             overlay.addView(webView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
             suapLoginOverlay = overlay;
+            if (suapLoginCredentialsProvided) {
+                // Match the legacy flow: keep automatic login out of the way;
+                // reveal the real portal only when CAPTCHA or an error needs action.
+                overlay.setVisibility(View.INVISIBLE);
+            }
             activityRoot.addView(overlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            appendDiagnostic("SUAP_AUTH: stage=webview_load_requested route=/accounts/login");
             webView.loadUrl("https://suap.ifal.edu.br/accounts/login/");
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                if (webView == suapLoginWebView && suapLoginCredentialsProvided
+                    && !suapLoginAuthenticated) {
+                    appendDiagnostic("SUAP_AUTH: stage=login_timeout last_route="
+                        + safeSuapRoute(webView.getUrl()) + " form_submitted=" + suapLoginSubmitStarted
+                        + " captcha_seen=" + suapLoginCaptchaReported);
+                    revealSuapLoginWebView();
+                    if (suapLoginSubmitStarted && !suapLoginCaptchaReported) {
+                        title.setText("O SUAP ainda não confirmou o login");
+                    }
+                }
+            }, 30000);
         });
+    }
+
+    private void revealSuapLoginWebView() {
+        if (suapLoginOverlay != null) {
+            suapLoginOverlay.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void attemptSuapCredentialForm(
+        WebView view, TextView title, Button close, String username, String password, int attempt) {
+        if (view != suapLoginWebView || suapLoginSubmitStarted || suapLoginAuthenticated) {
+            return;
+        }
+        String jsUsername = org.json.JSONObject.quote(username);
+        String jsPassword = org.json.JSONObject.quote(password);
+        String inspectAndFill =
+            "(function(){"
+            + "var err=document.querySelector('.errornote,.alert-danger,.alert-error,.errorlist');"
+            + "var message=err&&err.innerText?err.innerText:'';"
+            + "if(/inválid|incorret|usuário|senha|credencial|invalid|incorrect/i.test(message))return 'rejected';"
+            + "var captcha=document.querySelector('.g-recaptcha,#g-recaptcha-response,iframe[src*=recaptcha],iframe[src*=hcaptcha]');"
+            + "if(captcha&&captcha.offsetParent!==null)return 'captcha';"
+            + "var u=document.querySelector('input[name=username],#id_username');"
+            + "var p=document.querySelector('input[name=password],#id_password');"
+            + "if(!u||!p)return 'missing';var f=u.form||p.form;if(!f)return 'form_missing';"
+            + "u.value=" + jsUsername + ";p.value=" + jsPassword + ";"
+            + "u.dispatchEvent(new Event('input',{bubbles:true}));"
+            + "p.dispatchEvent(new Event('input',{bubbles:true}));"
+            + "u.dispatchEvent(new Event('change',{bubbles:true}));"
+            + "p.dispatchEvent(new Event('change',{bubbles:true}));return 'ready';})()";
+        view.evaluateJavascript(inspectAndFill, result -> {
+            if (view != suapLoginWebView || suapLoginSubmitStarted) {
+                return;
+            }
+            String probeResult = "unknown";
+            if ("\"ready\"".equals(result)) {
+                probeResult = "ready";
+            } else if ("\"rejected\"".equals(result)) {
+                probeResult = "rejected";
+            } else if ("\"captcha\"".equals(result)) {
+                probeResult = "captcha";
+            } else if ("\"missing\"".equals(result)) {
+                probeResult = "fields_missing";
+            } else if ("\"form_missing\"".equals(result)) {
+                probeResult = "form_missing";
+            }
+            if (!probeResult.equals(suapLoginLastProbeResult)) {
+                suapLoginLastProbeResult = probeResult;
+                appendDiagnostic("SUAP_AUTH: stage=form_probe attempt=" + (attempt + 1)
+                    + " result=" + probeResult);
+            }
+            if ("\"rejected\"".equals(result)) {
+                revealSuapLoginWebView();
+                suapLoginRejected = true;
+                title.setText("Credenciais recusadas pelo SUAP");
+                appendDiagnostic("SUAP_AUTH: stage=credentials_rejected route=/accounts/login");
+                return;
+            }
+            if ("\"captcha\"".equals(result)) {
+                revealSuapLoginWebView();
+                title.setText("Conclua a verificação do SUAP");
+                if (!suapLoginCaptchaReported) {
+                    suapLoginCaptchaReported = true;
+                    appendDiagnostic("SUAP_AUTH: stage=captcha_detected route=/accounts/login");
+                }
+                return;
+            }
+            if ("\"ready\"".equals(result)) {
+                appendDiagnostic("SUAP_AUTH: stage=login_form_found route=/accounts/login");
+                appendDiagnostic("SUAP_AUTH: stage=credentials_filled route=/accounts/login");
+                suapLoginSubmitStarted = true;
+                String submit =
+                    "(function(){var u=document.querySelector('input[name=username],#id_username');"
+                    + "var p=document.querySelector('input[name=password],#id_password');"
+                    + "var f=u&&(u.form||(p&&p.form));if(!f)return 'form_missing';"
+                    + "var b=f.querySelector('input[type=submit],button[type=submit],button.primary,button.btn-primary');"
+                    + "if(b){b.click();return 'button_click';}"
+                    + "if(f.requestSubmit){f.requestSubmit();return 'request_submit';}"
+                    + "f.submit();return 'native_submit';})()";
+                view.evaluateJavascript(submit, submitResult -> {
+                    if (view != suapLoginWebView) {
+                        return;
+                    }
+                    if ("\"button_click\"".equals(submitResult)
+                        || "\"request_submit\"".equals(submitResult)
+                        || "\"native_submit\"".equals(submitResult)) {
+                        String submitMethod = "\"button_click\"".equals(submitResult) ? "button_click"
+                            : "\"request_submit\"".equals(submitResult) ? "request_submit" : "native_submit";
+                        appendDiagnostic("SUAP_AUTH: stage=form_submitted route=/accounts/login method="
+                            + submitMethod);
+                    } else {
+                        revealSuapLoginWebView();
+                        appendDiagnostic("SUAP_AUTH: stage=form_submit_failed route=/accounts/login reason="
+                            + ("\"form_missing\"".equals(submitResult) ? "form_missing" : "script_result_unknown"));
+                        title.setText("Formulário do SUAP indisponível");
+                    }
+                });
+                return;
+            }
+            if (attempt >= 20) {
+                revealSuapLoginWebView();
+                appendDiagnostic("SUAP_AUTH: stage=login_form_not_found route=/accounts/login attempts="
+                    + (attempt + 1) + " reason=" + probeResult);
+                title.setText("Não foi possível localizar o formulário do SUAP");
+                close.setText("Fechar");
+                return;
+            }
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                () -> attemptSuapCredentialForm(view, title, close, username, password, attempt + 1), 100);
+        });
+    }
+
+    private void inspectSuapLoginFailure(WebView view, TextView title) {
+        String js =
+            "(function(){var e=document.querySelector('.errornote,.alert-danger,.alert-error,.errorlist');"
+            + "var m=e&&e.innerText?e.innerText:'';"
+            + "return /inválid|incorret|usuário|senha|credencial|invalid|incorrect/i.test(m)?'rejected':'unconfirmed';})()";
+        view.evaluateJavascript(js, result -> {
+            if (view != suapLoginWebView) {
+                return;
+            }
+            if ("\"rejected\"".equals(result)) {
+                revealSuapLoginWebView();
+                suapLoginRejected = true;
+                title.setText("Credenciais recusadas pelo SUAP");
+                appendDiagnostic("SUAP_AUTH: stage=credentials_rejected route=/accounts/login");
+            } else {
+                revealSuapLoginWebView();
+                appendDiagnostic("SUAP_AUTH: stage=login_not_confirmed route=/accounts/login");
+                title.setText("O SUAP ainda não confirmou o login");
+            }
+        });
+    }
+
+    private boolean isAllowedSuapDiagnosticStage(String stage) {
+        switch (stage) {
+            case "credential_status_requested":
+            case "credential_status_available":
+            case "credential_status_missing":
+            case "credential_status_failed":
+            case "credential_save_requested":
+            case "credential_save_succeeded":
+            case "credential_save_failed":
+            case "profile_opened":
+            case "profile_scroll_detected":
+            case "profile_scroll_waiting_for_credentials":
+            case "profile_scroll_blocked_credential_save":
+            case "profile_scroll_blocked_no_credentials":
+            case "profile_login_triggered":
+            case "saved_credentials_read_started":
+            case "saved_credentials_read_complete":
+            case "saved_credentials_read_failed":
+            case "saved_credentials_read_invalid":
+            case "saved_credentials_loaded":
+            case "saved_login_started":
+            case "login_http_get_started":
+            case "login_http_get_response":
+            case "login_http_get_failed":
+            case "login_csrf_accepted":
+            case "login_csrf_missing":
+            case "login_http_post_started":
+            case "login_http_post_response":
+            case "login_http_post_failed":
+            case "login_http_authenticated":
+            case "login_response_ignored":
+            case "login_failed_no_credentials":
+            case "login_failed_invalid_saved_username":
+            case "login_failed_invalid_credentials":
+            case "login_failed_verification_required":
+            case "login_failed_no_internet":
+            case "login_failed_timeout":
+            case "login_failed_suap_unavailable":
+            case "login_failed_unsafe_redirect":
+            case "login_failed_unexpected_response":
+            case "profile_request_started":
+            case "profile_http_failed":
+            case "profile_request_failed":
+            case "profile_redirected_to_login":
+            case "profile_registration_mismatch":
+            case "profile_validated":
+            case "profile_parse_failed":
+            case "profile_parse_missing_fields":
+            case "bulletin_http_failed":
+            case "bulletin_request_failed":
+            case "bulletin_redirected_to_login":
+            case "bulletin_parsed":
+            case "bulletin_parse_failed":
+            case "bulletin_parse_table_missing":
+            case "bulletin_parse_no_valid_subjects":
+            case "bulletin_parse_incomplete_row":
+            case "bulletin_parse_subject_name_missing":
+            case "webview_login_confirmed":
+            case "webview_credentials_rejected":
+            case "webview_login_cancelled":
+            case "webview_login_unconfirmed":
+            case "webview_open_failed":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private boolean isSuapDiagnosticRequest(String url, String headers) {
+        return isOfficialSuapPage(url) && headers != null
+            && headers.toLowerCase(java.util.Locale.ROOT).contains("x-suap-request:");
+    }
+
+    private String safeSuapRoute(String value) {
+        if (!isOfficialSuapPage(value)) {
+            return "challenge";
+        }
+        Uri uri = Uri.parse(value);
+        String path = uri.getPath() == null ? "/" : uri.getPath();
+        if (path.startsWith("/accounts/login")) {
+            return "/accounts/login";
+        }
+        if (path.matches("/edu/aluno/[0-9]+/?")) {
+            return "/edu/aluno/{matricula}";
+        }
+        if ("/".equals(path)) {
+            return "/";
+        }
+        return "/outra-rota";
+    }
+
+    private String safeSuapResponseRoute(String headers) {
+        String finalPath = headerValue(headers, "X-SUAP-Final-Path");
+        if (!finalPath.startsWith("/") || finalPath.startsWith("//")) {
+            return "unknown";
+        }
+        return safeSuapRoute("https://suap.ifal.edu.br" + finalPath);
+    }
+
+    private Throwable rootCause(Throwable error) {
+        Throwable current = error;
+        for (int depth = 0; depth < 8; depth++) {
+            Throwable cause = current.getCause();
+            if (cause == null || cause == current) {
+                break;
+            }
+            current = cause;
+        }
+        return current;
+    }
+
+    private String safeSuapErrorType(Throwable error) {
+        if (error instanceof java.net.SocketTimeoutException) {
+            return "timeout";
+        }
+        if (error instanceof java.net.UnknownHostException) {
+            return "dns";
+        }
+        if (error instanceof javax.net.ssl.SSLException) {
+            return "tls";
+        }
+        if (error instanceof java.net.ConnectException) {
+            return "connection";
+        }
+        if (error instanceof java.io.IOException) {
+            return "io";
+        }
+        return "request";
     }
 
     private boolean isAllowedSuapWebViewUrl(String value) {
@@ -682,6 +1306,379 @@ def patch_activity(root):
         }
     }
 
+    private void openSigaaLoginWebView(long id, long metadataId, byte[] requestBody) {
+        openSigaaWebView(id, metadataId, requestBody, false, false);
+    }
+
+    private void openSigaaMealsWebView(long id, long metadataId, byte[] requestBody, boolean confirmMeals) {
+        openSigaaWebView(id, metadataId, requestBody, true, confirmMeals);
+    }
+
+    private void openSigaaWebView(
+        long id, long metadataId, byte[] requestBody, boolean mealsFlow, boolean confirmMeals) {
+        byte[] copiedBody = requestBody == null ? new byte[0] : requestBody.clone();
+        if (requestBody != null) {
+            Arrays.fill(requestBody, (byte) 0);
+        }
+        String username = null;
+        String password = null;
+        String mealUpdates = "[]";
+        if (copiedBody.length > 0) {
+            int separator = -1;
+            for (int index = 0; index < copiedBody.length; index++) {
+                if (copiedBody[index] == 0) {
+                    separator = index;
+                    break;
+                }
+            }
+            if (separator <= 0 || separator == copiedBody.length - 1) {
+                Arrays.fill(copiedBody, (byte) 0);
+                runOnUiThread(() -> MakepadNative.onHttpResponse(
+                    id, metadataId, 400, "", new byte[0]));
+                return;
+            }
+            int secondSeparator = -1;
+            if (mealsFlow) {
+                for (int index = separator + 1; index < copiedBody.length; index++) {
+                    if (copiedBody[index] == 0) {
+                        secondSeparator = index;
+                        break;
+                    }
+                }
+            }
+            int passwordEnd = secondSeparator > separator ? secondSeparator : copiedBody.length;
+            username = new String(copiedBody, 0, separator, StandardCharsets.UTF_8);
+            password = new String(copiedBody, separator + 1, passwordEnd - separator - 1, StandardCharsets.UTF_8);
+            if (confirmMeals && secondSeparator <= separator) {
+                Arrays.fill(copiedBody, (byte) 0);
+                runOnUiThread(() -> MakepadNative.onHttpResponse(
+                    id, metadataId, 400, "", new byte[0]));
+                return;
+            }
+            if (confirmMeals && secondSeparator > separator) {
+                String updates = new String(
+                    copiedBody, secondSeparator + 1, copiedBody.length - secondSeparator - 1, StandardCharsets.UTF_8);
+                org.json.JSONArray parsedUpdates = new org.json.JSONArray();
+                for (String line : updates.split("\\n")) {
+                    if (line.isEmpty()) {
+                        continue;
+                    }
+                    int tab = line.indexOf('\t');
+                    if (tab <= 0 || tab == line.length() - 1) {
+                        Arrays.fill(copiedBody, (byte) 0);
+                        MakepadNative.onHttpResponse(id, metadataId, 400, "", new byte[0]);
+                        return;
+                    }
+                    String optionId = line.substring(0, tab);
+                    String checked = line.substring(tab + 1);
+                    if (!optionId.matches("[A-Za-z0-9_:.\\-]{1,128}")
+                        || !("true".equals(checked) || "false".equals(checked))) {
+                        Arrays.fill(copiedBody, (byte) 0);
+                        MakepadNative.onHttpResponse(id, metadataId, 400, "", new byte[0]);
+                        return;
+                    }
+                    try {
+                        org.json.JSONObject item = new org.json.JSONObject();
+                        item.put("id", optionId);
+                        item.put("checked", Boolean.parseBoolean(checked));
+                        parsedUpdates.put(item);
+                    } catch (org.json.JSONException error) {
+                        Arrays.fill(copiedBody, (byte) 0);
+                        MakepadNative.onHttpResponse(id, metadataId, 400, "", new byte[0]);
+                        return;
+                    }
+                }
+                mealUpdates = parsedUpdates.toString();
+            }
+            Arrays.fill(copiedBody, (byte) 0);
+        }
+        final String loginUsername = username;
+        final String loginPassword = password;
+        final String requestedMealUpdates = mealUpdates;
+        runOnUiThread(() -> {
+            if (activityRoot == null || suapLoginWebView != null || sigaaLoginWebView != null) {
+                Arrays.fill(copiedBody, (byte) 0);
+                MakepadNative.onHttpRequestError(id, metadataId, "SIGAA login view is unavailable.");
+                return;
+            }
+            sigaaLoginRequestId = id;
+            sigaaLoginMetadataId = metadataId;
+            sigaaLoginAuthenticated = false;
+            sigaaLoginRejected = false;
+            sigaaLoginCredentialsProvided = loginUsername != null && loginPassword != null;
+            sigaaLoginSubmitStarted = false;
+            sigaaLoginUsername = loginUsername;
+            sigaaLoginPassword = loginPassword;
+            sigaaMealFlow = mealsFlow;
+            sigaaMealConfirm = confirmMeals;
+            sigaaMealSubmitStarted = false;
+            sigaaMealRequestFinished = false;
+            sigaaMealUpdatesJson = requestedMealUpdates;
+
+            LinearLayout overlay = new LinearLayout(this);
+            overlay.setOrientation(LinearLayout.VERTICAL);
+            overlay.setBackgroundColor(Color.WHITE);
+            overlay.setElevation(suapDp(8));
+            LinearLayout toolbar = new LinearLayout(this);
+            toolbar.setOrientation(LinearLayout.HORIZONTAL);
+            toolbar.setGravity(Gravity.CENTER_VERTICAL);
+            toolbar.setPadding(suapDp(16), 0, suapDp(12), 0);
+            toolbar.setBackgroundColor(Color.rgb(0, 91, 150));
+            TextView title = new TextView(this);
+            title.setText(mealsFlow ? "Refeitório SIGAA" : "Entrar no SIGAA oficial");
+            title.setTextColor(Color.WHITE);
+            title.setTextSize(16);
+            title.setGravity(Gravity.CENTER_VERTICAL);
+            toolbar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+            Button close = new Button(this);
+            close.setText("Fechar");
+            close.setTextColor(Color.WHITE);
+            close.setBackgroundColor(Color.rgb(8, 127, 114));
+            close.setOnClickListener(ignored -> completeSigaaLogin(
+                sigaaLoginAuthenticated && !sigaaMealFlow));
+            toolbar.addView(close, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            WebView webView = new WebView(this);
+            sigaaLoginWebView = webView;
+            webView.setBackgroundColor(Color.WHITE);
+            // Keep SIGAA page rasterization off the Makepad OpenGL surface. This
+            // avoids exhausting emulator/device tile memory while the portal is
+            // presented as a full-screen native overlay.
+            webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+            WebSettings settings = webView.getSettings();
+            settings.setJavaScriptEnabled(true);
+            settings.setDomStorageEnabled(true);
+            settings.setAllowFileAccess(false);
+            settings.setAllowContentAccess(false);
+            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+            CookieManager cookieManager = CookieManager.getInstance();
+            cookieManager.setAcceptCookie(true);
+            cookieManager.setAcceptThirdPartyCookies(webView, false);
+            webView.setWebViewClient(new WebViewClient() {
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                    return !isAllowedSigaaWebViewUrl(request.getUrl().toString());
+                }
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                    return !isAllowedSigaaWebViewUrl(url);
+                }
+                @Override
+                public void onPageFinished(WebView view, String url) {
+                    super.onPageFinished(view, url);
+                    if (!isOfficialSigaaPage(url)) {
+                        return;
+                    }
+                    String detectLoginForm = "(function(){return !!document.querySelector('input[name=\\\"user.login\\\"]')"
+                        + " && !!document.querySelector('input[name=\\\"user.senha\\\"]');})()";
+                    view.evaluateJavascript(detectLoginForm, loginFormResult -> {
+                        if (sigaaLoginWebView != view) {
+                            return;
+                        }
+                        if ("true".equals(loginFormResult) && sigaaLoginCredentialsProvided) {
+                            if (sigaaLoginSubmitStarted) {
+                                sigaaLoginRejected = true;
+                                title.setText("SIGAA não aceitou as credenciais salvas");
+                                return;
+                            }
+                            if (sigaaLoginUsername == null || sigaaLoginPassword == null) {
+                                sigaaLoginRejected = true;
+                                return;
+                            }
+                            sigaaLoginSubmitStarted = true;
+                            String safeUsername = org.json.JSONObject.quote(sigaaLoginUsername);
+                            String safePassword = org.json.JSONObject.quote(sigaaLoginPassword);
+                            String fillAndSubmit = "(function(){var u=document.querySelector('input[name=\\\"user.login\\\"]');"
+                                + "var p=document.querySelector('input[name=\\\"user.senha\\\"]');"
+                                + "if(!u||!p)return false;u.value=" + safeUsername + ";p.value=" + safePassword + ";"
+                                + "u.dispatchEvent(new Event('input',{bubbles:true}));"
+                                + "p.dispatchEvent(new Event('input',{bubbles:true}));"
+                                + "var f=u.form||document.querySelector('form');if(!f)return false;f.submit();return true;})()";
+                            view.evaluateJavascript(fillAndSubmit, submitResult -> {
+                                if (sigaaLoginWebView == view && !"true".equals(submitResult)) {
+                                    sigaaLoginRejected = true;
+                                }
+                            });
+                            return;
+                        }
+                        if ("true".equals(loginFormResult) && sigaaLoginSubmitStarted) {
+                            sigaaLoginRejected = true;
+                            title.setText("SIGAA não aceitou as credenciais salvas");
+                            if (sigaaMealFlow) {
+                                completeSigaaLogin(false, "", 401);
+                            }
+                            return;
+                        }
+                        if (sigaaMealFlow) {
+                            sigaaLoginAuthenticated = true;
+                            runSigaaMealAutomation(view, title);
+                            return;
+                        }
+                        String checkAuthenticated = "(function(){return !!document.body"
+                            + " && location.pathname.indexOf('/sigaa/portais/discente/discente.jsf') >= 0"
+                            + " && !document.querySelector('input[name=\\\"user.login\\\"],input[name=\\\"user.senha\\\"],input[type=password]')"
+                            + " && !!document.body.innerText.trim();})()";
+                        view.evaluateJavascript(checkAuthenticated, result -> {
+                            if ("true".equals(result) && sigaaLoginWebView == view) {
+                                sigaaLoginAuthenticated = true;
+                                title.setText("Sessão SIGAA reconhecida");
+                                close.setText("Concluir");
+                            }
+                        });
+                    });
+                }
+            });
+            overlay.addView(toolbar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, suapDp(56)));
+            overlay.addView(webView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+            sigaaLoginOverlay = overlay;
+            activityRoot.addView(overlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            webView.loadUrl("https://sigaa.ifal.edu.br/sigaa/verTelaLogin.do");
+            if (mealsFlow) {
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                    if (sigaaLoginWebView == webView && sigaaMealFlow && !sigaaMealRequestFinished) {
+                        completeSigaaLogin(true, "", 504);
+                    }
+                }, 45000);
+            }
+        });
+    }
+
+    private void runSigaaMealAutomation(WebView view, TextView title) {
+        if (sigaaMealRequestFinished || sigaaLoginWebView != view) {
+            return;
+        }
+        String updates = org.json.JSONObject.quote(sigaaMealUpdatesJson == null ? "[]" : sigaaMealUpdatesJson);
+        String confirmRequested = sigaaMealConfirm ? "true" : "false";
+        String submitStarted = sigaaMealSubmitStarted ? "true" : "false";
+        String script = "(function(){"
+            + "var portal='/sigaa/portais/discente/discente.jsf';"
+            + "var table=document.querySelector('table.formulario');"
+            + "var buttons=document.querySelectorAll('input[type=submit],button[type=submit]');var button=null;"
+            + "for(var b=0;b<buttons.length;b++){var label=(buttons[b].value||buttons[b].innerText||buttons[b].textContent||'').trim();"
+            + "if(label.toLowerCase()==='confirmar'){button=buttons[b];break;}}"
+            + "if(table&&button&&table.closest('form')===button.closest('form')){"
+            + "if(" + confirmRequested + "&&!" + submitStarted + "){"
+            + "var updates=JSON.parse(" + updates + ");"
+            + "for(var i=0;i<updates.length;i++){var cb=document.getElementById(updates[i].id);"
+            + "if(!cb)return JSON.stringify({action:'missing',html:document.documentElement.outerHTML});"
+            + "if(!cb.disabled){cb.checked=updates[i].checked;}}"
+            + "button.click();return JSON.stringify({action:'submitted'});"
+            + "}return JSON.stringify({action:'done',html:document.documentElement.outerHTML});"
+            + "}"
+            + "if(location.pathname.indexOf(portal)<0){location.href='https://sigaa.ifal.edu.br'+portal;"
+            + "return JSON.stringify({action:'portal'});}"
+            + "var form=document.getElementById('menu:form_menu_discente')||document.forms['menu:form_menu_discente'];"
+            + "if(form){var action=null;var scripts=document.getElementsByTagName('script');"
+            + "for(var i=0;i<scripts.length;i++){var m=scripts[i].innerHTML.match(/'([^']+#\\{\\s*comparecimentoRefeitorioMBean\\.iniciar\\s*\\})/);"
+            + "if(m){action=m[1];break;}}"
+            + "if(action&&form.elements['jscook_action']){form.elements['jscook_action'].value=action;form.submit();"
+            + "return JSON.stringify({action:'menu'});}}"
+            + "return JSON.stringify({action:'missing',html:document.documentElement.outerHTML});"
+            + "})()";
+        view.evaluateJavascript(script, result -> {
+            if (sigaaLoginWebView != view || result == null) {
+                return;
+            }
+            try {
+                Object decoded = new org.json.JSONTokener(result).nextValue();
+                if (!(decoded instanceof String)) {
+                    return;
+                }
+                org.json.JSONObject response = new org.json.JSONObject((String) decoded);
+                String action = response.optString("action", "missing");
+                if ("submitted".equals(action)) {
+                    sigaaMealSubmitStarted = true;
+                    title.setText("Confirmando no SIGAA…");
+                } else if ("done".equals(action)) {
+                    sigaaMealRequestFinished = true;
+                    title.setText(sigaaMealConfirm ? "Confirmação recebida" : "Datas carregadas");
+                    completeSigaaLogin(true, response.optString("html", ""), 200);
+                } else if ("missing".equals(action)) {
+                    sigaaMealRequestFinished = true;
+                    title.setText("Não foi possível abrir o refeitório");
+                    completeSigaaLogin(true, response.optString("html", ""), 422);
+                }
+            } catch (Exception ignored) {
+                sigaaMealRequestFinished = true;
+                completeSigaaLogin(true, "", 422);
+            }
+        });
+    }
+
+    private boolean isAllowedSigaaWebViewUrl(String value) {
+        try {
+            Uri uri = Uri.parse(value);
+            return "https".equalsIgnoreCase(uri.getScheme())
+                && "sigaa.ifal.edu.br".equalsIgnoreCase(uri.getHost())
+                && (uri.getPort() == -1 || uri.getPort() == 443)
+                && uri.getUserInfo() == null;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private boolean isOfficialSigaaPage(String value) {
+        return isAllowedSigaaWebViewUrl(value);
+    }
+
+    private void completeSigaaLogin(boolean authenticated) {
+        completeSigaaLogin(authenticated, null, 0);
+    }
+
+    private void completeSigaaLogin(boolean authenticated, String html, int requestedStatus) {
+        WebView webView = sigaaLoginWebView;
+        if (webView == null) {
+            return;
+        }
+        long requestId = sigaaLoginRequestId;
+        long metadataId = sigaaLoginMetadataId;
+        View overlay = sigaaLoginOverlay;
+        boolean credentialsRejected = sigaaLoginRejected;
+        boolean mealsFlow = sigaaMealFlow;
+        sigaaLoginWebView = null;
+        sigaaLoginOverlay = null;
+        authenticated = authenticated && sigaaLoginAuthenticated;
+        sigaaLoginAuthenticated = false;
+        sigaaLoginRejected = false;
+        sigaaLoginCredentialsProvided = false;
+        sigaaLoginSubmitStarted = false;
+        sigaaLoginUsername = null;
+        sigaaLoginPassword = null;
+        sigaaMealFlow = false;
+        sigaaMealConfirm = false;
+        sigaaMealSubmitStarted = false;
+        sigaaMealRequestFinished = false;
+        sigaaMealUpdatesJson = null;
+        sigaaLoginRequestId = 0;
+        sigaaLoginMetadataId = 0;
+        CookieManager.getInstance().flush();
+        if (activityRoot != null && overlay != null) {
+            activityRoot.removeView(overlay);
+        }
+        webView.stopLoading();
+        webView.onPause();
+        webView.setWebViewClient(null);
+        webView.loadUrl("about:blank");
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            if (webView.getParent() instanceof ViewGroup) {
+                ((ViewGroup) webView.getParent()).removeView(webView);
+            }
+            webView.removeAllViews();
+            webView.destroy();
+        }, 1000);
+        byte[] responseBody = html != null
+            ? html.getBytes(java.nio.charset.StandardCharsets.UTF_8)
+            : authenticated ? "authenticated".getBytes(java.nio.charset.StandardCharsets.UTF_8) : new byte[0];
+        int responseCode = mealsFlow && requestedStatus != 0
+            ? requestedStatus : authenticated ? 200 : credentialsRejected ? 401 : 499;
+        MakepadNative.onHttpResponse(requestId, metadataId, responseCode, "", responseBody);
+        Arrays.fill(responseBody, (byte) 0);
+    }
+
     private int suapDp(float value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
@@ -698,23 +1695,46 @@ def patch_activity(root):
         suapLoginOverlay = null;
         authenticated = authenticated && suapLoginAuthenticated;
         suapLoginAuthenticated = false;
+        suapLoginCredentialsProvided = false;
+        suapLoginSubmitStarted = false;
+        suapLoginBulletinRequested = false;
+        suapLoginCaptchaReported = false;
+        suapLoginUsername = null;
+        suapLoginLastProbeResult = null;
+        boolean rejected = suapLoginRejected;
+        suapLoginRejected = false;
         suapLoginRequestId = 0;
         suapLoginMetadataId = 0;
         CookieManager.getInstance().flush();
+        boolean cookiesPresent = CookieManager.getInstance().getCookie("https://suap.ifal.edu.br") != null;
+        appendDiagnostic("SUAP_AUTH: stage=cookie_flush_complete cookie_present=" + cookiesPresent);
         if (activityRoot != null && overlay != null) {
             activityRoot.removeView(overlay);
         }
         webView.stopLoading();
         webView.onPause();
         webView.setWebViewClient(null);
-        // WebView callbacks can still be unwinding when the user closes the
-        // overlay. Defer destruction until they have returned to Chromium.
+        webView.loadUrl("about:blank");
+        // Match SIGAA teardown: clear the page, detach the view, then let
+        // Chromium finish outstanding callbacks before destroying it.
         new android.os.Handler(android.os.Looper.getMainLooper())
-            .postDelayed(webView::destroy, 500);
+            .postDelayed(() -> {
+                appendDiagnostic("SUAP_AUTH: stage=webview_destroy_begin");
+                if (webView.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) webView.getParent()).removeView(webView);
+                }
+                webView.removeAllViews();
+                webView.destroy();
+                appendDiagnostic("SUAP_AUTH: stage=webview_destroyed");
+            }, 1000);
+        int responseCode = authenticated ? 200 : rejected ? 401 : 499;
+        appendDiagnostic("SUAP_AUTH: stage=webview_complete result="
+            + (authenticated ? "authenticated" : rejected ? "rejected" : "cancelled")
+            + " status=" + responseCode);
         byte[] responseBody = authenticated
             ? "authenticated".getBytes(java.nio.charset.StandardCharsets.UTF_8)
             : new byte[0];
-        MakepadNative.onHttpResponse(requestId, metadataId, authenticated ? 200 : 499, "", responseBody);
+        MakepadNative.onHttpResponse(requestId, metadataId, responseCode, "", responseBody);
     }'''
     source = replace_method(
         source,
@@ -746,18 +1766,59 @@ def patch_activity(root):
     )
     source = replace_once(
         source,
+        "    public void onBackPressed() {\n"
+        "        if (suapLoginWebView != null) {\n"
+        "            if (suapLoginWebView.canGoBack()) {\n"
+        "                suapLoginWebView.goBack();\n"
+        "            } else {\n"
+        "                completeSuapLogin(false);\n"
+        "            }\n"
+        "            return;\n"
+        "        }",
+        "    public void onBackPressed() {\n"
+        "        if (sigaaLoginWebView != null) {\n"
+        "            if (sigaaLoginWebView.canGoBack()) {\n"
+        "                sigaaLoginWebView.goBack();\n"
+        "            } else {\n"
+        "                completeSigaaLogin(false);\n"
+        "            }\n"
+        "            return;\n"
+        "        }\n"
+        "        if (suapLoginWebView != null) {\n"
+        "            if (suapLoginWebView.canGoBack()) {\n"
+        "                suapLoginWebView.goBack();\n"
+        "            } else {\n"
+        "                completeSuapLogin(false);\n"
+        "            }\n"
+        "            return;\n"
+        "        }",
+        "SIGAA WebView back navigation",
+    )
+    source = replace_once(
+        source,
         "    protected void onDestroy() {\n"
-        "        super.onDestroy();\n"
-        "        MakepadNative.activityOnDestroy();\n"
-        "    }",
+        "        super.onDestroy();\n",
         "    protected void onDestroy() {\n"
         "        if (suapLoginWebView != null) {\n"
         "            completeSuapLogin(false);\n"
         "        }\n"
-        "        super.onDestroy();\n"
-        "        MakepadNative.activityOnDestroy();\n"
-        "    }",
+        "        super.onDestroy();\n",
         "SUAP WebView activity cleanup",
+    )
+    source = replace_once(
+        source,
+        "    protected void onDestroy() {\n"
+        "        if (suapLoginWebView != null) {\n"
+        "            completeSuapLogin(false);\n"
+        "        }",
+        "    protected void onDestroy() {\n"
+        "        if (sigaaLoginWebView != null) {\n"
+        "            completeSigaaLogin(false);\n"
+        "        }\n"
+        "        if (suapLoginWebView != null) {\n"
+        "            completeSuapLogin(false);\n"
+        "        }",
+        "SIGAA WebView activity cleanup",
     )
     path.write_text(source, encoding="utf-8")
 
@@ -785,6 +1846,9 @@ def patch_network(root):
             try {
                 if (hasRequestHeader(headers, "X-SUAP-Request")) {
                     return performSuapRequest(url, method, headers, body);
+                }
+                if (hasRequestHeader(headers, "X-SIGAA-Request")) {
+                    return performSigaaRequest(url, method, headers, body);
                 }
                 return performStandardRequest(url, method, headers, body);
             } catch (Exception error) {
@@ -824,13 +1888,26 @@ def patch_network(root):
 
     private HttpResponse performSuapRequest(String initialUrl, String initialMethod, String headers, byte[] initialBody)
         throws IOException, InterruptedException {
+        return performAuthenticatedRequest(
+            initialUrl, initialMethod, headers, initialBody, "suap.ifal.edu.br", "SUAP");
+    }
+
+    private HttpResponse performSigaaRequest(String initialUrl, String initialMethod, String headers, byte[] initialBody)
+        throws IOException, InterruptedException {
+        return performAuthenticatedRequest(
+            initialUrl, initialMethod, headers, initialBody, "sigaa.ifal.edu.br", "SIGAA");
+    }
+
+    private HttpResponse performAuthenticatedRequest(
+        String initialUrl, String initialMethod, String headers, byte[] initialBody, String host, String service)
+        throws IOException, InterruptedException {
         URL currentUrl = new URL(initialUrl);
         String currentMethod = initialMethod;
         byte[] currentBody = initialBody;
 
         for (int redirectCount = 0; redirectCount <= 5; redirectCount++) {
-            if (!isOfficialSuapUrl(currentUrl)) {
-                throw new IOException("Authenticated SUAP requests require the official HTTPS origin.");
+            if (!isOfficialServiceUrl(currentUrl, host)) {
+                throw new IOException("Authenticated " + service + " requests require the official HTTPS origin.");
             }
 
             HttpURLConnection connection = null;
@@ -849,17 +1926,17 @@ def patch_network(root):
                 writeRequestBody(connection, currentMethod, currentBody);
 
                 int statusCode = connection.getResponseCode();
-                storeResponseCookies(currentUrl.toString(), connection);
+                storeResponseCookies(currentUrl.toString(), connection, service);
 
                 if (isRedirect(statusCode)) {
                     String location = connection.getHeaderField("Location");
                     if (location != null && !location.isEmpty()) {
                         if (redirectCount == 5) {
-                            throw new IOException("Too many redirects during SUAP authentication.");
+                            throw new IOException("Too many redirects during " + service + " authentication.");
                         }
                         URL redirectedUrl = new URL(currentUrl, location);
-                        if (!isOfficialSuapUrl(redirectedUrl)) {
-                            throw new IOException("SUAP redirected an authenticated request outside its HTTPS origin.");
+                        if (!isOfficialServiceUrl(redirectedUrl, host)) {
+                            throw new IOException(service + " redirected an authenticated request outside its HTTPS origin.");
                         }
                         if ((statusCode == 301 || statusCode == 302 || statusCode == 303)
                             && "POST".equalsIgnoreCase(currentMethod)) {
@@ -879,7 +1956,9 @@ def patch_network(root):
                 if (finalPath == null || finalPath.isEmpty()) {
                     finalPath = "/";
                 }
-                responseHeaders += "X-SUAP-Final-Path: " + finalPath + "\r\n";
+                String finalPathHeader = "SIGAA".equals(service)
+                    ? "X-SIGAA-Final-Path: " : "X-SUAP-Final-Path: ";
+                responseHeaders += finalPathHeader + finalPath + "\r\n";
                 return new HttpResponse(statusCode, responseHeaders, responseBody);
             } finally {
                 if (connection != null) {
@@ -887,7 +1966,7 @@ def patch_network(root):
                 }
             }
         }
-        throw new IOException("Too many redirects during SUAP authentication.");
+        throw new IOException("Too many redirects during " + service + " authentication.");
     }
 
     private void applyRequestHeaders(HttpURLConnection connection, String headers, boolean suapRequest) {
@@ -900,6 +1979,7 @@ def patch_network(root):
             String value = headerPair.substring(separator + 1).trim();
             if (suapRequest && (
                 "X-SUAP-Request".equalsIgnoreCase(key)
+                || "X-SIGAA-Request".equalsIgnoreCase(key)
                 || "Cookie".equalsIgnoreCase(key)
             )) {
                 continue;
@@ -929,8 +2009,16 @@ def patch_network(root):
     }
 
     private boolean isOfficialSuapUrl(URL url) {
+        return isOfficialServiceUrl(url, "suap.ifal.edu.br");
+    }
+
+    private boolean isOfficialSigaaUrl(URL url) {
+        return isOfficialServiceUrl(url, "sigaa.ifal.edu.br");
+    }
+
+    private boolean isOfficialServiceUrl(URL url, String officialHost) {
         return "https".equalsIgnoreCase(url.getProtocol())
-            && "suap.ifal.edu.br".equalsIgnoreCase(url.getHost())
+            && officialHost.equalsIgnoreCase(url.getHost())
             && (url.getPort() == -1 || url.getPort() == 443)
             && url.getUserInfo() == null;
     }
@@ -940,7 +2028,7 @@ def patch_network(root):
             || statusCode == 307 || statusCode == 308;
     }
 
-    private void storeResponseCookies(String url, HttpURLConnection connection)
+    private void storeResponseCookies(String url, HttpURLConnection connection, String service)
         throws IOException, InterruptedException {
         Map<String, List<String>> responseHeaders = connection.getHeaderFields();
         CookieManager cookieManager = CookieManager.getInstance();
@@ -953,7 +2041,7 @@ def patch_network(root):
                 CountDownLatch saved = new CountDownLatch(1);
                 cookieManager.setCookie(url, cookie, ignored -> saved.countDown());
                 if (!saved.await(5, TimeUnit.SECONDS)) {
-                    throw new IOException("Timed out while saving an official SUAP cookie.");
+                    throw new IOException("Timed out while saving an official " + service + " cookie.");
                 }
             }
         }
