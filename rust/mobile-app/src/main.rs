@@ -4189,6 +4189,12 @@ impl App {
                 .set_text(cx, "Aguarde a verificação do armazenamento protegido.");
             return;
         }
+        if self.sigaa_credential_save_pending {
+            self.ui
+                .widget(id!(profile_sigaa_credentials_status))
+                .set_text(cx, "Aguarde o salvamento das credenciais SIGAA.");
+            return;
+        }
         if self.sigaa_password.is_empty() || self.sigaa_password.contains('\0') {
             self.ui
                 .widget(id!(profile_sigaa_credentials_status))
@@ -4201,10 +4207,6 @@ impl App {
                 .set_text(cx, "As credenciais excedem o limite de armazenamento.");
             return;
         }
-        if self.sigaa_credential_save_pending {
-            return;
-        }
-
         let mut body = username.as_bytes().to_vec();
         body.push(0);
         body.extend_from_slice(self.sigaa_password.as_bytes());
@@ -4518,6 +4520,9 @@ impl App {
             self.sigaa_credential_save_pending = false;
             if response.status_code == 200 {
                 self.sigaa_credentials_saved = true;
+                self.sigaa_session_authenticated = false;
+                self.sigaa_meal_options_current = false;
+                self.render_sigaa_meal_options(cx);
                 self.sigaa_username = self.sigaa_username.trim().to_owned();
                 self.sigaa_password.clear();
                 self.ui
@@ -4587,6 +4592,13 @@ impl App {
 
     fn request_sigaa_meal_credentials(&mut self, cx: &mut Cx, confirm: bool) {
         if self.sigaa_meal_request_pending || self.sigaa_meal_credential_load_pending {
+            return;
+        }
+        if self.sigaa_credential_save_pending {
+            self.ui.widget(id!(sigaa_meal_status)).set_text(
+                cx,
+                "Aguarde o salvamento das credenciais SIGAA no Perfil.",
+            );
             return;
         }
         if self.sigaa_credential_status_pending {

@@ -99,8 +99,19 @@ pub fn parse_meal_options(html: &str) -> Result<Vec<MealOption>, SigaaMealParseE
         .select(&selector("body"))
         .next()
         .map(|body| normalize_text(&body.text().collect::<String>()))
-        .unwrap_or_default();
-    if body_text.contains("informar dias de comparecimento")
+        .unwrap_or_default()
+        .to_lowercase();
+    let submit_selector = selector("input[type='submit'], button[type='submit']");
+    let has_confirm = document.select(&submit_selector).any(|button| {
+        button
+            .value()
+            .attr("value")
+            .map(str::trim)
+            .is_some_and(|value| value.eq_ignore_ascii_case("confirmar"))
+            || normalize_text(&button.text().collect::<String>()) == "confirmar"
+    });
+    if has_confirm
+        && body_text.contains("informar dias de comparecimento")
         && (body_text.contains("nenhum") || body_text.contains("nenhuma"))
     {
         return Ok(Vec::new());
@@ -307,6 +318,12 @@ mod tests {
     fn accepts_a_confirmed_empty_cafeteria_page() {
         let html = "<html><body><h1>Informar Dias de Comparecimento</h1><p>Nenhum dia disponível</p><form><input type='submit' value='Confirmar'></form></body></html>";
         assert_eq!(parse_meal_options(html), Ok(Vec::new()));
+        assert_eq!(
+            parse_meal_options(
+                "<html><body><h1>Informar Dias de Comparecimento</h1><p>Nenhum dia disponível</p></body></html>"
+            ),
+            Err(SigaaMealParseError::MealOptionsPageNotFound)
+        );
     }
 
     #[test]
