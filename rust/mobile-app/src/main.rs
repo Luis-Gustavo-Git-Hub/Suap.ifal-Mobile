@@ -1108,6 +1108,7 @@ const SUAP_SUBJECT_MATERIALS_REQUEST_ID: u64 = 0x5355_4150_000e;
 const SUAP_SUBJECT_CLASSES_REQUEST_ID: u64 = 0x5355_4150_000f;
 const SUAP_DOCUMENT_DOWNLOAD_REQUEST_ID: u64 = 0x5355_4150_0010;
 const SUAP_BULLETIN_EXPORT_REQUEST_ID: u64 = 0x5355_4150_0011;
+const SUAP_DIAGNOSTIC_REQUEST_ID: u64 = 0x5355_4150_0012;
 const SIGAA_WEBVIEW_REQUEST_ID: u64 = 0x5349_4741_0001;
 const SIGAA_CREDENTIAL_SAVE_REQUEST_ID: u64 = 0x5349_4741_0002;
 const SIGAA_CREDENTIAL_STATUS_REQUEST_ID: u64 = 0x5349_4741_0003;
@@ -2663,6 +2664,8 @@ pub struct App {
     #[rust]
     login_flow: Option<LoginFlow>,
     #[rust]
+    suap_webview_login_pending: bool,
+    #[rust]
     login_username: String,
     #[rust]
     login_password: String,
@@ -3006,6 +3009,7 @@ impl App {
     fn advance_session_generation(&mut self) {
         self.account_generation = self.account_generation.wrapping_add(1);
         self.login_flow = None;
+        self.suap_webview_login_pending = false;
         self.profile_request_pending = false;
         self.bulletin_request_pending = false;
         self.schedule_request_pending = false;
@@ -4279,26 +4283,40 @@ impl App {
     }
 
     fn begin_saved_login(&mut self, cx: &mut Cx, username: String, password: String) {
+        let username = username.trim().to_owned();
         if username.is_empty() || !username.chars().all(|character| character.is_ascii_digit()) {
             self.set_profile_status(cx, "A matrícula salva é inválida. Atualize as credenciais.");
             return;
         }
-        self.login_username = username.trim().to_owned();
+        self.login_username = username;
+        self.record_suap_diagnostic(cx, "saved_credentials_loaded");
         self.set_cache_scope_for_registration(cx, &self.login_username.clone());
         self.advance_session_generation();
+        self.login_flow = None;
+        self.suap_webview_login_pending = true;
         self.login_password.clear();
+        self.profile_authenticated = false;
         self.profile_session_confirmed = false;
-        match LoginFlow::begin(self.login_username.clone(), password) {
-            Ok((flow, request)) => {
-                self.login_flow = Some(flow);
-                self.profile_authenticated = false;
-                self.profile_session_confirmed = false;
-                self.profile_request_pending = false;
-                self.set_profile_status(cx, "Conectando ao SUAP…");
-                self.send_auth_request(cx, request);
-            }
-            Err(error) => self.set_profile_status(cx, error.user_message()),
-        }
+        self.profile_request_pending = false;
+        self.demo_mode = false;
+
+        // Submit through the portal's real HTML form in WebView, as the legacy
+        // app does. This preserves hidden fields, JS validation, CAPTCHA and
+        // the same CookieManager session used by the native profile requests.
+        let mut secret = password.into_bytes();
+        let mut body = Vec::with_capacity(self.login_username.len() + secret.len() + 1);
+        body.extend_from_slice(self.login_username.as_bytes());
+        body.push(0);
+        body.extend_from_slice(&secret);
+        secret.fill(0);
+
+        let mut request = HttpRequest::new("suap-native://open-login".to_owned(), HttpMethod::POST);
+        request.set_body(body);
+        self.set_profile_status(cx, "Conectando ao SUAP pelo formulário oficial…");
+        cx.http_request(
+            scoped_request_id(SUAP_WEBVIEW_REQUEST_ID, self.account_generation),
+            request,
+        );
     }
 
     fn request_profile_data(&mut self, cx: &mut Cx) {
@@ -4309,6 +4327,7 @@ impl App {
             return;
         }
         self.profile_request_pending = true;
+        self.record_suap_diagnostic(cx, "profile_request_started");
         self.set_profile_status(cx, "Sessão confirmada. Carregando seu perfil…");
         let mut request = HttpRequest::new(
             format!("{SUAP_ORIGIN}/edu/aluno/{}/", self.login_username),
@@ -4328,6 +4347,7 @@ impl App {
     fn handle_profile_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
         self.profile_request_pending = false;
         if !(200..300).contains(&response.status_code) {
+            self.record_suap_diagnostic(cx, "profile_http_failed");
             self.set_profile_status(
                 cx,
                 "O SUAP não carregou o perfil. Seus dados anteriores foram mantidos.",
@@ -4340,6 +4360,7 @@ impl App {
         {
             self.profile_authenticated = false;
             self.profile_session_confirmed = false;
+            self.record_suap_diagnostic(cx, "profile_redirected_to_login");
             self.refresh_profile(cx);
             self.set_profile_status(
                 cx,
@@ -4361,6 +4382,7 @@ impl App {
                     .filter(char::is_ascii_digit)
                     .collect::<String>();
                 if profile_registration != login_registration {
+                    self.record_suap_diagnostic(cx, "profile_registration_mismatch");
                     self.profile_authenticated = false;
                     self.profile_session_confirmed = false;
                     self.student_profile = None;
@@ -4371,6 +4393,7 @@ impl App {
                     );
                     return;
                 }
+                self.record_suap_diagnostic(cx, "profile_validated");
                 self.student_profile = Some(profile);
                 self.profile_authenticated = true;
                 self.profile_session_confirmed = true;
@@ -4378,10 +4401,13 @@ impl App {
                 self.refresh_profile(cx);
                 self.set_profile_status(cx, "Perfil carregado do SUAP.");
             }
-            Err(_) => self.set_profile_status(
-                cx,
-                "O formato do perfil mudou. Os dados anteriores foram mantidos.",
-            ),
+            Err(_) => {
+                self.record_suap_diagnostic(cx, "profile_parse_failed");
+                self.set_profile_status(
+                    cx,
+                    "O formato do perfil mudou. Os dados anteriores foram mantidos.",
+                );
+            }
         }
     }
 
@@ -4943,7 +4969,11 @@ impl App {
             }
             return;
         }
-        if self.profile_authenticated || self.credential_load_pending || self.login_flow.is_some() {
+        if self.profile_authenticated
+            || self.credential_load_pending
+            || self.login_flow.is_some()
+            || self.suap_webview_login_pending
+        {
             return;
         }
         if self
@@ -4967,6 +4997,12 @@ impl App {
         {
             self.request_saved_credentials(cx);
         }
+    }
+
+    fn record_suap_diagnostic(&self, cx: &mut Cx, stage: &'static str) {
+        let request =
+            HttpRequest::new(format!("suap-native://diagnostic/{stage}"), HttpMethod::GET);
+        cx.http_request(LiveId(SUAP_DIAGNOSTIC_REQUEST_ID), request);
     }
 
     fn send_auth_request(&self, cx: &mut Cx, auth: AuthRequest) {
@@ -4998,6 +5034,7 @@ impl App {
 
     fn open_official_login(&mut self, cx: &mut Cx) {
         self.advance_session_generation();
+        self.suap_webview_login_pending = true;
         self.profile_authenticated = false;
         self.profile_session_confirmed = false;
         let request = HttpRequest::new("suap-native://open-login".to_owned(), HttpMethod::GET);
@@ -5466,7 +5503,9 @@ impl App {
                 } else if request_id == LiveId(SIGAA_MEALS_REQUEST_ID) {
                     self.handle_sigaa_meals_response(cx, response);
                 } else if self.is_current_suap_request(request_id, SUAP_WEBVIEW_REQUEST_ID) {
+                    self.suap_webview_login_pending = false;
                     if response.status_code == 200 {
+                        self.record_suap_diagnostic(cx, "webview_login_confirmed");
                         if self.login_username.is_empty() {
                             self.set_profile_status(
                                 cx,
@@ -5480,8 +5519,19 @@ impl App {
                             self.refresh_profile(cx);
                             self.request_profile_data(cx);
                         }
-                    } else {
+                    } else if response.status_code == 401 {
+                        self.record_suap_diagnostic(cx, "webview_credentials_rejected");
+                        self.set_profile_status(
+                            cx,
+                            "O SUAP recusou as credenciais. Revise matrícula e senha no Perfil.",
+                        );
+                    } else if response.status_code == 499 {
                         self.set_profile_status(cx, "A autenticação oficial foi cancelada.");
+                    } else {
+                        self.set_profile_status(
+                            cx,
+                            "O SUAP não confirmou a autenticação. Consulte o diagnóstico do app.",
+                        );
                     }
                 } else if request_id == LiveId(SIGAA_WEBVIEW_REQUEST_ID) {
                     self.sigaa_login_pending = false;
@@ -5532,6 +5582,13 @@ impl App {
                     self.ui
                         .widget(id!(profile_official_login_button))
                         .set_visible(cx, true);
+                } else if self.is_current_suap_request(request_id, SUAP_WEBVIEW_REQUEST_ID) {
+                    self.suap_webview_login_pending = false;
+                    self.login_flow = None;
+                    self.set_profile_status(
+                        cx,
+                        "Não foi possível abrir o login seguro do SUAP. Consulte o diagnóstico do app.",
+                    );
                 } else if self.is_current_suap_request(request_id, SUAP_PROFILE_REQUEST_ID) {
                     self.profile_request_pending = false;
                     self.set_profile_status(
@@ -5714,6 +5771,7 @@ impl App {
     fn handle_bulletin_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
         self.bulletin_request_pending = false;
         if !(200..300).contains(&response.status_code) {
+            self.record_suap_diagnostic(cx, "bulletin_http_failed");
             self.set_profile_status(cx, "O SUAP não conseguiu carregar o boletim.");
             return;
         }
@@ -5723,6 +5781,7 @@ impl App {
         {
             self.profile_authenticated = false;
             self.profile_session_confirmed = false;
+            self.record_suap_diagnostic(cx, "bulletin_redirected_to_login");
             self.set_profile_status(
                 cx,
                 "Sua sessão expirou. Salve as credenciais e role para conectar novamente.",
@@ -5732,6 +5791,7 @@ impl App {
         let html = response.get_string_body().unwrap_or_default();
         match suap_integrations::bulletin::parse_subjects(&html) {
             Ok(subjects) => {
+                self.record_suap_diagnostic(cx, "bulletin_parsed");
                 self.bulletin_metrics = suap_integrations::bulletin::parse_bulletin_metrics(&html);
                 self.bulletin_metrics_network_loaded = true;
                 if let (Some(sender), Some(scope)) = (&self.cache_sender, &self.cache_scope) {
@@ -5749,10 +5809,13 @@ impl App {
                 self.save_subjects_to_cache(&subjects);
                 self.set_profile_status(cx, "Dados acadêmicos atualizados do SUAP.");
             }
-            Err(_) => self.set_profile_status(
-                cx,
-                "O formato do boletim mudou. Os dados exibidos foram mantidos.",
-            ),
+            Err(_) => {
+                self.record_suap_diagnostic(cx, "bulletin_parse_failed");
+                self.set_profile_status(
+                    cx,
+                    "O formato do boletim mudou. Os dados exibidos foram mantidos.",
+                );
+            }
         }
     }
 

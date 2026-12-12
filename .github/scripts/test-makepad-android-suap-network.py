@@ -88,6 +88,82 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertIn('MakepadActivity$4.class', patched)
         self.assertLess(patched.index('MakepadActivity$3.class'), patched.index('MakepadActivity$4.class'))
 
+    def test_prd_documents_the_legacy_suap_login_and_redacted_diagnostics(self):
+        prd = (ROOT / "docs/PRD-RUST-MAKEPAD.md").read_text(encoding="utf-8")
+        self.assertIn("campos reais da página oficial", prd)
+        self.assertIn("CAPTCHA continua interativo", prd)
+        self.assertIn("Senha, matrícula, cookies, tokens e HTML não são gravados", prd)
+        self.assertIn("validação/parsing de perfil e boletim", prd)
+
+    def test_suap_request_ids_are_unique(self):
+        source = (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8")
+        request_ids = [
+            int(value, 16)
+            for value in __import__("re").findall(
+                r"const (?:SUAP|SIGAA)_[A-Z0-9_]+_REQUEST_ID: u64 = (0x[0-9a-fA-F_]+);",
+                source,
+            )
+        ]
+        self.assertEqual(len(request_ids), len(set(request_ids)))
+
+    def test_saved_suap_login_uses_the_legacy_form_and_safe_stage_diagnostics(self):
+        source = (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8")
+        login = source.split("    fn begin_saved_login(", 1)[1].split(
+            "    fn request_profile_data(", 1
+        )[0]
+        self.assertIn('"suap-native://open-login".to_owned()', login)
+        self.assertIn("request.set_body(body);", login)
+        self.assertIn("secret.fill(0);", login)
+        self.assertIn("self.suap_webview_login_pending = true;", login)
+        self.assertNotIn("LoginFlow::begin", login)
+        self.assertNotIn("send_auth_request", login)
+        self.assertIn("|| self.suap_webview_login_pending", source)
+        self.assertIn("fn record_suap_diagnostic", source)
+        self.assertIn('record_suap_diagnostic(cx, "profile_parse_failed")', source)
+        self.assertIn('record_suap_diagnostic(cx, "bulletin_parse_failed")', source)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            activity = root / "tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java"
+            activity.parent.mkdir(parents=True)
+            activity.write_text(ACTIVITY_STUB, encoding="utf-8")
+            PATCH.patch_activity(root)
+            patched = activity.read_text(encoding="utf-8")
+
+        self.assertIn("openSuapLoginWebView(id, metadataId, body)", patched)
+        self.assertIn("input[name=username],#id_username", patched)
+        self.assertIn("input[name=password],#id_password", patched)
+        self.assertIn("dispatchEvent(new Event('input'", patched)
+        self.assertIn("f.requestSubmit()", patched)
+        self.assertIn("f.submit()", patched)
+        self.assertIn("stage=captcha_detected", patched)
+        self.assertIn("overlay.setVisibility(View.INVISIBLE)", patched)
+        self.assertIn("stage=challenge_page_shown", patched)
+        self.assertIn("revealSuapLoginWebView()", patched)
+        self.assertIn("stage=credentials_rejected", patched)
+        self.assertIn("stage=bulletin_navigation", patched)
+        self.assertIn("stage=bulletin_loaded", patched)
+        self.assertIn("stage=http_complete", patched)
+        self.assertIn('"suap-native://diagnostic/"', patched)
+        self.assertIn("isAllowedSuapDiagnosticStage(stage)", patched)
+        self.assertIn("stage=credential_store_complete action=", patched)
+        self.assertIn('case "profile_parse_failed":', patched)
+        self.assertIn('case "bulletin_parse_failed":', patched)
+        self.assertIn("safeSuapRoute(url)", patched)
+        diagnostic_lines = [line for line in patched.splitlines() if "appendDiagnostic(" in line]
+        self.assertGreaterEqual(len(diagnostic_lines), 15)
+        for line in diagnostic_lines:
+            for sensitive in (
+                "loginUsername",
+                "loginPassword",
+                "getCookie(",
+                "getBody()",
+                "document.documentElement",
+                "cookie=",
+                "password=",
+            ):
+                self.assertNotIn(sensitive, line)
+
     def test_profile_control_finder_targets_inputs_and_save_button(self):
         width, height, channels = 120, 240, 3
         pixels = bytearray([244, 246, 248] * width * height)
@@ -364,7 +440,13 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertIn("form[action*", patched)
         self.assertIn('title.setText("Sessão SUAP reconhecida")', patched)
         self.assertIn('close.setText("Concluir")', patched)
-        self.assertNotIn("completeSuapLogin(true);", patched)
+        self.assertIn('completeSuapLogin(true);', patched)
+        auto_completion = patched.split("if (suapLoginCredentialsProvided) {", 1)[1].split(
+            "} else {", 1
+        )[0]
+        manual_completion = patched.split('title.setText("Sessão SUAP reconhecida")', 1)[1]
+        self.assertIn("completeSuapLogin(true);", auto_completion)
+        self.assertNotIn("completeSuapLogin(true);", manual_completion)
 
     def test_sigaa_login_uses_an_isolated_official_origin_and_session_result(self):
         with tempfile.TemporaryDirectory() as temporary:
