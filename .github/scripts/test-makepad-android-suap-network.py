@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Regression checks for the generated Android SUAP adapter patch."""
+
+import importlib.util
+import tempfile
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+PATCH_PATH = ROOT / ".github/scripts/patch-makepad-android-suap-network.py"
+SPEC = importlib.util.spec_from_file_location("suap_network_patch", PATCH_PATH)
+PATCH = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(PATCH)
+
+VALIDATOR_PATH = ROOT / ".github/scripts/validate-makepad-screenshots.py"
+VALIDATOR_SPEC = importlib.util.spec_from_file_location("makepad_screenshot_checks", VALIDATOR_PATH)
+VALIDATOR = importlib.util.module_from_spec(VALIDATOR_SPEC)
+VALIDATOR_SPEC.loader.exec_module(VALIDATOR)
+
+
+ACTIVITY_STUB = """import android.widget.LinearLayout;
+class MakepadActivity {
+    private MakepadSurface view;
+    public void onCreate() {
+        ResizingLayout layout = new ResizingLayout(this);
+        layout.addView(view);
+        setContentView(layout);
+    }
+    public void requestHttp(long id, long metadataId, String url, String method, String headers, byte[] body) {}
+    public void openWebSocket() {}
+    public void onBackPressed() {
+        super.onBackPressed();
+        MakepadNative.onBackPressed();
+    }
+    protected void onDestroy() {
+        super.onDestroy();
+        MakepadNative.activityOnDestroy();
+    }
+}
+"""
+
+
+class AndroidAdapterPatchTests(unittest.TestCase):
+    def test_profile_control_finder_targets_inputs_and_save_button(self):
+        width, height, channels = 120, 240, 3
+        pixels = bytearray([244, 246, 248] * width * height)
+
+        def fill_rectangle(x_start, y_start, x_end, y_end, color):
+            for y in range(y_start, y_end):
+                for x in range(x_start, x_end):
+                    offset = (y * width + x) * channels
+                    pixels[offset : offset + channels] = bytes(color)
+
+        fill_rectangle(8, 60, 112, 80, (191, 191, 191))
+        fill_rectangle(8, 105, 112, 125, (191, 191, 191))
+        fill_rectangle(8, 150, 112, 170, (0, 91, 150))
+
+        self.assertEqual(
+            VALIDATOR.find_profile_credential_controls_from_pixels(
+                width, height, channels, pixels
+            ),
+            (60, 69, 60, 114, 60, 159),
+        )
+
+    def test_profile_save_action_does_not_start_suap_authentication(self):
+        source = (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8")
+        save_action = source.split("    fn save_credentials(", 1)[1].split(
+            "    fn request_saved_credentials(", 1
+        )[0]
+        self.assertIn("suap-native://credentials/save", save_action)
+        self.assertNotIn("LoginFlow::begin", save_action)
+        self.assertNotIn("send_auth_request", save_action)
+        self.assertNotIn("SUAP_ORIGIN", save_action)
+        save_response = source.split(
+            "request_id == LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID)", 1
+        )[1].split(
+            "else if request_id == LiveId(SUAP_CREDENTIAL_LOAD_REQUEST_ID)", 1
+        )[0]
+        self.assertNotIn("start_pending_profile_login(cx)", save_response)
+        self.assertIn("self.profile_scroll_pending = false;", save_response)
+
+    def test_credentials_are_keystore_encrypted_and_local_only(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            activity = root / "tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java"
+            activity.parent.mkdir(parents=True)
+            activity.write_text(ACTIVITY_STUB, encoding="utf-8")
+
+            PATCH.patch_activity(root)
+            patched = activity.read_text(encoding="utf-8")
+
+        self.assertIn('Cipher.getInstance("AES/GCM/NoPadding")', patched)
+        self.assertIn('KeyStore.getInstance("AndroidKeyStore")', patched)
+        self.assertIn('new File(getFilesDir(), "suap_secure")', patched)
+        self.assertIn('"suap-native://credentials/save".equals(url)', patched)
+        self.assertIn('"suap-native://credentials/load".equals(url)', patched)
+        self.assertIn("Os.rename(temporary.getAbsolutePath(), destination.getAbsolutePath())", patched)
+        self.assertNotIn("class SuapLocalResponse", patched)
+        self.assertLess(
+            patched.index("handleSuapCredentialsRequest(id, metadataId, url, body)"),
+            patched.index("new MakepadNetwork()"),
+        )
+        self.assertNotIn("Log.", patched[patched.index("private void handleSuapCredentialsRequest"):])
+
+    def test_rust_cache_uses_android_private_database_directory(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            activity = root / "tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java"
+            activity.parent.mkdir(parents=True)
+            activity.write_text(ACTIVITY_STUB, encoding="utf-8")
+
+            PATCH.patch_activity(root)
+            patched = activity.read_text(encoding="utf-8")
+
+        path_handler = patched.split('if ("suap-native://storage/path".equals(url))', 1)[1].split(
+            'if (url != null && url.startsWith("suap-native://credentials/")', 1
+        )[0]
+        self.assertIn('getDatabasePath("suap-mobile-cache.sqlite")', path_handler)
+        self.assertIn("private database directory unavailable", path_handler)
+        self.assertIn("Arrays.fill(path, (byte) 0)", path_handler)
+        self.assertLess(patched.index('if ("suap-native://storage/path"'), patched.index("new MakepadNetwork()"))
+
+    def test_document_download_is_scoped_validated_and_saved_to_downloads(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            activity = root / "tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java"
+            activity.parent.mkdir(parents=True)
+            activity.write_text(ACTIVITY_STUB, encoding="utf-8")
+
+            PATCH.patch_activity(root)
+            patched = activity.read_text(encoding="utf-8")
+
+        self.assertIn('"suap-native://documents/download".equals(url)', patched)
+        self.assertIn("import java.net.URL;", patched)
+        self.assertIn('"https".equalsIgnoreCase(url.getProtocol())', patched)
+        self.assertIn('"suap.ifal.edu.br".equalsIgnoreCase(url.getHost())', patched)
+        self.assertIn("MediaStore.Downloads.EXTERNAL_CONTENT_URI", patched)
+        self.assertIn('Environment.DIRECTORY_DOWNLOADS + "/SUAP"', patched)
+        self.assertIn("MediaStore.MediaColumns.IS_PENDING", patched)
+        self.assertIn("fileBytes.length > 52428800", patched)
+        self.assertIn("hasPdfHeader(fileBytes)", patched)
+        self.assertIn("Intent.ACTION_VIEW", patched)
+        self.assertIn("safe.lastIndexOf('\\\\')", patched)
+        self.assertNotIn("Log.", patched[patched.index("handleSuapDocumentDownloadRequest"):])
+
+        rust_source = (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8")
+        helper = rust_source.split("fn suap_document_download_payload(", 1)[1].split(
+            "\nfn subject_classes_content", 1
+        )[0]
+        self.assertIn("is_official_suap_url(url)", helper)
+        self.assertIn(r"url.contains(['\r', '\n', '\0'])", helper)
+        self.assertIn("payload.push(0)", helper)
+
+    def test_bulletin_pdf_export_is_written_and_opened_from_downloads(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            activity = root / "tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java"
+            activity.parent.mkdir(parents=True)
+            activity.write_text(ACTIVITY_STUB, encoding="utf-8")
+
+            PATCH.patch_activity(root)
+            patched = activity.read_text(encoding="utf-8")
+
+        self.assertIn('"suap-native://documents/export-bulletin".equals(url)', patched)
+        self.assertIn("import android.graphics.pdf.PdfDocument;", patched)
+        self.assertIn("new android.graphics.pdf.PdfDocument()", patched)
+        self.assertIn("bodyPaint.breakText", patched)
+        self.assertIn('"application/pdf"', patched)
+        self.assertIn('Environment.DIRECTORY_DOWNLOADS + "/SUAP"', patched)
+        self.assertIn("openDownloadedFile(exportedPdf, \"application/pdf\")", patched)
+        self.assertIn("document.close()", patched)
+        self.assertNotIn("Log.", patched[patched.index("handleSuapBulletinExportRequest"):])
+
+    def test_notice_attachment_label_uses_runtime_visibility_not_live_field(self):
+        source = (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8")
+        selector = source.split(
+            "notice_attachment_selection = <Label> {", 1
+        )[1].split("\n                            }", 1)[0]
+        self.assertNotIn("visible:", selector)
+
+    def test_passive_schedule_and_notice_renders_do_not_fetch_documents(self):
+        source = (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8")
+        schedule = source.split("    fn render_schedule(", 1)[1].split(
+            "    fn step_subject_selection(", 1
+        )[0]
+        notices = source.split("    fn render_notices(", 1)[1].split(
+            "    fn render_notice_detail(", 1
+        )[0]
+        materials = source.split("    fn render_subject_materials(", 1)[1].split(
+            "    fn step_material_selection(", 1
+        )[0]
+        self.assertNotIn("fetch_notice_detail", schedule)
+        self.assertNotIn("fetch_subject_materials", schedule)
+        self.assertNotIn("fetch_subject_classes", schedule)
+        self.assertNotIn("fetch_notice_detail", notices)
+        self.assertNotIn("fetch_subject_materials", materials)
+        self.assertNotIn("fetch_subject_classes", materials)
+
+    def test_android_smoke_resets_profile_scroll_before_measuring_it(self):
+        script = (ROOT / ".github/scripts/makepad-android-smoke.sh").read_text(
+            encoding="utf-8"
+        )
+        reset = script.index('for reset_attempt in $(seq 1 3); do')
+        baseline = script.index('profile_entry_screen="$workspace/artifacts/')
+        swipe_check = script.index('--check-scroll "$profile_entry_screen"')
+        self.assertLess(reset, baseline)
+        self.assertLess(baseline, swipe_check)
+        self.assertIn(
+            'adb_input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600',
+            script[reset:baseline],
+        )
+
+    def test_webview_stays_open_until_login_is_explicitly_completed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            activity = root / "tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java"
+            activity.parent.mkdir(parents=True)
+            activity.write_text(ACTIVITY_STUB, encoding="utf-8")
+
+            PATCH.patch_activity(root)
+            patched = activity.read_text(encoding="utf-8")
+
+        self.assertIn("completeSuapLogin(suapLoginAuthenticated)", patched)
+        self.assertIn("accounts/logout", patched)
+        self.assertIn("form[action*", patched)
+        self.assertIn('title.setText("Sessão SUAP reconhecida")', patched)
+        self.assertIn('close.setText("Concluir")', patched)
+        self.assertNotIn("completeSuapLogin(true);", patched)
+
+
+if __name__ == "__main__":
+    unittest.main()

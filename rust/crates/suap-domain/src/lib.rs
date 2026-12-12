@@ -165,6 +165,113 @@ pub struct Subject {
     pub is_favorite: bool,
 }
 
+/// Totais globais exibidos no rodapé do boletim do SUAP.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct BulletinMetrics {
+    pub global_frequency: Option<String>,
+    pub global_absences: Option<String>,
+    pub total_classes: Option<String>,
+    pub passed_classes: Option<String>,
+    pub student_average: Option<String>,
+    pub class_average: Option<String>,
+}
+
+/// Aula exibida na grade semanal do SUAP.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ScheduleEntry {
+    pub id: String,
+    pub day_of_week: String,
+    pub time_slot: String,
+    pub shift: String,
+    pub subject_code: String,
+    pub subject_name: String,
+    pub teacher: String,
+    pub room: String,
+}
+
+/// Diário vinculado à grade de aulas do estudante.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct DiaryEntry {
+    pub code: String,
+    pub component: String,
+    pub teacher: String,
+    pub room: String,
+    pub schedule_code: String,
+}
+
+/// A student-edited local contact for a teacher discovered in SUAP data.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct TeacherContact {
+    pub name: String,
+    pub email: String,
+}
+
+/// A downloadable document linked from a SUAP discipline page.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct SubjectMaterial {
+    pub title: String,
+    pub url: String,
+    pub date: String,
+}
+
+/// A lesson row from the history tab of a SUAP discipline page.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct SubjectClassEntry {
+    pub id: String,
+    pub date: String,
+    pub stage: String,
+    pub class_count: String,
+    pub absences: String,
+    pub content: String,
+    pub teacher: String,
+}
+
+/// Mensagem recebida na caixa de avisos do SUAP.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Notice {
+    pub id: String,
+    pub sender: String,
+    pub subject: String,
+    pub date: String,
+    pub is_read: bool,
+    pub detail_url: String,
+}
+
+/// File linked from a SUAP notice detail page.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct NoticeAttachment {
+    pub name: String,
+    pub url: String,
+}
+
+/// Full message body and official attachments loaded on explicit user action.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct NoticeDetail {
+    pub content: String,
+    pub attachments: Vec<NoticeAttachment>,
+}
+
+/// Avaliação acadêmica extraída do calendário oficial do SUAP.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct EvaluationEntry {
+    pub id: String,
+    pub subject_name: String,
+    pub title: String,
+    pub date: String,
+    pub time_or_detail: String,
+}
+
+/// Evento institucional exibido no calendário acadêmico do SUAP.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct AcademicEvent {
+    pub id: String,
+    pub date_info: String,
+    pub description: String,
+    /// Datas em formato ISO 8601 (`AAAA-MM-DD`) para ordenação local.
+    pub start_date: String,
+    pub end_date: String,
+}
+
 /// Merges a refreshed bulletin with locally stored subject state.
 ///
 /// An empty response is treated as an invalid/unknown refresh and keeps the

@@ -17,7 +17,47 @@ if [ -z "$arm64_library" ]; then
   unzip -Z1 "$apk_path" | grep '^lib/' || true
   exit 1
 fi
-page_size="$(adb shell getconf PAGE_SIZE | tr -d '\r')"
+adb start-server >/dev/null 2>&1 || true
+adb_device_ready=false
+for attempt in $(seq 1 60); do
+  adb_state="$(adb get-state 2>/dev/null || true)"
+  if [ "$adb_state" = "device" ]; then
+    boot_completed="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+    if [ "$boot_completed" = "1" ]; then
+      adb_device_ready=true
+      break
+    fi
+  fi
+  echo "Waiting for Android emulator ADB and boot completion ($attempt/60)."
+  adb start-server >/dev/null 2>&1 || true
+  sleep 2
+done
+if [ "$adb_device_ready" != true ]; then
+  echo "Android emulator did not become ready through ADB."
+  adb devices -l || true
+  exit 1
+fi
+adb_shell_retry() {
+  local attempt output status
+  for attempt in $(seq 1 5); do
+    if output="$(adb shell "$@" 2>&1)"; then
+      printf '%s\n' "$output"
+      return 0
+    else
+      status=$?
+    fi
+    if [[ "$output" != *"Broken pipe"* && "$output" != *"cannot connect to daemon"* && "$output" != *"device offline"* ]]; then
+      printf '%s\n' "$output" >&2
+      return "$status"
+    fi
+    echo "ADB transport failed; restarting the server ($attempt/5)." >&2
+    adb start-server >/dev/null 2>&1 || true
+    sleep 2
+  done
+  echo "ADB shell did not recover after 5 retries." >&2
+  return 1
+}
+page_size="$(adb_shell_retry getconf PAGE_SIZE | tr -d '\r')"
 if [ "$page_size" != "16384" ]; then
   echo "Expected a 16 KB Android emulator, but getconf PAGE_SIZE returned '$page_size'."
   exit 1
@@ -37,7 +77,8 @@ done
 
 echo "Installing aligned release APK: $apk_path"
 sha256sum "$apk_path"
-adb install "$apk_path"
+source "$workspace/.github/scripts/adb-install-retry.sh"
+adb_install_retry emulator-5554 "$apk_path"
 adb logcat -b all -c
 manifest_path="$workspace/rust/mobile-app/artifacts/AndroidManifest.xml"
 echo "Generated manifest launcher entry:"
@@ -74,10 +115,14 @@ printf '%s\n' "$resolver_output"
 echo "Installed activity records:"
 adb shell dumpsys package "$app_id" | grep -E -C 2 'Activity|MAIN|LAUNCHER|MakepadApp' | head -n 80 || true
 
-resolved_activity="$(printf '%s\n' "$resolver_output" | grep -E '^[[:alnum:]_.]+/[[:alnum:]_.$]+' | tail -n 1 | tr -d '\r')"
+resolved_activity="$(python3 "$workspace/.github/scripts/resolve-makepad-launcher.py" \
+  "$manifest_path" "$app_id" "$resolver_output" 2>/dev/null || true)"
 if [ -z "$resolved_activity" ]; then
-  echo "Package Manager did not return a launchable activity for $app_id."
+  echo "No exported launcher activity was found in the generated manifest."
   exit 1
+fi
+if ! grep -Fq "$resolved_activity" <<<"$resolver_output"; then
+  echo "Package Manager omitted the launcher resolution; using the exported MAIN/LAUNCHER activity from the verified manifest: $resolved_activity"
 fi
 
 mkdir -p "$workspace/artifacts"
@@ -87,6 +132,34 @@ live_log_path="$workspace/artifacts/android-logcat-live.txt"
 adb logcat -b all -v threadtime > "$live_log_path" 2>&1 &
 logcat_pid=$!
 trap 'kill "$logcat_pid" 2>/dev/null || true; wait "$logcat_pid" 2>/dev/null || true' EXIT
+
+adb_input() {
+  local attempt output status
+  for attempt in $(seq 1 10); do
+    if output="$(adb shell input "$@" 2>&1)"; then
+      if [ -n "$output" ]; then
+        printf '%s\n' "$output"
+      fi
+      return 0
+    else
+      status=$?
+    fi
+    if [[ "$output" == *"Broken pipe"* || "$output" == *"cannot connect to daemon"* || "$output" == *"device offline"* ]]; then
+      echo "ADB transport failed during input; restarting the server ($attempt/10)." >&2
+      adb start-server >/dev/null 2>&1 || true
+      sleep 2
+      continue
+    fi
+    if [[ "$output" != *"Can't find service: input"* ]]; then
+      printf '%s\n' "$output" >&2
+      return "$status"
+    fi
+    echo "Android input service unavailable; retry $attempt/10." >&2
+    sleep 1
+  done
+  echo "Android input service did not recover after 10 retries." >&2
+  return 1
+}
 
 capture_exit_info() {
   echo "App process after failed foreground check:"
@@ -189,7 +262,7 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   for tab in 1 2 3 4; do
     assert_app_foreground "before tapping tab $tab" || exit 1
     tab_x=$(((2 * tab + 1) * screen_width / 10))
-    adb shell input tap "$tab_x" "$tab_y"
+    adb_input tap "$tab_x" "$tab_y"
     sleep 1
     assert_app_foreground "after tapping tab $tab" || exit 1
     capture_screen "$workspace/artifacts/suap-makepad-tab-$tab.png"
@@ -206,15 +279,29 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   scroll_start_y=$((screen_height * 4 / 5))
   scroll_end_y=$((screen_height * 2 / 5))
   profile_scrolled_screen="$workspace/artifacts/suap-makepad-profile-scrolled.png"
-  adb shell input swipe "$scroll_x" "$scroll_start_y" "$scroll_x" "$scroll_end_y" 600
-  sleep 1
-  capture_screen "$profile_scrolled_screen"
-  python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
-    --check-scroll "$workspace/artifacts/suap-makepad-tab-4.png" "$profile_scrolled_screen"
-  adb shell input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
+  scroll_validated=false
+  scroll_validation_error=""
+  for attempt in $(seq 1 3); do
+    adb_input swipe "$scroll_x" "$scroll_start_y" "$scroll_x" "$scroll_end_y" 600
+    sleep 1
+    capture_screen "$profile_scrolled_screen"
+    if scroll_output="$(python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+      --check-scroll "$workspace/artifacts/suap-makepad-tab-4.png" "$profile_scrolled_screen" 2>&1)"; then
+      echo "$scroll_output"
+      scroll_validated=true
+      break
+    fi
+    scroll_validation_error="$scroll_output"
+    echo "Profile scroll did not move enough content; retrying gesture ($attempt/3)." >&2
+  done
+  if [ "$scroll_validated" != true ]; then
+    echo "$scroll_validation_error" >&2
+    exit 1
+  fi
+  adb_input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
   sleep 1
   capture_screen "$workspace/artifacts/suap-makepad-tab-4.png"
-  adb shell input tap "$privacy_x" "$privacy_y"
+  adb_input tap "$privacy_x" "$privacy_y"
   sleep 1
   profile_private_screen="$workspace/artifacts/suap-makepad-profile-private.png"
   capture_screen "$profile_private_screen"
@@ -223,7 +310,7 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
 
   assert_app_foreground "before returning to the dashboard" || exit 1
   home_tab_x=$((screen_width / 10))
-  adb shell input tap "$home_tab_x" "$tab_y"
+  adb_input tap "$home_tab_x" "$tab_y"
   sleep 1
   capture_screen "$workspace/artifacts/suap-makepad-tab-0.png"
 
@@ -235,35 +322,81 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
     "$workspace/artifacts/suap-makepad-tab-3.png" \
     "$workspace/artifacts/suap-makepad-tab-4.png"
 
-  # Exercise both sign-in entry points. The Profile action must return to the
-  # dashboard and reveal the same login form as the home account card.
+  # The dashboard shortcut opens Profile, where credentials are stored.
   connect_account_x=$((screen_width - (70 * density / 160)))
   connect_account_y=$((190 * density / 160))
-  adb shell input tap "$connect_account_x" "$connect_account_y"
+  adb_input tap "$connect_account_x" "$connect_account_y"
   sleep 1
-  login_form_screen="$workspace/artifacts/suap-makepad-login-form.png"
-  capture_screen "$login_form_screen"
+  assert_app_foreground "after opening Profile from the dashboard" || exit 1
+  # Profile may retain the position visited in the earlier tab smoke. Return
+  # to the top before taking the baseline screenshot for the scroll check.
+  for reset_attempt in $(seq 1 3); do
+    adb_input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
+    sleep 1
+  done
+  assert_app_foreground "while resetting Profile to the top" || exit 1
+  profile_entry_screen="$workspace/artifacts/suap-makepad-profile-entry.png"
+  capture_screen "$profile_entry_screen"
   python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
-    --check-login-form "$initial_screen" "$login_form_screen"
+    --check-profile-entry "$initial_screen" "$profile_entry_screen"
 
-  profile_tab_x=$((9 * screen_width / 10))
-  adb shell input tap "$profile_tab_x" "$tab_y"
+  adb_input swipe "$scroll_x" "$scroll_start_y" "$scroll_x" "$scroll_end_y" 600
   sleep 1
-  profile_login_x=$((screen_width - (51 * density / 160)))
-  profile_login_y=$((160 * density / 160))
-  adb shell input tap "$profile_login_x" "$profile_login_y"
-  sleep 1
-  profile_login_screen="$workspace/artifacts/suap-makepad-profile-login-form.png"
-  capture_screen "$profile_login_screen"
+  profile_credentials_screen="$workspace/artifacts/suap-makepad-profile-credentials.png"
+  capture_screen "$profile_credentials_screen"
   python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
-    --check-equivalent "$login_form_screen" "$profile_login_screen"
+    --check-scroll "$profile_entry_screen" "$profile_credentials_screen"
 
-  # Verify login UI after navigation, since Android 15's small x86_64 AVD can
-  # reclaim Makepad while tearing down the embedded Chromium/WebView process.
-  # The overlay itself is still checked; low-memory reclamation after closing
-  # it is reported without invalidating the navigation screenshots above.
-  verification_y=$((420 * density / 160))
-  adb shell input tap "$((screen_width / 2))" "$verification_y"
+  # Continue through Profile until its credential inputs and save button
+  # are visible. The synthetic values are never submitted to SUAP.
+  credential_controls_found=false
+  credential_control_error=""
+  for attempt in $(seq 1 3); do
+    if credential_controls="$(python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+      --find-profile-credential-controls "$profile_credentials_screen" 2>&1)"; then
+      credential_controls_found=true
+      break
+    fi
+    credential_control_error="$credential_controls"
+    if [ "$attempt" -lt 3 ]; then
+      adb_input swipe "$scroll_x" "$scroll_start_y" "$scroll_x" "$scroll_end_y" 600
+      sleep 1
+      assert_app_foreground "while scrolling to Profile credentials" || exit 1
+      capture_screen "$profile_credentials_screen"
+    fi
+  done
+  if [ "$credential_controls_found" != true ]; then
+    echo "$credential_control_error" >&2
+    echo "Profile credential controls remained outside the visible area after three swipes." >&2
+    exit 1
+  fi
+
+  # Test the official portal button before writing synthetic credentials. The
+  # CTA sits below the form, so detect its position from the screenshot and
+  # scroll to it instead of tapping a fixed screen coordinate.
+  official_login_found=false
+  official_login_error=""
+  for attempt in $(seq 1 3); do
+    if official_login_controls="$(python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+      --find-profile-official-login "$profile_credentials_screen" 2>&1)"; then
+      official_login_found=true
+      break
+    fi
+    official_login_error="$official_login_controls"
+    if [ "$attempt" -lt 3 ]; then
+      adb_input swipe "$scroll_x" "$scroll_start_y" "$scroll_x" "$scroll_end_y" 600
+      sleep 1
+      assert_app_foreground "while scrolling to the official login action" || exit 1
+      capture_screen "$profile_credentials_screen"
+    fi
+  done
+  if [ "$official_login_found" != true ]; then
+    echo "$official_login_error" >&2
+    echo "The official SUAP action remained outside the visible Profile area after three swipes." >&2
+    exit 1
+  fi
+  read -r official_login_x official_login_y <<< "$official_login_controls"
+  adb_input tap "$official_login_x" "$official_login_y"
   sleep 2
   verification_screen="$workspace/artifacts/suap-makepad-login-webview.png"
   capture_screen "$verification_screen"
@@ -271,16 +404,61 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
     --check-login-webview "$verification_screen"
   close_x=$((screen_width * 88 / 100))
   close_y=$((52 * density / 160))
-  adb shell input tap "$close_x" "$close_y"
+  adb_input tap "$close_x" "$close_y"
   sleep 1
-  if ! assert_app_foreground "after closing SUAP login WebView"; then
-    if grep -Fq 'reason=3 (LOW_MEMORY)' "$workspace/artifacts/android-exit-info.txt"; then
-      echo "The emulator reclaimed the app for low memory while closing WebView; profile and tab checks already passed."
-      echo "The Android emulator reclaimed the app for LOW_MEMORY while closing the login WebView. Dashboard, profile, profile scrolling, privacy, and tab screenshots completed before opening WebView." >> "$smoke_notes_path"
-    else
-      exit 1
+  assert_app_foreground "after closing SUAP login WebView" || exit 1
+
+  # Return to the form before entering the synthetic local-storage values.
+  credential_controls_found=false
+  credential_control_error=""
+  for attempt in $(seq 1 3); do
+    if credential_controls="$(python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+      --find-profile-credential-controls "$profile_credentials_screen" 2>&1)"; then
+      credential_controls_found=true
+      break
     fi
+    credential_control_error="$credential_controls"
+    if [ "$attempt" -lt 3 ]; then
+      adb_input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
+      sleep 1
+      assert_app_foreground "while returning to Profile credentials" || exit 1
+      capture_screen "$profile_credentials_screen"
+    fi
+  done
+  if [ "$credential_controls_found" != true ]; then
+    echo "$credential_control_error" >&2
+    echo "Profile credential controls did not return to view after closing the official portal." >&2
+    exit 1
   fi
+  read -r username_x username_y password_x password_y save_x save_y <<< "$credential_controls"
+  echo "Detected Profile credential controls at y=$username_y,$password_y,$save_y."
+  adb_input tap "$username_x" "$username_y"
+  adb_input text "123456"
+  adb_input tap "$password_x" "$password_y"
+  adb_input text "ciFakeSUAPPassword"
+  adb_input keyevent KEYCODE_BACK
+  sleep 1
+  adb_input tap "$save_x" "$save_y"
+  sleep 2
+  assert_app_foreground "after saving Profile credentials" || exit 1
+  profile_credentials_saved_screen="$workspace/artifacts/suap-makepad-profile-credentials-saved.png"
+  capture_screen "$profile_credentials_saved_screen"
+  python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+    --check-profile-credentials-saved "$profile_credentials_screen" "$profile_credentials_saved_screen"
+
+  # Restart and verify that the Keystore-encrypted credential record is still
+  # readable. Do not scroll after restart: this checks persistence without
+  # submitting the synthetic test password to the official service.
+  adb shell am force-stop "$app_id"
+  timeout 30s adb shell am start -W -n "$resolved_activity"
+  sleep 2
+  adb_input tap "$((9 * screen_width / 10))" "$tab_y"
+  sleep 2
+  profile_credentials_restored_screen="$workspace/artifacts/suap-makepad-profile-credentials-restored.png"
+  capture_screen "$profile_credentials_restored_screen"
+  python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+    --check-profile-credentials-saved "$profile_entry_screen" "$profile_credentials_restored_screen"
+  adb shell pm clear "$app_id" >/dev/null
 
   kill "$logcat_pid" 2>/dev/null || true
   wait "$logcat_pid" 2>/dev/null || true

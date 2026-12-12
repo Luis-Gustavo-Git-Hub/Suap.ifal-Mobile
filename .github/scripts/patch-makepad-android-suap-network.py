@@ -27,7 +27,12 @@ def patch_activity(root):
         source,
         "import android.widget.LinearLayout;\n",
         "import android.widget.LinearLayout;\n"
+        "import android.graphics.pdf.PdfDocument;\n"
         "import android.net.Uri;\n"
+        "import android.content.ContentValues;\n"
+        "import android.content.Intent;\n"
+        "import android.os.Environment;\n"
+        "import android.provider.MediaStore;\n"
         "import android.view.Gravity;\n"
         "import android.view.ViewGroup;\n"
         "import android.webkit.CookieManager;\n"
@@ -37,7 +42,21 @@ def patch_activity(root):
         "import android.webkit.WebViewClient;\n"
         "import android.widget.Button;\n"
         "import android.widget.FrameLayout;\n"
-        "import android.widget.TextView;\n",
+        "import android.widget.TextView;\n"
+        "import android.security.keystore.KeyGenParameterSpec;\n"
+        "import android.security.keystore.KeyProperties;\n"
+        "import android.system.Os;\n"
+        "import java.io.FileInputStream;\n"
+        "import java.io.OutputStream;\n"
+        "import java.net.URL;\n"
+        "import java.nio.ByteBuffer;\n"
+        "import java.nio.charset.StandardCharsets;\n"
+        "import java.security.KeyStore;\n"
+        "import java.util.Arrays;\n"
+        "import javax.crypto.Cipher;\n"
+        "import javax.crypto.KeyGenerator;\n"
+        "import javax.crypto.SecretKey;\n"
+        "import javax.crypto.spec.GCMParameterSpec;\n",
         "native SUAP WebView imports",
     )
     source = replace_once(
@@ -47,6 +66,7 @@ def patch_activity(root):
         "    private FrameLayout activityRoot;\n"
         "    private WebView suapLoginWebView;\n"
         "    private View suapLoginOverlay;\n"
+        "    private boolean suapLoginAuthenticated;\n"
         "    private long suapLoginRequestId;\n"
         "    private long suapLoginMetadataId;\n",
         "native SUAP WebView state",
@@ -66,6 +86,35 @@ def patch_activity(root):
     )
 
     request_method = r'''public void requestHttp(long id, long metadataId, String url, String method, String headers, byte[] body) {
+        if ("suap-native://storage/path".equals(url)) {
+            CompletableFuture.supplyAsync(() -> {
+                File databaseFile = getDatabasePath("suap-mobile-cache.sqlite");
+                File databaseDirectory = databaseFile.getParentFile();
+                if (databaseDirectory == null || (!databaseDirectory.exists() && !databaseDirectory.mkdirs())) {
+                    throw new IllegalStateException("private database directory unavailable");
+                }
+                return databaseFile.getAbsolutePath().getBytes(StandardCharsets.UTF_8);
+            }).thenAccept(path -> runOnUiThread(() -> {
+                MakepadNative.onHttpResponse(id, metadataId, 200, "", path);
+                Arrays.fill(path, (byte) 0);
+            })).exceptionally(error -> {
+                runOnUiThread(() -> MakepadNative.onHttpRequestError(id, metadataId, "private database unavailable"));
+                return null;
+            });
+            return;
+        }
+        if (url != null && url.startsWith("suap-native://credentials/")) {
+            handleSuapCredentialsRequest(id, metadataId, url, body);
+            return;
+        }
+        if ("suap-native://documents/download".equals(url)) {
+            handleSuapDocumentDownloadRequest(id, metadataId, body);
+            return;
+        }
+        if ("suap-native://documents/export-bulletin".equals(url)) {
+            handleSuapBulletinExportRequest(id, metadataId, body);
+            return;
+        }
         if ("suap-native://open-login".equals(url)) {
             openSuapLoginWebView(id, metadataId);
             return;
@@ -85,6 +134,425 @@ def patch_activity(root):
         }
     }
 
+    private void handleSuapDocumentDownloadRequest(long id, long metadataId, byte[] requestBody) {
+        byte[] copiedBody = requestBody == null ? new byte[0] : requestBody.clone();
+        if (requestBody != null) {
+            Arrays.fill(requestBody, (byte) 0);
+        }
+        CompletableFuture.supplyAsync(() -> {
+            byte[] fileBytes = null;
+            Uri savedUri = null;
+            try {
+                int separator = -1;
+                for (int index = 0; index < copiedBody.length; index++) {
+                    if (copiedBody[index] == 0) {
+                        separator = index;
+                        break;
+                    }
+                }
+                if (separator <= 0 || separator == copiedBody.length - 1) {
+                    return android.util.Pair.create(400, "Arquivo inválido".getBytes(StandardCharsets.UTF_8));
+                }
+                String documentUrl = new String(copiedBody, 0, separator, StandardCharsets.UTF_8);
+                String requestedName = new String(
+                    copiedBody, separator + 1, copiedBody.length - separator - 1, StandardCharsets.UTF_8);
+                URL checkedUrl = new URL(documentUrl);
+                if (!isOfficialSuapDocumentUrl(checkedUrl)) {
+                    return android.util.Pair.create(400, "Endereço SUAP inválido".getBytes(StandardCharsets.UTF_8));
+                }
+
+                HttpResponse response = new MakepadNetwork()
+                    .performHttpRequest(documentUrl, "GET", "X-SUAP-Request: 1\r\n", null).get();
+                if (response.getStatusCode() < 200 || response.getStatusCode() >= 300) {
+                    return android.util.Pair.create(502, "Não foi possível baixar o arquivo do SUAP".getBytes(StandardCharsets.UTF_8));
+                }
+                String headers = response.getHeaders();
+                String finalPath = headerValue(headers, "X-SUAP-Final-Path");
+                String contentType = headerValue(headers, "Content-Type");
+                if (finalPath.startsWith("/accounts/login") || contentType.toLowerCase().startsWith("text/html")) {
+                    return android.util.Pair.create(401, "A sessão SUAP expirou ou o arquivo não está disponível".getBytes(StandardCharsets.UTF_8));
+                }
+                fileBytes = response.getBody();
+                if (fileBytes == null || fileBytes.length == 0 || fileBytes.length > 52428800) {
+                    return android.util.Pair.create(413, "Arquivo vazio ou maior que 50 MB".getBytes(StandardCharsets.UTF_8));
+                }
+                boolean isPdf = hasPdfHeader(fileBytes);
+                String fileName = safeSuapFileName(requestedName);
+                if (fileName.toLowerCase().endsWith(".pdf") && !isPdf) {
+                    return android.util.Pair.create(415, "O SUAP retornou um conteúdo que não é PDF".getBytes(StandardCharsets.UTF_8));
+                }
+                if (isPdf && !fileName.toLowerCase().endsWith(".pdf")) {
+                    fileName += ".pdf";
+                }
+                String mimeType = isPdf ? "application/pdf" : contentType.split(";", 2)[0].trim();
+                if (!isPdf && (mimeType.isEmpty() || mimeType.toLowerCase().startsWith("text/")
+                    || "application/pdf".equalsIgnoreCase(mimeType))) {
+                    mimeType = "application/octet-stream";
+                }
+
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
+                values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/SUAP");
+                values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                savedUri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (savedUri == null) {
+                    throw new IOException("Downloads storage unavailable");
+                }
+                try (OutputStream output = getContentResolver().openOutputStream(savedUri)) {
+                    if (output == null) {
+                        throw new IOException("Downloads stream unavailable");
+                    }
+                    output.write(fileBytes);
+                    output.flush();
+                }
+                ContentValues completed = new ContentValues();
+                completed.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                getContentResolver().update(savedUri, completed, null, null);
+                Uri openedUri = savedUri;
+                String openedMimeType = mimeType;
+                runOnUiThread(() -> openDownloadedFile(openedUri, openedMimeType));
+                return android.util.Pair.create(
+                    200, "Arquivo salvo em Downloads/SUAP".getBytes(StandardCharsets.UTF_8));
+            } catch (Exception ignored) {
+                if (savedUri != null) {
+                    getContentResolver().delete(savedUri, null, null);
+                }
+                return android.util.Pair.create(500, "Falha ao salvar o arquivo".getBytes(StandardCharsets.UTF_8));
+            } finally {
+                Arrays.fill(copiedBody, (byte) 0);
+                if (fileBytes != null) {
+                    Arrays.fill(fileBytes, (byte) 0);
+                }
+            }
+        }).thenAccept(result -> runOnUiThread(() -> {
+            MakepadNative.onHttpResponse(id, metadataId, result.first, "", result.second);
+            Arrays.fill(result.second, (byte) 0);
+        }));
+    }
+
+    private boolean isOfficialSuapDocumentUrl(URL url) {
+        return "https".equalsIgnoreCase(url.getProtocol())
+            && "suap.ifal.edu.br".equalsIgnoreCase(url.getHost())
+            && (url.getPort() == -1 || url.getPort() == 443)
+            && url.getUserInfo() == null
+            && url.getPath() != null
+            && !url.getPath().startsWith("/accounts/login");
+    }
+
+    private String headerValue(String headers, String requestedName) {
+        if (headers == null) {
+            return "";
+        }
+        for (String line : headers.split("\\r?\\n")) {
+            int separator = line.indexOf(':');
+            if (separator > 0 && requestedName.equalsIgnoreCase(line.substring(0, separator).trim())) {
+                return line.substring(separator + 1).trim();
+            }
+        }
+        return "";
+    }
+
+    private boolean hasPdfHeader(byte[] bytes) {
+        int limit = Math.min(bytes.length - 4, 1024);
+        for (int index = 0; index < limit; index++) {
+            if (bytes[index] == '%' && bytes[index + 1] == 'P' && bytes[index + 2] == 'D'
+                && bytes[index + 3] == 'F' && bytes[index + 4] == '-') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String safeSuapFileName(String name) {
+        String safe = name == null ? "" : name.trim();
+        int slash = Math.max(safe.lastIndexOf('/'), safe.lastIndexOf('\\'));
+        if (slash >= 0) {
+            safe = safe.substring(slash + 1);
+        }
+        safe = safe.replaceAll("[^\\p{L}\\p{N}._ -]", "_").trim();
+        if (safe.isEmpty() || safe.equals(".") || safe.equals("..")) {
+            safe = "arquivo-suap";
+        }
+        return safe.length() > 120 ? safe.substring(0, 120) : safe;
+    }
+
+    private void openDownloadedFile(Uri uri, String mimeType) {
+        Intent viewer = new Intent(Intent.ACTION_VIEW);
+        viewer.setDataAndType(uri, mimeType);
+        viewer.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivity(Intent.createChooser(viewer, "Abrir arquivo"));
+        } catch (Exception ignored) {
+            // The file remains available in Downloads/SUAP if no PDF viewer is installed.
+        }
+    }
+
+    private void handleSuapBulletinExportRequest(long id, long metadataId, byte[] requestBody) {
+        byte[] copiedBody = requestBody == null ? new byte[0] : requestBody.clone();
+        if (requestBody != null) {
+            Arrays.fill(requestBody, (byte) 0);
+        }
+        CompletableFuture.supplyAsync(() -> {
+            android.graphics.pdf.PdfDocument document = new android.graphics.pdf.PdfDocument();
+            byte[] pdfBytes = null;
+            Uri savedUri = null;
+            try {
+                if (copiedBody.length == 0 || copiedBody.length > 60000) {
+                    return android.util.Pair.create(400, "Boletim vazio ou grande demais".getBytes(StandardCharsets.UTF_8));
+                }
+                String report = new String(copiedBody, StandardCharsets.UTF_8);
+                android.graphics.Paint titlePaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                titlePaint.setColor(Color.rgb(0, 91, 150));
+                titlePaint.setTextSize(18);
+                titlePaint.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+                android.graphics.Paint bodyPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                bodyPaint.setColor(Color.rgb(20, 47, 79));
+                bodyPaint.setTextSize(10);
+                int pageNumber = 1;
+                PdfDocument.Page page = document.startPage(
+                    new PdfDocument.PageInfo.Builder(595, 842, pageNumber).create());
+                android.graphics.Canvas canvas = page.getCanvas();
+                canvas.drawText("Boletim acadêmico · SUAP IFAL", 40, 42, titlePaint);
+                float y = 72;
+                for (String line : report.split("\\r?\\n", -1)) {
+                    if (line.isEmpty()) {
+                        y += 8;
+                        continue;
+                    }
+                    int offset = 0;
+                    while (offset < line.length()) {
+                        int count = bodyPaint.breakText(line, offset, line.length(), true, 515, null);
+                        if (count <= 0) {
+                            count = 1;
+                        }
+                        if (y > 790) {
+                            document.finishPage(page);
+                            pageNumber += 1;
+                            page = document.startPage(
+                                new PdfDocument.PageInfo.Builder(595, 842, pageNumber).create());
+                            canvas = page.getCanvas();
+                            y = 48;
+                        }
+                        canvas.drawText(line.substring(offset, offset + count), 40, y, bodyPaint);
+                        y += 16;
+                        offset += count;
+                    }
+                }
+                document.finishPage(page);
+                java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+                document.writeTo(output);
+                pdfBytes = output.toByteArray();
+                Arrays.fill(output.toByteArray(), (byte) 0);
+                if (pdfBytes.length == 0 || pdfBytes.length > 10485760) {
+                    return android.util.Pair.create(413, "PDF inválido ou grande demais".getBytes(StandardCharsets.UTF_8));
+                }
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME,
+                    "Boletim-SUAP-" + System.currentTimeMillis() + ".pdf");
+                values.put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf");
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/SUAP");
+                values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                savedUri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (savedUri == null) {
+                    throw new IOException("Downloads storage unavailable");
+                }
+                try (OutputStream file = getContentResolver().openOutputStream(savedUri)) {
+                    if (file == null) {
+                        throw new IOException("Downloads stream unavailable");
+                    }
+                    file.write(pdfBytes);
+                    file.flush();
+                }
+                ContentValues completed = new ContentValues();
+                completed.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                getContentResolver().update(savedUri, completed, null, null);
+                Uri exportedPdf = savedUri;
+                runOnUiThread(() -> openDownloadedFile(exportedPdf, "application/pdf"));
+                return android.util.Pair.create(
+                    200, "PDF salvo em Downloads/SUAP".getBytes(StandardCharsets.UTF_8));
+            } catch (Exception ignored) {
+                if (savedUri != null) {
+                    getContentResolver().delete(savedUri, null, null);
+                }
+                return android.util.Pair.create(500, "Falha ao exportar o boletim".getBytes(StandardCharsets.UTF_8));
+            } finally {
+                document.close();
+                Arrays.fill(copiedBody, (byte) 0);
+                if (pdfBytes != null) {
+                    Arrays.fill(pdfBytes, (byte) 0);
+                }
+            }
+        }).thenAccept(result -> runOnUiThread(() -> {
+            MakepadNative.onHttpResponse(id, metadataId, result.first, "", result.second);
+            Arrays.fill(result.second, (byte) 0);
+        }));
+    }
+
+    private static final String suapCredentialsKeyAlias = "suap_mobile_credentials_v1";
+    private static final String suapCredentialsMagic = "SUAP";
+    private void handleSuapCredentialsRequest(long id, long metadataId, String url, byte[] requestBody) {
+        byte[] copiedBody = requestBody == null ? new byte[0] : requestBody.clone();
+        if (requestBody != null) {
+            Arrays.fill(requestBody, (byte) 0);
+        }
+        CompletableFuture.supplyAsync(() -> {
+            try {
+                if ("suap-native://credentials/save".equals(url)) {
+                    saveSuapCredentials(copiedBody);
+                    return android.util.Pair.create(200, "saved".getBytes(StandardCharsets.UTF_8));
+                }
+                byte[] plaintext = readSuapCredentials();
+                if (plaintext == null) {
+                    return android.util.Pair.create(
+                        "suap-native://credentials/status".equals(url) ? 404 : 410, new byte[0]);
+                }
+                int separator = -1;
+                for (int index = 0; index < plaintext.length; index++) {
+                    if (plaintext[index] == 0) {
+                        separator = index;
+                        break;
+                    }
+                }
+                if (separator <= 0 || separator == plaintext.length - 1) {
+                    Arrays.fill(plaintext, (byte) 0);
+                    return android.util.Pair.create(500, new byte[0]);
+                }
+                byte[] responseBody;
+                if ("suap-native://credentials/status".equals(url)) {
+                    responseBody = Arrays.copyOfRange(plaintext, 0, separator);
+                    Arrays.fill(plaintext, (byte) 0);
+                } else if ("suap-native://credentials/load".equals(url)) {
+                    responseBody = plaintext;
+                } else {
+                    Arrays.fill(plaintext, (byte) 0);
+                    return android.util.Pair.create(404, new byte[0]);
+                }
+                return android.util.Pair.create(200, responseBody);
+            } catch (Exception ignored) {
+                return android.util.Pair.create(500, new byte[0]);
+            } finally {
+                Arrays.fill(copiedBody, (byte) 0);
+            }
+        }).thenAccept(response -> runOnUiThread(() -> {
+            MakepadNative.onHttpResponse(id, metadataId, response.first, "", response.second);
+            Arrays.fill(response.second, (byte) 0);
+        }));
+    }
+
+    private void saveSuapCredentials(byte[] plaintext) throws Exception {
+        if (plaintext.length > 4096) {
+            throw new IllegalArgumentException("credential record is too large");
+        }
+        int separator = -1;
+        for (int index = 0; index < plaintext.length; index++) {
+            if (plaintext[index] == 0) {
+                separator = index;
+                break;
+            }
+        }
+        if (separator <= 0 || separator == plaintext.length - 1) {
+            throw new IllegalArgumentException("invalid credential record");
+        }
+        String username = new String(plaintext, 0, separator, StandardCharsets.UTF_8);
+        if (username.isEmpty()) {
+            throw new IllegalArgumentException("invalid credential record");
+        }
+        for (int index = 0; index < username.length(); index++) {
+            if (!Character.isDigit(username.charAt(index))) {
+                throw new IllegalArgumentException("invalid credential record");
+            }
+        }
+
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, getSuapCredentialsKey());
+        byte[] iv = cipher.getIV();
+        byte[] ciphertext = cipher.doFinal(plaintext);
+        ByteBuffer record = ByteBuffer.allocate(8 + iv.length + ciphertext.length);
+        record.put(suapCredentialsMagic.getBytes(StandardCharsets.US_ASCII));
+        record.putInt(iv.length);
+        record.put(iv);
+        record.put(ciphertext);
+
+        File directory = new File(getFilesDir(), "suap_secure");
+        if (!directory.exists() && !directory.mkdirs()) {
+            throw new IOException("secure credential directory unavailable");
+        }
+        File temporary = new File(directory, "credentials.tmp");
+        File destination = new File(directory, "credentials.bin");
+        try (FileOutputStream output = new FileOutputStream(temporary, false)) {
+            output.write(record.array());
+            output.getFD().sync();
+        }
+        Os.rename(temporary.getAbsolutePath(), destination.getAbsolutePath());
+        Arrays.fill(ciphertext, (byte) 0);
+        Arrays.fill(iv, (byte) 0);
+        Arrays.fill(record.array(), (byte) 0);
+    }
+
+    private byte[] readSuapCredentials() throws Exception {
+        File file = new File(new File(getFilesDir(), "suap_secure"), "credentials.bin");
+        if (!file.isFile()) {
+            return null;
+        }
+        if (file.length() < 8 || file.length() > 8192) {
+            throw new IOException("invalid secure credential record size");
+        }
+        byte[] record = new byte[(int) file.length()];
+        try (FileInputStream input = new FileInputStream(file)) {
+            int offset = 0;
+            while (offset < record.length) {
+                int count = input.read(record, offset, record.length - offset);
+                if (count < 0) {
+                    throw new IOException("truncated secure credential record");
+                }
+                offset += count;
+            }
+        }
+        if (record.length < 8 || !suapCredentialsMagic.equals(
+            new String(record, 0, 4, StandardCharsets.US_ASCII))) {
+            Arrays.fill(record, (byte) 0);
+            throw new IOException("invalid secure credential record");
+        }
+        ByteBuffer buffer = ByteBuffer.wrap(record);
+        buffer.position(4);
+        int ivLength = buffer.getInt();
+        if (ivLength != 12 || buffer.remaining() <= ivLength + 16) {
+            Arrays.fill(record, (byte) 0);
+            throw new IOException("invalid secure credential record");
+        }
+        byte[] iv = new byte[ivLength];
+        buffer.get(iv);
+        byte[] ciphertext = new byte[buffer.remaining()];
+        buffer.get(ciphertext);
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, getSuapCredentialsKey(), new GCMParameterSpec(128, iv));
+        byte[] plaintext = cipher.doFinal(ciphertext);
+        Arrays.fill(record, (byte) 0);
+        Arrays.fill(ciphertext, (byte) 0);
+        Arrays.fill(iv, (byte) 0);
+        return plaintext;
+    }
+
+    private SecretKey getSuapCredentialsKey() throws Exception {
+        KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+        keyStore.load(null);
+        if (keyStore.containsAlias(suapCredentialsKeyAlias)) {
+            return (SecretKey) keyStore.getKey(suapCredentialsKeyAlias, null);
+        }
+        KeyGenerator generator = KeyGenerator.getInstance(
+            KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+        generator.init(new KeyGenParameterSpec.Builder(
+            suapCredentialsKeyAlias,
+            KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true)
+            .setUserAuthenticationRequired(false)
+            .build());
+        return generator.generateKey();
+    }
+
     private void openSuapLoginWebView(long id, long metadataId) {
         runOnUiThread(() -> {
             if (activityRoot == null) {
@@ -97,6 +565,7 @@ def patch_activity(root):
             }
             suapLoginRequestId = id;
             suapLoginMetadataId = metadataId;
+            suapLoginAuthenticated = false;
 
             LinearLayout overlay = new LinearLayout(this);
             overlay.setOrientation(LinearLayout.VERTICAL);
@@ -120,7 +589,7 @@ def patch_activity(root):
             close.setText("Fechar");
             close.setTextColor(Color.WHITE);
             close.setBackgroundColor(Color.rgb(8, 127, 114));
-            close.setOnClickListener(ignored -> completeSuapLogin(false));
+            close.setOnClickListener(ignored -> completeSuapLogin(suapLoginAuthenticated));
             toolbar.addView(close, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -155,11 +624,15 @@ def patch_activity(root):
                         return;
                     }
                     String checkAuthenticated =
-                        "(function(){return !document.querySelector('input[type=password],input[name=password]')"
-                        + " && document.location.pathname.indexOf('/accounts/login') === -1;})()";
+                        "(function(){return !!document.body"
+                        + " && !document.querySelector('input[type=password],input[name=password]')"
+                        + " && document.location.pathname.indexOf('/accounts/login') === -1"
+                        + " && !!document.querySelector('a[href*=\"/accounts/logout\"],form[action*=\"/accounts/logout\"]');})()";
                     view.evaluateJavascript(checkAuthenticated, result -> {
                         if ("true".equals(result) && suapLoginWebView == view) {
-                            completeSuapLogin(true);
+                            suapLoginAuthenticated = true;
+                            title.setText("Sessão SUAP reconhecida");
+                            close.setText("Concluir");
                         }
                     });
                 }
@@ -223,6 +696,8 @@ def patch_activity(root):
         View overlay = suapLoginOverlay;
         suapLoginWebView = null;
         suapLoginOverlay = null;
+        authenticated = authenticated && suapLoginAuthenticated;
+        suapLoginAuthenticated = false;
         suapLoginRequestId = 0;
         suapLoginMetadataId = 0;
         CookieManager.getInstance().flush();

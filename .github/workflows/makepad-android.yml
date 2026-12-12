@@ -33,9 +33,20 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Test Android SUAP adapter patch
+        run: python3 .github/scripts/test-makepad-android-suap-network.py
+      - name: Test Android emulator install recovery
+        run: python3 .github/scripts/test-adb-install-retry.py
+      - name: Test Makepad launcher resolution
+        run: python3 .github/scripts/test-resolve-makepad-launcher.py
       - uses: dtolnay/rust-toolchain@nightly
         with:
+          components: rustfmt
           targets: aarch64-linux-android
+      - name: Check Rust formatting
+        run: |
+          cargo fmt --all -- --check
+          cargo fmt --manifest-path rust/mobile-app/Cargo.toml -- --check
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -87,6 +98,21 @@ jobs:
           path: rust/mobile-app/artifacts/suap_mobile.apk
           if-no-files-found: error
           retention-days: 7
+      - name: Check Makepad crate
+        run: cargo check --locked --manifest-path rust/mobile-app/Cargo.toml --bin suap-mobile
+      - name: Install Makepad host test libraries
+        run: |
+          for apt_source in /etc/apt/sources.list.d/*; do
+            if [ -f "$apt_source" ] && grep -q 'packages.microsoft.com' "$apt_source"; then
+              sudo mv "$apt_source" "$apt_source.disabled"
+            fi
+          done
+          sudo apt-get update
+          sudo apt-get install -y libxcursor-dev libx11-dev libasound2-dev libpulse-dev
+      - name: Test Makepad app logic
+        run: cargo test --locked --manifest-path rust/mobile-app/Cargo.toml --lib
+      - name: Test Rust domain
+        run: cargo test --locked --workspace
       - name: Enable KVM access for emulator
         run: |
           if [ -e /dev/kvm ]; then
@@ -105,9 +131,9 @@ jobs:
           target: google_apis_ps16k
           arch: x86_64
           profile: pixel_2
-          # Google APIs plus ARM64 translation can exhaust the default AVD
-          # memory before the native app finishes its navigation smoke test.
-          ram-size: 4096M
+          # Google APIs plus ARM64 translation need extra guest memory for
+          # the full five-tab and Profile credential persistence smoke test.
+          ram-size: 6144M
           channel: stable
           emulator-boot-timeout: 600
           disable-animations: true
@@ -121,8 +147,10 @@ jobs:
           name: suap-mobile-android-emulator-smoke
           path: |
             artifacts/suap-makepad-emulator.png
-            artifacts/suap-makepad-login-form.png
-            artifacts/suap-makepad-profile-login-form.png
+            artifacts/suap-makepad-profile-entry.png
+            artifacts/suap-makepad-profile-credentials.png
+            artifacts/suap-makepad-profile-credentials-saved.png
+            artifacts/suap-makepad-profile-credentials-restored.png
             artifacts/suap-makepad-login-webview.png
             artifacts/suap-makepad-profile-private.png
             artifacts/suap-makepad-profile-scrolled.png
@@ -136,7 +164,3 @@ jobs:
             artifacts/tombstones/
           if-no-files-found: warn
           retention-days: 7
-      - name: Check Makepad crate
-        run: cargo check --locked --manifest-path rust/mobile-app/Cargo.toml --bin suap-mobile
-      - name: Test Rust domain
-        run: cargo test --locked --workspace

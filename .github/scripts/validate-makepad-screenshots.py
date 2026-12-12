@@ -108,11 +108,11 @@ def check_login_webview(path):
     print("Official SUAP login WebView opened and rendered its toolbar.")
 
 
-def check_login_form(before_path, after_path):
+def check_profile_entry(before_path, after_path):
     before = read_png(before_path)
     after = read_png(after_path)
     if before[:3] != after[:3]:
-        raise ValueError("login screenshots have different dimensions or color formats")
+        raise ValueError("profile screenshots have different dimensions or color formats")
     before_pixels = before[3]
     after_pixels = after[3]
     changed = sum(
@@ -122,10 +122,143 @@ def check_login_form(before_path, after_path):
     minimum_changed = before[0] * before[1] // 100
     if changed < minimum_changed:
         raise ValueError(
-            "tapping the account button did not reveal the login form "
+            "tapping the dashboard account button did not open the Profile tab "
             f"({changed} changed pixels; expected at least {minimum_changed})"
         )
-    print("SUAP login form expanded from the dashboard.")
+    _, profile_home_card = visual_summary(after_path)
+    if profile_home_card >= HOME_CARD_MIN_PIXELS:
+        raise ValueError("dashboard account button left the dashboard visible")
+    print("Dashboard account shortcut opened the Profile tab.")
+
+
+def find_profile_credential_controls_from_pixels(width, height, channels, pixels):
+    def bands(color, tolerance, minimum_row_fraction, minimum_height_fraction, maximum_height_fraction):
+        first_y = height // 10
+        last_y = height * 85 // 100
+        row_counts = {}
+        x_start = width // 20
+        x_end = width * 19 // 20
+        for y in range(first_y, last_y):
+            count = 0
+            for x in range(x_start, x_end):
+                index = (y * width + x) * channels
+                if all(abs(pixels[index + channel] - color[channel]) <= tolerance for channel in range(3)):
+                    count += 1
+            row_counts[y] = count
+
+        active = [
+            y
+            for y, count in row_counts.items()
+            if count >= width * minimum_row_fraction
+        ]
+        groups = []
+        if not active:
+            return groups
+        start = previous = active[0]
+        for y in active[1:]:
+            if y - previous > 3:
+                groups.append((start, previous, max(row_counts[row] for row in range(start, previous + 1))))
+                start = y
+            previous = y
+        groups.append((start, previous, max(row_counts[row] for row in range(start, previous + 1))))
+        minimum_height = max(4, int(height * minimum_height_fraction))
+        maximum_height = max(minimum_height, int(height * maximum_height_fraction))
+        return [
+            group
+            for group in groups
+            if minimum_height <= group[1] - group[0] + 1 <= maximum_height
+        ]
+
+    input_bands = bands((191, 191, 191), 2, 0.40, 0.01, 0.10)
+    button_bands = bands((0, 91, 150), 4, 0.45, 0.01, 0.10)
+    if not button_bands:
+        raise ValueError("the Profile save button was not found in the screenshot")
+    button = max(button_bands, key=lambda group: (group[1] - group[0] + 1) * group[2])
+    fields = [group for group in input_bands if group[1] < button[0]]
+    if len(fields) < 2:
+        raise ValueError(
+            f"expected two visible SUAP credential inputs above the save button; found {len(fields)}"
+        )
+    username, password = fields[-2:]
+    center_x = width // 2
+    return (
+        center_x,
+        (username[0] + username[1]) // 2,
+        center_x,
+        (password[0] + password[1]) // 2,
+        center_x,
+        (button[0] + button[1]) // 2,
+    )
+
+
+def find_profile_credential_controls(path):
+    return find_profile_credential_controls_from_pixels(*read_png(path))
+
+
+def find_profile_official_login_button_from_pixels(width, height, channels, pixels):
+    x_start = width // 20
+    x_end = width * 19 // 20
+    first_y = height // 10
+    last_y = height * 85 // 100
+    row_counts = {}
+    for y in range(first_y, last_y):
+        count = 0
+        for x in range(x_start, x_end):
+            index = (y * width + x) * channels
+            if all(
+                abs(pixels[index + channel] - color) <= 3
+                for channel, color in enumerate((234, 242, 247))
+            ):
+                count += 1
+        row_counts[y] = count
+
+    active = [y for y, count in row_counts.items() if count >= width * 0.45]
+    if not active:
+        raise ValueError("the official SUAP action was not found in the Profile screenshot")
+    groups = []
+    start = previous = active[0]
+    for y in active[1:]:
+        if y - previous > 3:
+            groups.append((start, previous, max(row_counts[row] for row in range(start, previous + 1))))
+            start = y
+        previous = y
+    groups.append((start, previous, max(row_counts[row] for row in range(start, previous + 1))))
+    minimum_height = max(4, int(height * 0.01))
+    maximum_height = max(minimum_height, int(height * 0.10))
+    buttons = [
+        group
+        for group in groups
+        if minimum_height <= group[1] - group[0] + 1 <= maximum_height
+    ]
+    if not buttons:
+        raise ValueError("the official SUAP action band was not found in the Profile screenshot")
+    button = max(buttons, key=lambda group: (group[1] - group[0] + 1) * group[2])
+    return width // 2, (button[0] + button[1]) // 2
+
+
+def find_profile_official_login_button(path):
+    return find_profile_official_login_button_from_pixels(*read_png(path))
+
+
+def check_profile_credentials_saved(before_path, after_path):
+    before = read_png(before_path)
+    after = read_png(after_path)
+    if before[:3] != after[:3]:
+        raise ValueError("profile credential screenshots have different dimensions or formats")
+    before_pixels = before[3]
+    after_pixels = after[3]
+    changed = sum(
+        before_pixels[index : index + 3] != after_pixels[index : index + 3]
+        for index in range(0, len(before_pixels), before[2])
+    )
+    minimum_changed = before[0] * before[1] // 2_000
+    if changed < minimum_changed:
+        raise ValueError(
+            "saving SUAP credentials did not change the visible saved state "
+            f"({changed} changed pixels; expected at least {minimum_changed})"
+        )
+    visual_summary(after_path)
+    print("Profile displayed the saved credentials state.")
 
 
 def check_profile_privacy(before_path, after_path):
@@ -206,8 +339,17 @@ def main(paths):
     if len(paths) == 2 and paths[0] == "--check-login-webview":
         check_login_webview(paths[1])
         return
-    if len(paths) == 3 and paths[0] == "--check-login-form":
-        check_login_form(paths[1], paths[2])
+    if len(paths) == 3 and paths[0] == "--check-profile-entry":
+        check_profile_entry(paths[1], paths[2])
+        return
+    if len(paths) == 2 and paths[0] == "--find-profile-credential-controls":
+        print(" ".join(str(value) for value in find_profile_credential_controls(paths[1])))
+        return
+    if len(paths) == 2 and paths[0] == "--find-profile-official-login":
+        print(" ".join(str(value) for value in find_profile_official_login_button(paths[1])))
+        return
+    if len(paths) == 3 and paths[0] == "--check-profile-credentials-saved":
+        check_profile_credentials_saved(paths[1], paths[2])
         return
     if len(paths) == 3 and paths[0] == "--check-profile-privacy":
         check_profile_privacy(paths[1], paths[2])
