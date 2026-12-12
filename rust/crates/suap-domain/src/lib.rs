@@ -188,6 +188,13 @@ pub struct DiaryEntry {
     pub schedule_code: String,
 }
 
+/// A student-edited local contact for a teacher discovered in SUAP data.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct TeacherContact {
+    pub name: String,
+    pub email: String,
+}
+
 /// Mensagem recebida na caixa de avisos do SUAP.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Notice {

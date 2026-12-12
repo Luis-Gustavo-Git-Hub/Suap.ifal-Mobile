@@ -4,7 +4,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::{error::Error, fmt, path::Path};
 use suap_domain::{
     merge_subjects, AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeAttachment,
-    NoticeDetail, ScheduleEntry, Subject,
+    NoticeDetail, ScheduleEntry, Subject, TeacherContact,
 };
 
 const SUBJECT_COLUMNS: &str = "id, name, url, grade1, grade2, grade3, grade4, \
@@ -42,6 +42,7 @@ impl CacheScope {
 #[derive(Debug)]
 pub enum StorageError {
     EmptyScopeField(&'static str),
+    EmptyContactName,
     Sqlite(rusqlite::Error),
 }
 
@@ -51,6 +52,7 @@ impl fmt::Display for StorageError {
             Self::EmptyScopeField(field) => {
                 write!(formatter, "cache scope field {field} cannot be empty")
             }
+            Self::EmptyContactName => formatter.write_str("teacher contact name cannot be empty"),
             Self::Sqlite(error) => write!(formatter, "SQLite cache error: {error}"),
         }
     }
@@ -60,6 +62,7 @@ impl Error for StorageError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::EmptyScopeField(_) => None,
+            Self::EmptyContactName => None,
             Self::Sqlite(error) => Some(error),
         }
     }
@@ -138,6 +141,14 @@ impl SqliteSubjectStore {
                  room TEXT NOT NULL,
                  schedule_code TEXT NOT NULL,
                  PRIMARY KEY (account_scope, academic_period, code)
+             );
+             CREATE TABLE IF NOT EXISTS rust_teacher_contact_cache (
+                 account_scope TEXT NOT NULL,
+                 academic_period TEXT NOT NULL,
+                 normalized_name TEXT NOT NULL,
+                 name TEXT NOT NULL,
+                 email TEXT NOT NULL,
+                 PRIMARY KEY (account_scope, academic_period, normalized_name)
              );
              CREATE TABLE IF NOT EXISTS rust_notice_cache (
                  account_scope TEXT NOT NULL,
@@ -383,6 +394,67 @@ impl SqliteSubjectStore {
         update_module_timestamp(&transaction, scope, "schedule", synced_at_ms)?;
         transaction.commit()?;
         Ok(())
+    }
+
+    pub fn load_teacher_contacts(
+        &self,
+        scope: &CacheScope,
+    ) -> Result<Vec<TeacherContact>, StorageError> {
+        let mut statement = self.connection.prepare(
+            "SELECT name, email FROM rust_teacher_contact_cache
+             WHERE account_scope = ?1 AND academic_period = ?2
+             ORDER BY name COLLATE NOCASE",
+        )?;
+        let contacts = statement
+            .query_map(params![scope.account_scope, scope.academic_period], |row| {
+                Ok(TeacherContact {
+                    name: row.get(0)?,
+                    email: row.get(1)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(contacts)
+    }
+
+    pub fn save_teacher_contact(
+        &self,
+        scope: &CacheScope,
+        contact: &TeacherContact,
+    ) -> Result<(), StorageError> {
+        let name = contact.name.trim();
+        if name.is_empty() {
+            return Err(StorageError::EmptyContactName);
+        }
+        let normalized_name = name.to_lowercase();
+        self.connection.execute(
+            "INSERT INTO rust_teacher_contact_cache (
+                 account_scope, academic_period, normalized_name, name, email
+             ) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (account_scope, academic_period, normalized_name) DO UPDATE
+             SET name = excluded.name, email = excluded.email",
+            params![
+                scope.account_scope,
+                scope.academic_period,
+                normalized_name,
+                name,
+                contact.email.trim()
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_teacher_contact(
+        &self,
+        scope: &CacheScope,
+        name: &str,
+    ) -> Result<bool, StorageError> {
+        let normalized_name = name.trim().to_lowercase();
+        let changed = self.connection.execute(
+            "DELETE FROM rust_teacher_contact_cache
+             WHERE account_scope = ?1 AND academic_period = ?2 AND normalized_name = ?3",
+            params![scope.account_scope, scope.academic_period, normalized_name],
+        )?;
+        Ok(changed > 0)
     }
 
     pub fn load_notices(&self, scope: &CacheScope) -> Result<Vec<Notice>, StorageError> {

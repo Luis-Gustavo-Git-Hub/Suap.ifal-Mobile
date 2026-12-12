@@ -11,6 +11,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use suap_application::sync::SyncModule;
 use suap_domain::{
     AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeDetail, ScheduleEntry, Subject,
+    TeacherContact,
 };
 use suap_integrations::academic_calendar::{academic_calendar_path, parse_academic_calendar};
 use suap_integrations::auth::{AuthMethod, AuthPage, AuthRequest, LoginFlow};
@@ -448,6 +449,42 @@ live_design! {
                                 draw_text: { color: #x142f4f text_style: { font_size: 12 } }
                             }
                         }
+                        <SurfaceCard> {
+                            <Label> {
+                                text: "Contatos docentes"
+                                draw_text: { color: #x142f4f text_style: { font_size: 13 } }
+                            }
+                            <Label> {
+                                text: "Salve ou edite localmente o e-mail de um docente."
+                                draw_text: { color: #x5d6b7a text_style: { font_size: 10 } }
+                            }
+                            teacher_contact_name_input = <LoginInput> { empty_text: "Nome do docente" }
+                            teacher_contact_email_input = <LoginInput> { empty_text: "E-mail" }
+                            <View> {
+                                width: Fill
+                                height: Fit
+                                flow: Right
+                                spacing: 8
+                                teacher_contact_save_button = <PrimaryAction> {
+                                    text: "Salvar e-mail"
+                                    width: Fill
+                                    height: 44
+                                }
+                                teacher_contact_delete_button = <QuickAction> {
+                                    text: "Remover"
+                                    width: 88
+                                    height: 44
+                                }
+                            }
+                            teacher_contact_status = <Label> {
+                                text: "Os contatos ficam salvos neste dispositivo."
+                                draw_text: { color: #x5d6b7a text_style: { font_size: 10 } }
+                            }
+                            teacher_contact_list = <Label> {
+                                text: ""
+                                draw_text: { color: #x142f4f text_style: { font_size: 11 } }
+                            }
+                        }
                         schedule_demo_footer = <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x718096 text_style: { font_size: 10 } } }
                     }
 
@@ -877,6 +914,9 @@ enum CacheCommand {
     SetFavorite(CacheScope, String, bool),
     LoadSchedule(CacheScope),
     SaveSchedule(CacheScope, Vec<ScheduleEntry>, Vec<DiaryEntry>, i64),
+    LoadTeacherContacts(CacheScope),
+    SaveTeacherContact(CacheScope, TeacherContact),
+    DeleteTeacherContact(CacheScope, String),
     LoadNotices(CacheScope),
     SaveNotices(CacheScope, Vec<Notice>, i64),
     LoadNoticeDetail(CacheScope, String),
@@ -899,6 +939,10 @@ enum CacheEvent {
         lessons: Vec<ScheduleEntry>,
         diaries: Vec<DiaryEntry>,
         has_cache: bool,
+    },
+    TeacherContactsLoaded {
+        scope: CacheScope,
+        contacts: Vec<TeacherContact>,
     },
     NoticesLoaded {
         scope: CacheScope,
@@ -973,6 +1017,18 @@ fn start_cache_worker(path: String, events: ToUISender<CacheEvent>) -> Sender<Ca
                     success: store
                         .sync_schedule(&scope, &lessons, &diaries, at_ms)
                         .is_ok(),
+                },
+                CacheCommand::LoadTeacherContacts(scope) => CacheEvent::TeacherContactsLoaded {
+                    contacts: store.load_teacher_contacts(&scope).unwrap_or_default(),
+                    scope,
+                },
+                CacheCommand::SaveTeacherContact(scope, contact) => CacheEvent::Saved {
+                    module: "teacher_contact",
+                    success: store.save_teacher_contact(&scope, &contact).is_ok(),
+                },
+                CacheCommand::DeleteTeacherContact(scope, name) => CacheEvent::Saved {
+                    module: "teacher_contact",
+                    success: store.delete_teacher_contact(&scope, &name).unwrap_or(false),
                 },
                 CacheCommand::LoadNotices(scope) => {
                     let has_cache = store
@@ -1135,6 +1191,33 @@ fn schedule_content(lessons: &[ScheduleEntry], diaries: &[DiaryEntry]) -> String
     } else {
         sections.join("\n\n")
     }
+}
+
+fn teacher_contacts_content(contacts: &[TeacherContact]) -> String {
+    if contacts.is_empty() {
+        return "Nenhum e-mail de docente salvo.".to_owned();
+    }
+    contacts
+        .iter()
+        .map(|contact| format!("{}\n{}", contact.name, contact.email))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+fn is_valid_teacher_email(value: &str) -> bool {
+    let email = value.trim();
+    if email.chars().any(char::is_whitespace) || email.len() > 254 {
+        return false;
+    }
+    let Some((local, domain)) = email.split_once('@') else {
+        return false;
+    };
+    !local.is_empty()
+        && !domain.is_empty()
+        && !domain.starts_with('.')
+        && !domain.ends_with('.')
+        && domain.contains('.')
+        && !email[local.len() + 1..].contains('@')
 }
 
 fn notices_content(notices: &[Notice]) -> String {
@@ -1379,13 +1462,14 @@ fn scoped_request_id(base: u64, generation: u64) -> LiveId {
 mod mobile_content_tests {
     use super::{
         academic_events_content, bulletin_statistics_content, calendar_agenda_content,
-        evaluations_content, latest_openable_notice, notice_detail_content, notices_content,
-        remaining_subjects_content, schedule_content, scoped_request_id, step_openable_notice,
-        toggle_subject_favorite, utc_year_from_days,
+        evaluations_content, is_valid_teacher_email, latest_openable_notice, notice_detail_content,
+        notices_content, remaining_subjects_content, schedule_content, scoped_request_id,
+        step_openable_notice, teacher_contacts_content, toggle_subject_favorite,
+        utc_year_from_days,
     };
     use suap_domain::{
         AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeAttachment, NoticeDetail,
-        ScheduleEntry, Subject,
+        ScheduleEntry, Subject, TeacherContact,
     };
 
     #[test]
@@ -1439,6 +1523,23 @@ mod mobile_content_tests {
         assert_eq!(rendered.matches("Professora Ana").count(), 2);
         assert!(rendered.contains("professora ana"));
         assert_eq!(rendered.matches("Docentes na grade").count(), 1);
+    }
+
+    #[test]
+    fn teacher_contact_email_validation_and_saved_contact_list_are_explicit() {
+        assert!(is_valid_teacher_email("ana.silva@ifal.edu.br"));
+        assert!(!is_valid_teacher_email("ana.silva@ifal"));
+        assert!(!is_valid_teacher_email("ana silva@ifal.edu.br"));
+        assert!(!is_valid_teacher_email("@ifal.edu.br"));
+        assert_eq!(
+            teacher_contacts_content(&[]),
+            "Nenhum e-mail de docente salvo."
+        );
+        let content = teacher_contacts_content(&[TeacherContact {
+            name: "Professora Ana".into(),
+            email: "ana.silva@ifal.edu.br".into(),
+        }]);
+        assert!(content.contains("Professora Ana\nana.silva@ifal.edu.br"));
     }
 
     #[test]
@@ -1759,6 +1860,12 @@ pub struct App {
     #[rust]
     schedule_diaries: Vec<DiaryEntry>,
     #[rust]
+    teacher_contacts: Vec<TeacherContact>,
+    #[rust]
+    teacher_contact_name: String,
+    #[rust]
+    teacher_contact_email: String,
+    #[rust]
     notices: Vec<Notice>,
     #[rust]
     selected_notice_id: Option<String>,
@@ -1962,6 +2069,7 @@ impl App {
         if let Some(sender) = &self.cache_sender {
             let _ = sender.send(CacheCommand::LoadSubjects(scope.clone()));
             let _ = sender.send(CacheCommand::LoadSchedule(scope.clone()));
+            let _ = sender.send(CacheCommand::LoadTeacherContacts(scope.clone()));
             let _ = sender.send(CacheCommand::LoadNotices(scope.clone()));
             let _ = sender.send(CacheCommand::LoadEvaluations(scope.clone()));
             let _ = sender.send(CacheCommand::LoadAcademicEvents(scope));
@@ -1995,6 +2103,7 @@ impl App {
             self.student_profile = None;
             self.schedule_entries.clear();
             self.schedule_diaries.clear();
+            self.teacher_contacts.clear();
             self.notices.clear();
             self.selected_notice_id = None;
             self.notice_detail = None;
@@ -2091,6 +2200,98 @@ impl App {
         self.ui
             .widget(id!(schedule_demo_footer))
             .set_visible(cx, self.demo_mode);
+        self.render_teacher_contacts(cx);
+    }
+
+    fn render_teacher_contacts(&mut self, cx: &mut Cx) {
+        self.ui
+            .widget(id!(teacher_contact_list))
+            .set_text(cx, &teacher_contacts_content(&self.teacher_contacts));
+    }
+
+    fn save_teacher_contact(&mut self, cx: &mut Cx) {
+        let name = self.teacher_contact_name.trim();
+        let email = self.teacher_contact_email.trim();
+        if name.is_empty() {
+            self.ui
+                .widget(id!(teacher_contact_status))
+                .set_text(cx, "Informe o nome do docente.");
+            return;
+        }
+        if !is_valid_teacher_email(email) {
+            self.ui
+                .widget(id!(teacher_contact_status))
+                .set_text(cx, "Informe um e-mail válido.");
+            return;
+        }
+        let Some(scope) = self
+            .cache_scope
+            .as_ref()
+            .filter(|scope| **scope != demo_cache_scope())
+            .cloned()
+        else {
+            self.ui
+                .widget(id!(teacher_contact_status))
+                .set_text(cx, "Conecte uma conta SUAP antes de salvar contatos.");
+            return;
+        };
+        let contact = TeacherContact {
+            name: name.to_owned(),
+            email: email.to_owned(),
+        };
+        self.teacher_contacts
+            .retain(|known| !known.name.eq_ignore_ascii_case(name));
+        self.teacher_contacts.push(contact.clone());
+        self.teacher_contacts
+            .sort_by_key(|known| known.name.to_lowercase());
+        self.render_teacher_contacts(cx);
+        self.ui
+            .text_input(id!(teacher_contact_name_input))
+            .set_text(cx, "");
+        self.ui
+            .text_input(id!(teacher_contact_email_input))
+            .set_text(cx, "");
+        self.teacher_contact_name.clear();
+        self.teacher_contact_email.clear();
+        if let Some(sender) = &self.cache_sender {
+            let _ = sender.send(CacheCommand::SaveTeacherContact(scope, contact));
+        }
+    }
+
+    fn delete_teacher_contact(&mut self, cx: &mut Cx) {
+        let name = self.teacher_contact_name.trim().to_owned();
+        if name.is_empty() {
+            self.ui
+                .widget(id!(teacher_contact_status))
+                .set_text(cx, "Informe o nome do contato que deseja remover.");
+            return;
+        }
+        let Some(scope) = self
+            .cache_scope
+            .as_ref()
+            .filter(|scope| **scope != demo_cache_scope())
+            .cloned()
+        else {
+            self.ui
+                .widget(id!(teacher_contact_status))
+                .set_text(cx, "Conecte uma conta SUAP antes de remover contatos.");
+            return;
+        };
+        let before = self.teacher_contacts.len();
+        self.teacher_contacts
+            .retain(|contact| !contact.name.eq_ignore_ascii_case(&name));
+        if before == self.teacher_contacts.len() {
+            self.ui
+                .widget(id!(teacher_contact_status))
+                .set_text(cx, "Nenhum contato com esse nome foi encontrado.");
+            return;
+        }
+        self.render_teacher_contacts(cx);
+        self.teacher_contact_name.clear();
+        self.teacher_contact_email.clear();
+        if let Some(sender) = &self.cache_sender {
+            let _ = sender.send(CacheCommand::DeleteTeacherContact(scope, name));
+        }
     }
 
     fn render_notices(&mut self, cx: &mut Cx) {
@@ -2365,6 +2566,12 @@ impl App {
                     self.render_schedule(cx);
                 }
             }
+            CacheEvent::TeacherContactsLoaded { scope, contacts }
+                if self.cache_scope.as_ref() == Some(&scope) =>
+            {
+                self.teacher_contacts = contacts;
+                self.render_teacher_contacts(cx);
+            }
             CacheEvent::NoticesLoaded {
                 scope,
                 notices,
@@ -2427,9 +2634,23 @@ impl App {
             CacheEvent::Saved { module, success } if success && module == "bulletin" => {
                 self.set_profile_status(cx, "Boletim salvo para consulta offline.");
             }
+            CacheEvent::Saved {
+                module: "teacher_contact",
+                success,
+            } => {
+                self.ui.widget(id!(teacher_contact_status)).set_text(
+                    cx,
+                    if success {
+                        "Contato docente salvo neste dispositivo."
+                    } else {
+                        "Não foi possível salvar o contato docente."
+                    },
+                );
+            }
             CacheEvent::Saved { .. }
             | CacheEvent::SubjectsLoaded { .. }
             | CacheEvent::ScheduleLoaded { .. }
+            | CacheEvent::TeacherContactsLoaded { .. }
             | CacheEvent::NoticesLoaded { .. }
             | CacheEvent::NoticeDetailLoaded { .. }
             | CacheEvent::EvaluationsLoaded { .. }
@@ -3586,6 +3807,14 @@ impl MatchEvent for App {
             .clicked(actions);
         let previous_notice_clicked = self.ui.button(id!(notice_previous_button)).clicked(actions);
         let next_notice_clicked = self.ui.button(id!(notice_next_button)).clicked(actions);
+        let save_teacher_contact_clicked = self
+            .ui
+            .button(id!(teacher_contact_save_button))
+            .clicked(actions);
+        let delete_teacher_contact_clicked = self
+            .ui
+            .button(id!(teacher_contact_delete_button))
+            .clicked(actions);
         let refresh_evaluations_clicked = self
             .ui
             .button(id!(evaluations_refresh_button))
@@ -3621,6 +3850,12 @@ impl MatchEvent for App {
         if next_notice_clicked {
             self.step_notice_detail(cx, 1);
         }
+        if save_teacher_contact_clicked {
+            self.save_teacher_contact(cx);
+        }
+        if delete_teacher_contact_clicked {
+            self.delete_teacher_contact(cx);
+        }
         if refresh_evaluations_clicked {
             self.manual_refresh_evaluations(cx);
         }
@@ -3649,6 +3884,20 @@ impl MatchEvent for App {
             .changed(actions)
         {
             self.login_password = password;
+        }
+        if let Some(name) = self
+            .ui
+            .text_input(id!(teacher_contact_name_input))
+            .changed(actions)
+        {
+            self.teacher_contact_name = name;
+        }
+        if let Some(email) = self
+            .ui
+            .text_input(id!(teacher_contact_email_input))
+            .changed(actions)
+        {
+            self.teacher_contact_email = email;
         }
         if self
             .ui

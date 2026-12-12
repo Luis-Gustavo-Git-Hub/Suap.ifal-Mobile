@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use suap_domain::{
     AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeAttachment, NoticeDetail,
-    ScheduleEntry, Subject,
+    ScheduleEntry, Subject, TeacherContact,
 };
 use suap_storage::{CacheScope, SqliteSubjectStore, StorageError};
 
@@ -292,6 +292,54 @@ fn notice_details_and_attachments_survive_reopen_and_are_isolated_by_account() {
         store.load_notice_detail(&student_a, "notice-1").unwrap(),
         Some(detail)
     );
+    drop(store);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn teacher_contacts_are_editable_case_insensitively_and_account_scoped() {
+    static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "suap-teacher-contact-{}-{}.sqlite",
+        std::process::id(),
+        NEXT_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let student_a = CacheScope::new("account-a", "active").unwrap();
+    let student_b = CacheScope::new("account-b", "active").unwrap();
+    {
+        let store = SqliteSubjectStore::open(&path).unwrap();
+        store
+            .save_teacher_contact(
+                &student_a,
+                &TeacherContact {
+                    name: "Professora Ana".into(),
+                    email: "ana@exemplo.edu.br".into(),
+                },
+            )
+            .unwrap();
+        store
+            .save_teacher_contact(
+                &student_a,
+                &TeacherContact {
+                    name: " professora ANA ".into(),
+                    email: "ana.nova@exemplo.edu.br".into(),
+                },
+            )
+            .unwrap();
+    }
+    let store = SqliteSubjectStore::open(&path).unwrap();
+    assert_eq!(
+        store.load_teacher_contacts(&student_a).unwrap(),
+        vec![TeacherContact {
+            name: "professora ANA".into(),
+            email: "ana.nova@exemplo.edu.br".into(),
+        }]
+    );
+    assert!(store.load_teacher_contacts(&student_b).unwrap().is_empty());
+    assert!(store
+        .delete_teacher_contact(&student_a, "PROFESSORA ANA")
+        .unwrap());
+    assert!(store.load_teacher_contacts(&student_a).unwrap().is_empty());
     drop(store);
     std::fs::remove_file(path).unwrap();
 }

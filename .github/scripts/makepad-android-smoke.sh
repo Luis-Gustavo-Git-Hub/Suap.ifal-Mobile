@@ -275,11 +275,25 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   scroll_start_y=$((screen_height * 4 / 5))
   scroll_end_y=$((screen_height * 2 / 5))
   profile_scrolled_screen="$workspace/artifacts/suap-makepad-profile-scrolled.png"
-  adb_input swipe "$scroll_x" "$scroll_start_y" "$scroll_x" "$scroll_end_y" 600
-  sleep 1
-  capture_screen "$profile_scrolled_screen"
-  python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
-    --check-scroll "$workspace/artifacts/suap-makepad-tab-4.png" "$profile_scrolled_screen"
+  scroll_validated=false
+  scroll_validation_error=""
+  for attempt in $(seq 1 3); do
+    adb_input swipe "$scroll_x" "$scroll_start_y" "$scroll_x" "$scroll_end_y" 600
+    sleep 1
+    capture_screen "$profile_scrolled_screen"
+    if scroll_output="$(python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+      --check-scroll "$workspace/artifacts/suap-makepad-tab-4.png" "$profile_scrolled_screen" 2>&1)"; then
+      echo "$scroll_output"
+      scroll_validated=true
+      break
+    fi
+    scroll_validation_error="$scroll_output"
+    echo "Profile scroll did not move enough content; retrying gesture ($attempt/3)." >&2
+  done
+  if [ "$scroll_validated" != true ]; then
+    echo "$scroll_validation_error" >&2
+    exit 1
+  fi
   adb_input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
   sleep 1
   capture_screen "$workspace/artifacts/suap-makepad-tab-4.png"
