@@ -13,7 +13,10 @@ pub const SIGAA_LOGIN_URL: &str = "https://sigaa.ifal.edu.br/sigaa/verTelaLogin.
 /// default TLS port. User info, escaped authorities, control characters and
 /// backslashes are rejected before the URL reaches a platform transport.
 pub fn is_official_sigaa_url(url: &str) -> bool {
-    if url.bytes().any(|byte| byte.is_ascii_control() || byte == b'\\') {
+    if url
+        .bytes()
+        .any(|byte| byte.is_ascii_control() || byte == b'\\')
+    {
         return false;
     }
 
@@ -25,10 +28,7 @@ pub fn is_official_sigaa_url(url: &str) -> bool {
         .next()
         .unwrap_or_default();
     let path_and_query = &authority_and_path[authority.len()..];
-    let path = path_and_query
-        .split(['?', '#'])
-        .next()
-        .unwrap_or_default();
+    let path = path_and_query.split(['?', '#']).next().unwrap_or_default();
 
     (authority.eq_ignore_ascii_case("sigaa.ifal.edu.br")
         || authority.eq_ignore_ascii_case("sigaa.ifal.edu.br:443"))
@@ -41,9 +41,7 @@ pub fn is_official_sigaa_url(url: &str) -> bool {
 /// authority-relative paths, traversal segments and URL delimiters are not
 /// accepted. Query parameters should be encoded by the request builder.
 pub fn official_sigaa_url(path: &str) -> Option<String> {
-    if !safe_absolute_path(path)
-        || path.bytes().any(|byte| matches!(byte, b'?' | b'#'))
-    {
+    if !safe_absolute_path(path) || path.bytes().any(|byte| matches!(byte, b'?' | b'#')) {
         return None;
     }
 
@@ -131,7 +129,9 @@ mod tests {
     fn builds_only_safe_absolute_paths_on_sigaa() {
         assert_eq!(
             official_sigaa_url("/sigaa/portais/discente/discente.jsf"),
-            Some(format!("{SIGAA_ORIGIN}/sigaa/portais/discente/discente.jsf")),
+            Some(format!(
+                "{SIGAA_ORIGIN}/sigaa/portais/discente/discente.jsf"
+            )),
         );
 
         for path in [
@@ -145,7 +145,11 @@ mod tests {
             "/sigaa/path#fragment",
             "/sigaa\\@evil.example/path",
         ] {
-            assert_eq!(official_sigaa_url(path), None, "unexpectedly accepted {path:?}");
+            assert_eq!(
+                official_sigaa_url(path),
+                None,
+                "unexpectedly accepted {path:?}"
+            );
         }
     }
 }
