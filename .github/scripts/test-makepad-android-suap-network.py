@@ -448,6 +448,39 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertIn("completeSuapLogin(true);", auto_completion)
         self.assertNotIn("completeSuapLogin(true);", manual_completion)
 
+    def test_suap_webview_teardown_clears_and_detaches_before_destroy(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            activity = root / "tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java"
+            activity.parent.mkdir(parents=True)
+            activity.write_text(ACTIVITY_STUB, encoding="utf-8")
+
+            PATCH.patch_activity(root)
+            patched = activity.read_text(encoding="utf-8")
+
+        suap_teardown = patched.split(
+            "private void completeSuapLogin(boolean authenticated)", 1
+        )[1]
+        self.assertIn('webView.loadUrl("about:blank")', suap_teardown)
+        self.assertIn('new android.os.Handler(android.os.Looper.getMainLooper())', suap_teardown)
+        self.assertIn('((ViewGroup) webView.getParent()).removeView(webView);', suap_teardown)
+        self.assertIn('webView.removeAllViews();', suap_teardown)
+        self.assertIn('webView.destroy();', suap_teardown)
+        self.assertIn('}, 1000);', suap_teardown)
+
+    def test_android_smoke_captures_diagnostics_after_opening_suap_webview(self):
+        script = (ROOT / ".github/scripts/makepad-android-smoke.sh").read_text(
+            encoding="utf-8"
+        )
+        opened = script.index("--check-login-webview")
+        diagnostic_refresh = script.index(
+            "refresh_diagnostics 'SUAP_AUTH: stage=webview_open mode=manual'"
+        )
+        close = script.index('adb_input tap "$close_x" "$close_y"')
+        self.assertLess(opened, diagnostic_refresh)
+        self.assertLess(diagnostic_refresh, close)
+        self.assertIn('adb pull "$diagnostics_path" "$workspace/artifacts/suap-mobile-diagnostics.txt"', script)
+
     def test_sigaa_login_uses_an_isolated_official_origin_and_session_result(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

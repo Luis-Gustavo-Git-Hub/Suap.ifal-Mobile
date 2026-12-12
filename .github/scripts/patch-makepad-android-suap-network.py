@@ -1540,10 +1540,17 @@ def patch_activity(root):
         webView.stopLoading();
         webView.onPause();
         webView.setWebViewClient(null);
-        // WebView callbacks can still be unwinding when the user closes the
-        // overlay. Defer destruction until they have returned to Chromium.
+        webView.loadUrl("about:blank");
+        // Match SIGAA teardown: clear the page, detach the view, then let
+        // Chromium finish outstanding callbacks before destroying it.
         new android.os.Handler(android.os.Looper.getMainLooper())
-            .postDelayed(webView::destroy, 500);
+            .postDelayed(() -> {
+                if (webView.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) webView.getParent()).removeView(webView);
+                }
+                webView.removeAllViews();
+                webView.destroy();
+            }, 1000);
         int responseCode = authenticated ? 200 : rejected ? 401 : 499;
         appendDiagnostic("SUAP_AUTH: stage=webview_complete result="
             + (authenticated ? "authenticated" : rejected ? "rejected" : "cancelled")

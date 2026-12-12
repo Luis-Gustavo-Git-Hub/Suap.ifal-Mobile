@@ -245,6 +245,22 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   done
   echo "Automatic Documents diagnostics passed: Activity, native startup, and surface markers were recorded."
 
+  refresh_diagnostics() {
+    local expected_marker="$1"
+    local attempt
+    for attempt in $(seq 1 5); do
+      diagnostics_content="$(adb shell cat "$diagnostics_path" | tr -d '\r')"
+      if grep -Fq "$expected_marker" <<<"$diagnostics_content"; then
+        adb pull "$diagnostics_path" "$workspace/artifacts/suap-mobile-diagnostics.txt" >/dev/null
+        return 0
+      fi
+      sleep 1
+    done
+    echo "The diagnostics file is missing the expected event: $expected_marker"
+    adb shell cat "$diagnostics_path" || true
+    return 1
+  }
+
   screen_size="$(adb shell wm size | tr -d '\r' | awk -F': ' '/Physical size/ { print $2 }' | tail -n 1)"
   density="$(adb shell wm density | tr -d '\r' | awk -F': ' '/Physical density/ { print $2 }' | tail -n 1)"
   screen_width="${screen_size%x*}"
@@ -407,6 +423,8 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   capture_screen "$verification_screen"
   python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
     --check-login-webview "$verification_screen"
+  refresh_diagnostics 'SUAP_AUTH: stage=webview_open mode=manual'
+  echo "Automatic Documents diagnostics include the SUAP WebView login attempt."
   close_x=$((screen_width * 88 / 100))
   close_y=$((52 * density / 160))
   adb_input tap "$close_x" "$close_y"
