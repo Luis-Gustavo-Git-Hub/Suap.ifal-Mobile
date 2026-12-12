@@ -447,12 +447,13 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         save_click = smoke.index('adb_input tap "$sigaa_save_x" "$sigaa_save_y"', keyboard_dismissal)
         preflight = smoke[keyboard_dismissal:save_click]
         self.assertIn("suap-makepad-profile-sigaa-after-keyboard.png", preflight)
-        self.assertIn("--find-profile-sigaa-credential-controls", preflight)
+        self.assertIn("--find-profile-sigaa-save-button", preflight)
         self.assertIn("refreshed_sigaa_controls", preflight)
         self.assertIn(
-            "--find-profile-sigaa-credential-controls \"$sigaa_credentials_saved_screen\"",
+            "--find-profile-sigaa-save-button \"$sigaa_credentials_saved_screen\"",
             smoke[save_click:],
         )
+        self.assertIn("--check-sigaa-credentials-saved", smoke[save_click:])
 
 
 if __name__ == "__main__":

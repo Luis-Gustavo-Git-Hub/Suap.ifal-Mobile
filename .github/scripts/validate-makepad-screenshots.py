@@ -309,6 +309,18 @@ def find_profile_sigaa_login_button(path):
     return find_profile_sigaa_login_button_from_pixels(*read_png(path))
 
 
+def find_profile_sigaa_save_button_from_pixels(width, height, channels, pixels):
+    buttons = find_profile_primary_action_bands(width, height, channels, pixels)
+    if not buttons:
+        raise ValueError("the SIGAA credential save button was not visible")
+    button = max(buttons, key=lambda group: (group[0] + group[1]) // 2)
+    return width // 2, (button[0] + button[1]) // 2
+
+
+def find_profile_sigaa_save_button(path):
+    return find_profile_sigaa_save_button_from_pixels(*read_png(path))
+
+
 def find_profile_sigaa_credential_controls_from_pixels(width, height, channels, pixels):
     _, sigaa_login_y = find_profile_sigaa_login_button_from_pixels(
         width, height, channels, pixels
@@ -395,6 +407,36 @@ def check_profile_credentials_saved(before_path, after_path):
         )
     visual_summary(after_path)
     print("Profile displayed the saved credentials state.")
+
+
+def sigaa_saved_status_changed_pixels(width, height, channels, before_pixels, after_pixels, save_y):
+    status_top = max(height // 10, save_y - height * 25 // 100)
+    status_bottom = min(height * 85 // 100, save_y - height * 19 // 100)
+    changed = 0
+    for y in range(status_top, status_bottom):
+        for x in range(width // 20, width * 19 // 20):
+            index = (y * width + x) * channels
+            if before_pixels[index : index + 3] != after_pixels[index : index + 3]:
+                changed += 1
+    return changed
+
+
+def check_sigaa_credentials_saved(before_path, after_path):
+    before = read_png(before_path)
+    after = read_png(after_path)
+    if before[:3] != after[:3]:
+        raise ValueError("SIGAA credential screenshots have different dimensions or formats")
+    _, save_y = find_profile_sigaa_save_button_from_pixels(*after[:3], after[3])
+    changed = sigaa_saved_status_changed_pixels(
+        after[0], after[1], after[2], before[3], after[3], save_y
+    )
+    if changed < 20:
+        raise ValueError(
+            "SIGAA saved-credentials status did not change above the save button "
+            f"({changed} changed pixels; expected at least 20)"
+        )
+    visual_summary(after_path)
+    print("Profile displayed the saved SIGAA credentials state.")
 
 
 def check_profile_privacy(before_path, after_path):
@@ -490,11 +532,17 @@ def main(paths):
     if len(paths) == 2 and paths[0] == "--find-profile-sigaa-login":
         print(" ".join(str(value) for value in find_profile_sigaa_login_button(paths[1])))
         return
+    if len(paths) == 2 and paths[0] == "--find-profile-sigaa-save-button":
+        print(" ".join(str(value) for value in find_profile_sigaa_save_button(paths[1])))
+        return
     if len(paths) == 2 and paths[0] == "--find-profile-sigaa-credential-controls":
         print(" ".join(str(value) for value in find_profile_sigaa_credential_controls(paths[1])))
         return
     if len(paths) == 3 and paths[0] == "--check-profile-credentials-saved":
         check_profile_credentials_saved(paths[1], paths[2])
+        return
+    if len(paths) == 3 and paths[0] == "--check-sigaa-credentials-saved":
+        check_sigaa_credentials_saved(paths[1], paths[2])
         return
     if len(paths) == 3 and paths[0] == "--check-profile-privacy":
         check_profile_privacy(paths[1], paths[2])

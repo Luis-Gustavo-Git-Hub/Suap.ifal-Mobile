@@ -78,6 +78,48 @@ class ScreenshotValidatorTests(unittest.TestCase):
                 width, height, channels, pixels
             )
 
+    def test_sigaa_save_button_finder_works_without_the_login_action_in_view(self):
+        width, height, channels = 200, 400, 3
+        pixels = bytearray([255] * (width * height * channels))
+        for y in range(200, 220):
+            for x in range(20, 180):
+                index = (y * width + x) * channels
+                pixels[index : index + channels] = bytes((0, 91, 150))
+
+        self.assertEqual(
+            VALIDATOR.find_profile_sigaa_save_button_from_pixels(
+                width, height, channels, pixels
+            ),
+            (100, 209),
+        )
+
+    def test_sigaa_saved_state_detector_checks_the_label_region_above_save(self):
+        width, height, channels = 200, 400, 3
+        before = bytearray([255] * (width * height * channels))
+        after = bytearray(before)
+        for y in range(200, 220):
+            for x in range(20, 180):
+                index = (y * width + x) * channels
+                before[index : index + channels] = bytes((0, 91, 150))
+                after[index : index + channels] = bytes((0, 91, 150))
+        for y in range(115, 125):
+            for x in range(40, 80):
+                index = (y * width + x) * channels
+                after[index : index + channels] = bytes((20, 47, 79))
+
+        self.assertGreaterEqual(
+            VALIDATOR.sigaa_saved_status_changed_pixels(
+                width, height, channels, before, after, 209
+            ),
+            20,
+        )
+        self.assertEqual(
+            VALIDATOR.sigaa_saved_status_changed_pixels(
+                width, height, channels, before, before, 209
+            ),
+            0,
+        )
+
     def test_sigaa_credential_finder_pairs_fields_with_the_save_button_near_sigaa(self):
         width, height, channels = 200, 400, 3
         pixels = bytearray([255] * (width * height * channels))

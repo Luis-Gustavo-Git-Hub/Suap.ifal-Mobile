@@ -501,27 +501,26 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   sigaa_credentials_after_keyboard="$workspace/artifacts/suap-makepad-profile-sigaa-after-keyboard.png"
   capture_screen "$sigaa_credentials_after_keyboard"
   if ! refreshed_sigaa_controls="$(python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
-    --find-profile-sigaa-credential-controls "$sigaa_credentials_after_keyboard" 2>&1)"; then
+    --find-profile-sigaa-save-button "$sigaa_credentials_after_keyboard" 2>&1)"; then
     echo "$refreshed_sigaa_controls" >&2
-    echo "The SIGAA credential form was not visible after dismissing the keyboard." >&2
+    echo "The SIGAA save button was not visible after entering credentials." >&2
     exit 1
   fi
   # Opening the keyboard can resize and scroll the Profile, so use the current
   # screenshot for the save-button coordinates instead of reusing stale ones.
-  read -r sigaa_username_x sigaa_username_y sigaa_password_x sigaa_password_y sigaa_save_x sigaa_save_y \
-    <<< "$refreshed_sigaa_controls"
+  read -r sigaa_save_x sigaa_save_y <<< "$refreshed_sigaa_controls"
   adb_input tap "$sigaa_save_x" "$sigaa_save_y"
   sleep 2
   assert_app_foreground "after saving local SIGAA credentials" || exit 1
   sigaa_credentials_saved_screen="$workspace/artifacts/suap-makepad-profile-sigaa-credentials-saved.png"
   capture_screen "$sigaa_credentials_saved_screen"
   if ! python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
-    --find-profile-sigaa-credential-controls "$sigaa_credentials_saved_screen"; then
+    --find-profile-sigaa-save-button "$sigaa_credentials_saved_screen"; then
     echo "Saving SIGAA credentials did not return to the visible Profile form." >&2
     exit 1
   fi
   python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
-    --check-profile-credentials-saved "$sigaa_credentials_before" "$sigaa_credentials_saved_screen"
+    --check-sigaa-credentials-saved "$sigaa_credentials_before" "$sigaa_credentials_saved_screen"
 
   # Return to the form before entering the synthetic local-storage values.
   credential_controls_found=false
