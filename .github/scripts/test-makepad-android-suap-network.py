@@ -417,26 +417,23 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertIn("Ok(options) if options.len() <= 31", rust_source)
         self.assertIn("mais de 31 datas", rust_source)
 
-    def test_android_smoke_dismisses_the_keyboard_before_sigaa_profile_scroll(self):
+    def test_android_smoke_uses_one_webview_and_still_checks_sigaa_profile_actions(self):
         smoke = (ROOT / ".github/scripts/makepad-android-smoke.sh").read_text(
             encoding="utf-8"
         )
         close_webview = smoke.index('after closing SUAP login WebView')
         dismiss_keyboard = smoke.index('adb_input keyevent 4', close_webview)
-        sigaa_controls = smoke.index('The separate SIGAA session', dismiss_keyboard)
+        sigaa_controls = smoke.index('Keep the SIGAA action visible', dismiss_keyboard)
         self.assertLess(dismiss_keyboard, sigaa_controls)
         self.assertIn(
             'assert_app_foreground "after dismissing the Profile keyboard"',
             smoke[dismiss_keyboard:sigaa_controls],
         )
-        close_sigaa_webview = smoke.index('after closing SIGAA login WebView')
-        dismiss_second_keyboard = smoke.index('adb_input keyevent 4', close_sigaa_webview)
-        sigaa_credentials = smoke.index('Save synthetic SIGAA credentials', dismiss_second_keyboard)
-        self.assertLess(dismiss_second_keyboard, sigaa_credentials)
-        self.assertIn(
-            'assert_app_foreground "after dismissing the Profile keyboard following SIGAA login"',
-            smoke[dismiss_second_keyboard:sigaa_credentials],
-        )
+        sigaa_action = smoke.index('--find-profile-sigaa-login')
+        sigaa_credentials = smoke.index('Save synthetic SIGAA credentials')
+        self.assertLess(sigaa_action, sigaa_credentials)
+        self.assertNotIn('suap-makepad-sigaa-login-webview.png', smoke)
+        self.assertNotIn('after closing SIGAA login WebView', smoke)
 
     def test_android_smoke_rechecks_sigaa_save_button_after_keyboard_dismissal(self):
         smoke = (ROOT / ".github/scripts/makepad-android-smoke.sh").read_text(
