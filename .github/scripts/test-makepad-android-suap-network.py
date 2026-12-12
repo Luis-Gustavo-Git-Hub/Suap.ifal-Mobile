@@ -52,8 +52,8 @@ class AndroidAdapterPatchTests(unittest.TestCase):
                     offset = (y * width + x) * channels
                     pixels[offset : offset + channels] = bytes(color)
 
-        fill_rectangle(8, 60, 112, 80, (241, 245, 248))
-        fill_rectangle(8, 105, 112, 125, (241, 245, 248))
+        fill_rectangle(8, 60, 112, 80, (191, 191, 191))
+        fill_rectangle(8, 105, 112, 125, (191, 191, 191))
         fill_rectangle(8, 150, 112, 170, (0, 91, 150))
 
         self.assertEqual(
