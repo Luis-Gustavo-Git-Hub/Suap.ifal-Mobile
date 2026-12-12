@@ -4,12 +4,164 @@
 //! transports must apply this origin check to the initial request and every
 //! redirect, and must never forward cookies from another service.
 
-use scraper::{Html, Selector};
+use scraper::{ElementRef, Html, Selector};
 use std::{collections::HashSet, error::Error, fmt};
 use suap_domain::MealOption;
 
 pub const SIGAA_ORIGIN: &str = "https://sigaa.ifal.edu.br";
 pub const SIGAA_LOGIN_URL: &str = "https://sigaa.ifal.edu.br/sigaa/verTelaLogin.do";
+pub const SIGAA_CERTIFICATE_PATH: &str =
+    "/sigaa/tecnico/registro_atividade_pratica_profissional";
+
+#[derive(Clone, Eq, PartialEq)]
+pub struct CertificateActivityOption {
+    pub id: String,
+    pub label: String,
+}
+
+/// Sanitized certificate form data needed by the native SIGAA submission flow.
+/// Deliberately does not implement `Debug`: the JSF view state is session-bound
+/// and should not accidentally appear in diagnostic logs.
+#[derive(Clone, Eq, PartialEq)]
+pub struct SigaaCertificateForm {
+    pub action_url: String,
+    pub view_state: String,
+    pub activity_options: Vec<CertificateActivityOption>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum SigaaCertificateParseError {
+    LoginRequired,
+    FormNotFound,
+    InvalidAction,
+    InvalidViewState,
+    InvalidActivityOption,
+}
+
+impl fmt::Display for SigaaCertificateParseError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::LoginRequired => "SIGAA login is required before reading the certificate form",
+            Self::FormNotFound => "SIGAA certificate form was not recognized",
+            Self::InvalidAction => "SIGAA certificate form action is invalid",
+            Self::InvalidViewState => "SIGAA certificate form state is missing or invalid",
+            Self::InvalidActivityOption => "SIGAA certificate form contains an invalid activity option",
+        })
+    }
+}
+
+impl Error for SigaaCertificateParseError {}
+
+/// Parses the official JSF certificate form without exposing the session-bound
+/// ViewState through logging. This only reads and validates form metadata; the
+/// platform submit flow remains gated on a separate confirmation step.
+pub fn parse_certificate_form(
+    html: &str,
+) -> Result<SigaaCertificateForm, SigaaCertificateParseError> {
+    let document = Html::parse_document(html);
+    let login_selector =
+        selector("input[name='user.login'], input[name='user.senha'], input[type='password']");
+    if document.select(&login_selector).next().is_some() {
+        return Err(SigaaCertificateParseError::LoginRequired);
+    }
+
+    let form = document
+        .select(&selector("form#form"))
+        .next()
+        .ok_or(SigaaCertificateParseError::FormNotFound)?;
+    let action_url = certificate_action_url(form)?;
+    let view_state = form
+        .select(&selector("input[name='javax.faces.ViewState']"))
+        .next()
+        .and_then(|input| input.value().attr("value"))
+        .map(str::trim)
+        .filter(|value| {
+            !value.is_empty()
+                && value.len() <= 8192
+                && !value.chars().any(char::is_control)
+        })
+        .ok_or(SigaaCertificateParseError::InvalidViewState)?
+        .to_owned();
+
+    let select = form
+        .select(&selector("select[name='form:tipoAtividadeAutonoma']"))
+        .next()
+        .ok_or(SigaaCertificateParseError::FormNotFound)?;
+    if form
+        .select(&selector("textarea[name='form:observacoes']"))
+        .next()
+        .is_none()
+        || form
+            .select(&selector("input[type='file'][name='form:arquivo']"))
+            .next()
+            .is_none()
+    {
+        return Err(SigaaCertificateParseError::FormNotFound);
+    }
+
+    let mut seen_ids = HashSet::new();
+    let mut activity_options = Vec::new();
+    for option in select.select(&selector("option")) {
+        let id = option.value().attr("value").unwrap_or_default().trim();
+        if id.is_empty() {
+            continue;
+        }
+        let label = normalize_text(&option.text().collect::<String>());
+        if label.is_empty()
+            || !id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"_:-.".contains(&byte))
+            || !seen_ids.insert(id.to_owned())
+        {
+            return Err(SigaaCertificateParseError::InvalidActivityOption);
+        }
+        activity_options.push(CertificateActivityOption {
+            id: id.to_owned(),
+            label,
+        });
+    }
+    if activity_options.is_empty() || activity_options.len() > 100 {
+        return Err(SigaaCertificateParseError::FormNotFound);
+    }
+
+    Ok(SigaaCertificateForm {
+        action_url,
+        view_state,
+        activity_options,
+    })
+}
+
+fn certificate_action_url(
+    form: ElementRef<'_>,
+) -> Result<String, SigaaCertificateParseError> {
+    let action = form.value().attr("action").unwrap_or_default().trim();
+    if action.is_empty() {
+        return Ok(format!("{SIGAA_ORIGIN}{SIGAA_CERTIFICATE_PATH}/form.jsf"));
+    }
+    if action.starts_with("https://") {
+        let path = action
+            .strip_prefix(SIGAA_ORIGIN)
+            .filter(|_| is_official_sigaa_url(action))
+            .map(|value| value.split(['?', '#']).next().unwrap_or_default())
+            .ok_or(SigaaCertificateParseError::InvalidAction)?;
+        if !path.starts_with(SIGAA_CERTIFICATE_PATH) || action.contains('#') {
+            return Err(SigaaCertificateParseError::InvalidAction);
+        }
+        return Ok(action.to_owned());
+    }
+
+    let path = if action.starts_with('/') {
+        action.to_owned()
+    } else if matches!(action, "form.jsf" | "lista.jsf") {
+        format!("{SIGAA_CERTIFICATE_PATH}/{action}")
+    } else {
+        return Err(SigaaCertificateParseError::InvalidAction);
+    };
+    if !path.starts_with(SIGAA_CERTIFICATE_PATH) || path.contains(['?', '#']) {
+        return Err(SigaaCertificateParseError::InvalidAction);
+    }
+    official_sigaa_url(&path).ok_or(SigaaCertificateParseError::InvalidAction)
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SigaaMealParseError {
@@ -252,6 +404,8 @@ mod tests {
     use super::*;
 
     const MEAL_FIXTURE: &str = include_str!("../tests/fixtures/sigaa_meals.html");
+    const CERTIFICATE_FIXTURE: &str =
+        include_str!("../tests/fixtures/sigaa_certificate_form.html");
 
     #[test]
     fn accepts_only_https_on_the_exact_sigaa_origin() {
@@ -365,6 +519,78 @@ mod tests {
         ));
         assert!(!meal_confirmation_succeeded(
             "<form><input name='user.login'><input type='password' name='user.senha'></form>"
+        ));
+    }
+
+    #[test]
+    fn parses_only_the_required_certificate_form_fields() {
+        let form = parse_certificate_form(CERTIFICATE_FIXTURE)
+            .expect("sanitized fixture is a valid certificate form");
+        assert_eq!(
+            form.action_url,
+            format!("{SIGAA_ORIGIN}{SIGAA_CERTIFICATE_PATH}/form.jsf")
+        );
+        assert_eq!(form.view_state, "sanitized-fixture-view-state");
+        assert_eq!(form.activity_options.len(), 2);
+        assert_eq!(form.activity_options[0].id, "431");
+        assert_eq!(form.activity_options[0].label, "Projeto de extensão");
+        assert_eq!(form.activity_options[1].id, "872");
+    }
+
+    #[test]
+    fn rejects_login_pages_and_official_host_escape_for_certificate_forms() {
+        let login = "<form><input name='user.login'><input type='password' name='user.senha'></form>";
+        assert!(matches!(
+            parse_certificate_form(login),
+            Err(SigaaCertificateParseError::LoginRequired)
+        ));
+
+        let off_origin = CERTIFICATE_FIXTURE.replace(
+            "action=\"form.jsf\"",
+            "action=\"https://evil.example/steal\"",
+        );
+        assert!(matches!(
+            parse_certificate_form(&off_origin),
+            Err(SigaaCertificateParseError::InvalidAction)
+        ));
+    }
+
+    #[test]
+    fn rejects_invalid_or_duplicate_certificate_options() {
+        let duplicate = CERTIFICATE_FIXTURE.replace(
+            "<option value=\"872\">Participação em evento acadêmico</option>",
+            "<option value=\"431\">Participação em evento acadêmico</option>",
+        );
+        assert!(matches!(
+            parse_certificate_form(&duplicate),
+            Err(SigaaCertificateParseError::InvalidActivityOption)
+        ));
+
+        let unsafe_id = CERTIFICATE_FIXTURE.replace("value=\"431\"", "value=\"../other\"");
+        assert!(matches!(
+            parse_certificate_form(&unsafe_id),
+            Err(SigaaCertificateParseError::InvalidActivityOption)
+        ));
+    }
+
+    #[test]
+    fn rejects_certificate_forms_without_state_description_or_file_input() {
+        let without_view_state = CERTIFICATE_FIXTURE.replace(
+            "<input type=\"hidden\" name=\"javax.faces.ViewState\" value=\"sanitized-fixture-view-state\">",
+            "",
+        );
+        assert!(matches!(
+            parse_certificate_form(&without_view_state),
+            Err(SigaaCertificateParseError::InvalidViewState)
+        ));
+
+        let without_file = CERTIFICATE_FIXTURE.replace(
+            "<input id=\"form:arquivo\" name=\"form:arquivo\" type=\"file\">",
+            "",
+        );
+        assert!(matches!(
+            parse_certificate_form(&without_file),
+            Err(SigaaCertificateParseError::FormNotFound)
         ));
     }
 }

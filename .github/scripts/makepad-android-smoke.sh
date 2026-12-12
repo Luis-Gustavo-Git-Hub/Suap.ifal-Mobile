@@ -411,12 +411,9 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   # credential input and reopen Android's IME. Clear it before swiping to the
   # separate SIGAA controls, otherwise gestures land on keyboard keys instead
   # of scrolling the Profile.
-  ime_state="$(adb_shell_retry dumpsys input_method 2>/dev/null || true)"
-  if grep -Eiq 'mInputShown=true|mInputViewShown=true|mShowRequested=true' <<<"$ime_state"; then
-    adb_input keyevent 4
-    sleep 1
-    assert_app_foreground "after dismissing the Profile keyboard" || exit 1
-  fi
+  adb_input keyevent 4
+  sleep 1
+  assert_app_foreground "after dismissing the Profile keyboard" || exit 1
 
   # The separate SIGAA session must open only from its own Profile action.
   # This runs before saving synthetic SUAP credentials so scrolling cannot

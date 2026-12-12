@@ -413,6 +413,19 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertIn("Ok(options) if options.len() <= 31", rust_source)
         self.assertIn("mais de 31 datas", rust_source)
 
+    def test_android_smoke_dismisses_the_keyboard_before_sigaa_profile_scroll(self):
+        smoke = (ROOT / ".github/scripts/makepad-android-smoke.sh").read_text(
+            encoding="utf-8"
+        )
+        close_webview = smoke.index('after closing SUAP login WebView')
+        dismiss_keyboard = smoke.index('adb_input keyevent 4', close_webview)
+        sigaa_controls = smoke.index('The separate SIGAA session', dismiss_keyboard)
+        self.assertLess(dismiss_keyboard, sigaa_controls)
+        self.assertIn(
+            'assert_app_foreground "after dismissing the Profile keyboard"',
+            smoke[dismiss_keyboard:sigaa_controls],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
