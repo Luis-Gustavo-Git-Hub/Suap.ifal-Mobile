@@ -278,7 +278,9 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   # Makepad 1.0 ScrollYView consumes Scroll events, but the Android backend
   # sends direct touch updates. The Profile page is longer than the viewport;
   # verify a real swipe moves its content.
-  scroll_x=$((screen_width / 2))
+  # Keep gestures in the left gutter so ending a scroll on a credential
+  # control does not focus it and reopen Android's keyboard.
+  scroll_x=$((screen_width / 50))
   scroll_start_y=$((screen_height * 4 / 5))
   scroll_end_y=$((screen_height * 2 / 5))
   profile_scrolled_screen="$workspace/artifacts/suap-makepad-profile-scrolled.png"
