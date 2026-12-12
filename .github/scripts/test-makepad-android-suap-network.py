@@ -132,6 +132,7 @@ class AndroidAdapterPatchTests(unittest.TestCase):
             patched = activity.read_text(encoding="utf-8")
 
         self.assertIn('"suap-native://documents/download".equals(url)', patched)
+        self.assertIn("import java.net.URL;", patched)
         self.assertIn('"https".equalsIgnoreCase(url.getProtocol())', patched)
         self.assertIn('"suap.ifal.edu.br".equalsIgnoreCase(url.getHost())', patched)
         self.assertIn("MediaStore.Downloads.EXTERNAL_CONTENT_URI", patched)
@@ -162,6 +163,7 @@ class AndroidAdapterPatchTests(unittest.TestCase):
             patched = activity.read_text(encoding="utf-8")
 
         self.assertIn('"suap-native://documents/export-bulletin".equals(url)', patched)
+        self.assertIn("import android.graphics.pdf.PdfDocument;", patched)
         self.assertIn("new android.graphics.pdf.PdfDocument()", patched)
         self.assertIn("bodyPaint.breakText", patched)
         self.assertIn('"application/pdf"', patched)

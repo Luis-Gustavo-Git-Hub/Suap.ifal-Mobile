@@ -27,6 +27,7 @@ def patch_activity(root):
         source,
         "import android.widget.LinearLayout;\n",
         "import android.widget.LinearLayout;\n"
+        "import android.graphics.pdf.PdfDocument;\n"
         "import android.net.Uri;\n"
         "import android.content.ContentValues;\n"
         "import android.content.Intent;\n"
@@ -47,6 +48,7 @@ def patch_activity(root):
         "import android.system.Os;\n"
         "import java.io.FileInputStream;\n"
         "import java.io.OutputStream;\n"
+        "import java.net.URL;\n"
         "import java.nio.ByteBuffer;\n"
         "import java.nio.charset.StandardCharsets;\n"
         "import java.security.KeyStore;\n"
