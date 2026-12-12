@@ -4290,6 +4290,7 @@ impl App {
         }
         self.login_username = username;
         self.record_suap_diagnostic(cx, "saved_credentials_loaded");
+        self.record_suap_diagnostic(cx, "saved_login_started");
         self.set_cache_scope_for_registration(cx, &self.login_username.clone());
         self.advance_session_generation();
         self.login_flow = None;
@@ -4403,6 +4404,7 @@ impl App {
             }
             Err(_) => {
                 self.record_suap_diagnostic(cx, "profile_parse_failed");
+                self.record_suap_diagnostic(cx, "profile_parse_missing_fields");
                 self.set_profile_status(
                     cx,
                     "O formato do perfil mudou. Os dados anteriores foram mantidos.",
@@ -5526,8 +5528,10 @@ impl App {
                             "O SUAP recusou as credenciais. Revise matrícula e senha no Perfil.",
                         );
                     } else if response.status_code == 499 {
+                        self.record_suap_diagnostic(cx, "webview_login_cancelled");
                         self.set_profile_status(cx, "A autenticação oficial foi cancelada.");
                     } else {
+                        self.record_suap_diagnostic(cx, "webview_login_unconfirmed");
                         self.set_profile_status(
                             cx,
                             "O SUAP não confirmou a autenticação. Consulte o diagnóstico do app.",
@@ -5585,18 +5589,21 @@ impl App {
                 } else if self.is_current_suap_request(request_id, SUAP_WEBVIEW_REQUEST_ID) {
                     self.suap_webview_login_pending = false;
                     self.login_flow = None;
+                    self.record_suap_diagnostic(cx, "webview_open_failed");
                     self.set_profile_status(
                         cx,
                         "Não foi possível abrir o login seguro do SUAP. Consulte o diagnóstico do app.",
                     );
                 } else if self.is_current_suap_request(request_id, SUAP_PROFILE_REQUEST_ID) {
                     self.profile_request_pending = false;
+                    self.record_suap_diagnostic(cx, "profile_request_failed");
                     self.set_profile_status(
                         cx,
                         "Perfil indisponível. Os dados anteriores foram mantidos.",
                     );
                 } else if self.is_current_suap_request(request_id, SUAP_BULLETIN_REQUEST_ID) {
                     self.bulletin_request_pending = false;
+                    self.record_suap_diagnostic(cx, "bulletin_request_failed");
                     self.set_profile_status(
                         cx,
                         "Boletim indisponível. O perfil carregado permanece na tela.",
@@ -5809,8 +5816,23 @@ impl App {
                 self.save_subjects_to_cache(&subjects);
                 self.set_profile_status(cx, "Dados acadêmicos atualizados do SUAP.");
             }
-            Err(_) => {
+            Err(error) => {
                 self.record_suap_diagnostic(cx, "bulletin_parse_failed");
+                let reason = match error {
+                    suap_integrations::bulletin::BulletinParseError::TableNotFoundOrEmpty => {
+                        "bulletin_parse_table_missing"
+                    }
+                    suap_integrations::bulletin::BulletinParseError::NoValidSubjects => {
+                        "bulletin_parse_no_valid_subjects"
+                    }
+                    suap_integrations::bulletin::BulletinParseError::IncompleteSubjectRow {
+                        ..
+                    } => "bulletin_parse_incomplete_row",
+                    suap_integrations::bulletin::BulletinParseError::MissingSubjectName {
+                        ..
+                    } => "bulletin_parse_subject_name_missing",
+                };
+                self.record_suap_diagnostic(cx, reason);
                 self.set_profile_status(
                     cx,
                     "O formato do boletim mudou. Os dados exibidos foram mantidos.",

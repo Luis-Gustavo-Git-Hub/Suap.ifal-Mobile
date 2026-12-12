@@ -35,6 +35,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Test Android SUAP adapter patch
         run: python3 .github/scripts/test-makepad-android-suap-network.py
+      - name: Test Android diagnostic persistence
+        run: python3 .github/scripts/test-makepad-android-diagnostics.py
       - name: Test screenshot-based Android smoke checks
         run: python3 .github/scripts/test-validate-makepad-screenshots.py
       - name: Test Android emulator install recovery

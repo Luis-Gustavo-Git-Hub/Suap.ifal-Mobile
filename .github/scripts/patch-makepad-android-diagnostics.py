@@ -40,8 +40,10 @@ import java.util.Locale;
 
     private static final Object diagnosticsLock = new Object();
     private static final long diagnosticsLimitBytes = 512 * 1024;
-    private static OutputStream diagnosticsOutput;
+    private static Uri diagnosticsUri;
+    private static File diagnosticsPrivateFile;
     private static long diagnosticsBytes;
+    private static boolean diagnosticsSharedFailureReported;
     private static WeakReference<MakepadActivity> diagnosticsActivity = new WeakReference<>(null);
     private static boolean diagnosticsExceptionHandlerInstalled;
 
@@ -77,20 +79,12 @@ import java.util.Locale;
         }
     }
 
-    private static void closeDiagnosticsOutput() {
-        if (diagnosticsOutput != null) {
-            try {
-                diagnosticsOutput.close();
-            } catch (IOException ignored) {
-            }
-            diagnosticsOutput = null;
-        }
-    }
-
     private void initializeDiagnostics() {
         synchronized (diagnosticsLock) {
-            closeDiagnosticsOutput();
+            diagnosticsUri = null;
+            diagnosticsPrivateFile = null;
             diagnosticsBytes = 0;
+            diagnosticsSharedFailureReported = false;
             String timestamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
             String filename = "suap-mobile-diagnostics-" + timestamp + ".txt";
             String location = "Documents/SUAP/" + filename;
@@ -106,14 +100,13 @@ import java.util.Locale;
                     values.put(MediaStore.MediaColumns.IS_PENDING, 1);
                     uri = getContentResolver().insert(MediaStore.Files.getContentUri("external"), values);
                     if (uri != null) {
-                        diagnosticsOutput = getContentResolver().openOutputStream(uri, "wa");
-                        if (diagnosticsOutput != null) {
-                            ContentValues published = new ContentValues();
-                            published.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                            getContentResolver().update(uri, published, null, null);
-                        } else {
-                            getContentResolver().delete(uri, null, null);
+                        ContentValues published = new ContentValues();
+                        published.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                        int publishedRows = getContentResolver().update(uri, published, null, null);
+                        if (publishedRows <= 0) {
+                            throw new IOException("Could not publish diagnostics file");
                         }
+                        diagnosticsUri = uri;
                     }
                 } catch (Exception error) {
                     if (uri != null) {
@@ -126,21 +119,26 @@ import java.util.Locale;
                 }
             }
 
-            if (diagnosticsOutput == null) {
-                try {
-                    File base = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
-                    if (base == null) {
-                        base = new File(getFilesDir(), Environment.DIRECTORY_DOCUMENTS);
-                    }
-                    File directory = new File(base, "SUAP");
-                    if (!directory.exists() && !directory.mkdirs()) {
-                        throw new IOException("Could not create app diagnostics directory");
-                    }
-                    File output = new File(directory, filename);
-                    diagnosticsOutput = new FileOutputStream(output, false);
-                    location = output.getAbsolutePath();
-                } catch (IOException error) {
-                    Log.e("SUAPDiagnostics", "Could not create diagnostics file", error);
+            try {
+                File base = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
+                if (base == null) {
+                    base = new File(getFilesDir(), Environment.DIRECTORY_DOCUMENTS);
+                }
+                File directory = new File(base, "SUAP");
+                if (!directory.exists() && !directory.mkdirs()) {
+                    throw new IOException("Could not create app diagnostics directory");
+                }
+                diagnosticsPrivateFile = new File(directory, filename);
+                try (FileOutputStream output = new FileOutputStream(diagnosticsPrivateFile, false)) {
+                    output.flush();
+                }
+                if (diagnosticsUri == null) {
+                    location = diagnosticsPrivateFile.getAbsolutePath();
+                }
+            } catch (IOException error) {
+                Log.e("SUAPDiagnostics", "Could not create private diagnostics copy", error);
+                if (diagnosticsUri == null) {
+                    Log.e("SUAPDiagnostics", "No diagnostics destination is available");
                 }
             }
 
@@ -150,8 +148,23 @@ import java.util.Locale;
                     new DiagnosticsExceptionHandler(Thread.getDefaultUncaughtExceptionHandler()));
                 diagnosticsExceptionHandlerInstalled = true;
             }
+            String webViewProvider = "unavailable";
+            if (Build.VERSION.SDK_INT >= 26) {
+                try {
+                    android.content.pm.PackageInfo provider = android.webkit.WebView.getCurrentWebViewPackage();
+                    if (provider != null) {
+                        webViewProvider = provider.packageName + "/" + provider.versionName;
+                    }
+                } catch (Exception error) {
+                    webViewProvider = "query_failed_" + error.getClass().getSimpleName();
+                }
+            }
             appendDiagnostic("SUAP_DIAGNOSTIC: app_start android_sdk=" + Build.VERSION.SDK_INT
-                + " release=" + Build.VERSION.RELEASE + " log_file=" + location);
+                + " release=" + Build.VERSION.RELEASE
+                + " device=" + Build.MANUFACTURER + "/" + Build.MODEL
+                + " webview_provider=" + webViewProvider + " log_file=" + location
+                + " shared_storage_available=" + (diagnosticsUri != null)
+                + " recovery_copy=" + (diagnosticsPrivateFile != null));
         }
     }
 
@@ -166,16 +179,44 @@ import java.util.Locale;
         byte[] bytes = (new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSZ", Locale.US).format(new Date())
             + " " + safe + System.lineSeparator()).getBytes(StandardCharsets.UTF_8);
         synchronized (diagnosticsLock) {
-            if (diagnosticsOutput == null || diagnosticsBytes + bytes.length > diagnosticsLimitBytes) {
+            if (diagnosticsBytes + bytes.length > diagnosticsLimitBytes) {
                 return;
             }
-            try {
-                diagnosticsOutput.write(bytes);
-                diagnosticsOutput.flush();
+            boolean privateWriteSucceeded = false;
+            if (diagnosticsPrivateFile != null) {
+                try (FileOutputStream output = new FileOutputStream(diagnosticsPrivateFile, true)) {
+                    output.write(bytes);
+                    output.flush();
+                    privateWriteSucceeded = true;
+                } catch (IOException error) {
+                    diagnosticsPrivateFile = null;
+                    Log.w("SUAPDiagnostics", "Could not append private diagnostics copy", error);
+                }
+            }
+            boolean sharedWriteSucceeded = false;
+            if (diagnosticsUri != null) {
+                try (OutputStream output = getContentResolver().openOutputStream(diagnosticsUri, "wa")) {
+                    if (output == null) {
+                        throw new IOException("Documents stream unavailable");
+                    }
+                    output.write(bytes);
+                    output.flush();
+                    sharedWriteSucceeded = true;
+                } catch (Exception error) {
+                    boolean reportFallback = privateWriteSucceeded && !diagnosticsSharedFailureReported;
+                    diagnosticsUri = null;
+                    diagnosticsSharedFailureReported = true;
+                    Log.w("SUAPDiagnostics", "Documents provider unavailable; continuing with app storage", error);
+                    if (reportFallback) {
+                        appendDiagnostic("SUAP_DIAGNOSTIC: documents_write_failed error_type="
+                            + error.getClass().getSimpleName() + " fallback=app_storage");
+                    }
+                }
+            }
+            if (privateWriteSucceeded || sharedWriteSucceeded) {
                 diagnosticsBytes += bytes.length;
-            } catch (IOException error) {
-                Log.w("SUAPDiagnostics", "Could not append diagnostics", error);
-                closeDiagnosticsOutput();
+            } else {
+                Log.w("SUAPDiagnostics", "No diagnostics destination accepted the event");
             }
         }
     }
@@ -218,6 +259,19 @@ import java.util.Locale;
     )
     source = replace_once(
         source,
+        """    public void surfaceDestroyed(SurfaceHolder holder) {
+        Log.i("SAPP", "surfaceDestroyed");
+        Surface surface = holder.getSurface();
+""",
+        """    public void surfaceDestroyed(SurfaceHolder holder) {
+        Log.i("SAPP", "surfaceDestroyed");
+        recordDiagnostic("surface_destroyed");
+        Surface surface = holder.getSurface();
+""",
+        "surface-destroyed marker",
+    )
+    source = replace_once(
+        source,
         """        Log.i("SAPP", "surfaceChanged");
         Surface surface = holder.getSurface();
 """,
@@ -229,15 +283,10 @@ import java.util.Locale;
     )
     source = replace_once(
         source,
-        """        super.onCreate(savedInstanceState);
-        
-        this.requestWindowFeature(Window.FEATURE_NO_TITLE);
-""",
+        "        super.onCreate(savedInstanceState);\n",
         """        super.onCreate(savedInstanceState);
         initializeDiagnostics();
         appendDiagnostic("activity_onCreate");
-
-        this.requestWindowFeature(Window.FEATURE_NO_TITLE);
 """,
         "activity onCreate marker",
     )
@@ -253,6 +302,50 @@ import java.util.Locale;
         MakepadNative.activityOnResume();
 """,
         "activity onResume marker",
+    )
+    source = replace_once(
+        source,
+        """    protected void onStart() {
+        super.onStart();
+""",
+        """    protected void onStart() {
+        super.onStart();
+        appendDiagnostic("activity_onStart");
+""",
+        "activity onStart marker",
+    )
+    source = replace_once(
+        source,
+        """    protected void onPause() {
+        super.onPause();
+""",
+        """    protected void onPause() {
+        super.onPause();
+        appendDiagnostic("activity_onPause");
+""",
+        "activity onPause marker",
+    )
+    source = replace_once(
+        source,
+        """    protected void onStop() {
+        super.onStop();
+""",
+        """    protected void onStop() {
+        super.onStop();
+        appendDiagnostic("activity_onStop");
+""",
+        "activity onStop marker",
+    )
+    source = replace_once(
+        source,
+        """    protected void onDestroy() {
+        super.onDestroy();
+""",
+        """    protected void onDestroy() {
+        super.onDestroy();
+        appendDiagnostic("activity_onDestroy");
+""",
+        "activity onDestroy marker",
     )
     source = replace_once(
         source,

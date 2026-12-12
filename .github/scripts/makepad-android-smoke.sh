@@ -169,6 +169,12 @@ capture_exit_info() {
   adb logcat -b crash -d -v threadtime > "$workspace/artifacts/android-crash-log.txt" 2>&1 || true
 }
 
+read_all_diagnostics() {
+  adb shell 'for directory in /sdcard/Documents/SUAP /sdcard/Android/data/org.ifal.suapmobile.prototype/files/Documents/SUAP; do for file in "$directory"/suap-mobile-diagnostics-*.txt; do if [ -f "$file" ]; then cat "$file"; fi; done; done; true' \
+    | tr -d '\r' \
+    | awk '!seen[$0]++'
+}
+
 capture_diagnostics_snapshot() {
   local snapshot_path="$workspace/artifacts/suap-mobile-diagnostics.txt"
   local candidate_path="$workspace/artifacts/.suap-mobile-diagnostics-candidate.txt"
@@ -243,13 +249,14 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   done
   if [ "$initial_rendered" != true ]; then
     echo "Makepad did not render its initial screen after launch."
+    capture_diagnostics_snapshot
     exit 1
   fi
 
-  diagnostics_path="$(adb shell 'find /sdcard/Documents/SUAP -maxdepth 1 -type f -name "suap-mobile-diagnostics-*.txt" -print 2>/dev/null | sort | tail -n 1' | tr -d '\r')"
+  diagnostics_path="$(adb shell 'for directory in /sdcard/Documents/SUAP /sdcard/Android/data/org.ifal.suapmobile.prototype/files/Documents/SUAP; do find "$directory" -maxdepth 1 -type f -name "suap-mobile-diagnostics-*.txt" -print 2>/dev/null; done | sort | tail -n 1' | tr -d '\r')"
   if [ -z "$diagnostics_path" ]; then
-    echo "The app did not create its diagnostics file in Documents/SUAP."
-    adb shell ls -la /sdcard/Documents/SUAP 2>&1 || true
+    echo "The app did not create a shared or app-private diagnostics file."
+    adb shell ls -la /sdcard/Documents/SUAP /sdcard/Android/data/org.ifal.suapmobile.prototype/files/Documents/SUAP 2>&1 || true
     exit 1
   fi
   echo "App diagnostics file: $diagnostics_path"
@@ -265,15 +272,11 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
     if ! grep -Fq "$marker" <<<"$diagnostics_content"; then
       echo "The diagnostics file is missing the startup marker: $marker"
       cat "$workspace/artifacts/suap-mobile-diagnostics.txt"
+      capture_diagnostics_snapshot
       exit 1
     fi
   done
   echo "Automatic Documents diagnostics passed: Activity, native startup, and surface markers were recorded."
-
-  read_all_diagnostics() {
-    adb shell 'for file in /sdcard/Documents/SUAP/suap-mobile-diagnostics-*.txt; do if [ -f "$file" ]; then cat "$file"; fi; done; true' \
-      | tr -d '\r'
-  }
 
   refresh_diagnostics() {
     local expected_marker="$1"
@@ -289,6 +292,7 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
     done
     echo "The diagnostics file is missing the expected event: $expected_marker"
     read_all_diagnostics || true
+    capture_diagnostics_snapshot
     return 1
   }
 
@@ -612,6 +616,7 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   capture_screen "$profile_credentials_restored_screen"
   python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
     --check-profile-credentials-saved "$profile_entry_screen" "$profile_credentials_restored_screen"
+  capture_diagnostics_snapshot
   adb shell pm clear "$app_id" >/dev/null
 
   kill "$logcat_pid" 2>/dev/null || true
@@ -634,6 +639,7 @@ adb shell getprop ro.product.cpu.abilist || true
 echo "Recent process exit info:"
 adb shell dumpsys activity exit-info "$app_id" > "$workspace/artifacts/android-exit-info.txt" 2>&1 || true
 tail -n 80 "$workspace/artifacts/android-exit-info.txt" || true
+capture_diagnostics_snapshot
 echo "Capturing Android logs before collecting root-only tombstones."
 kill "$logcat_pid" 2>/dev/null || true
 wait "$logcat_pid" 2>/dev/null || true

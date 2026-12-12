@@ -2,6 +2,7 @@
 """Regression checks for the generated Android SUAP adapter patch."""
 
 import importlib.util
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -40,6 +41,7 @@ class MakepadActivity {
     }
     protected void onDestroy() {
         super.onDestroy();
+        appendDiagnostic("activity_onDestroy");
         MakepadNative.activityOnDestroy();
     }
 }
@@ -93,7 +95,7 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertIn("campos reais da página oficial", prd)
         self.assertIn("CAPTCHA continua interativo", prd)
         self.assertIn("Senha, matrícula, cookies, tokens e HTML não são gravados", prd)
-        self.assertIn("validação/parsing de perfil e boletim", prd)
+        self.assertIn("parsers de perfil e boletim", prd)
 
     def test_suap_request_ids_are_unique(self):
         source = (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8")
@@ -131,6 +133,8 @@ class AndroidAdapterPatchTests(unittest.TestCase):
             patched = activity.read_text(encoding="utf-8")
 
         self.assertIn("openSuapLoginWebView(id, metadataId, body)", patched)
+        self.assertIn('appendDiagnostic("activity_onDestroy")', patched)
+        self.assertIn("completeSuapLogin(false);", patched)
         self.assertIn("input[name=username],#id_username", patched)
         self.assertIn("input[name=password],#id_password", patched)
         self.assertIn("dispatchEvent(new Event('input'", patched)
@@ -143,12 +147,41 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertIn("stage=credentials_rejected", patched)
         self.assertIn("stage=bulletin_navigation", patched)
         self.assertIn("stage=bulletin_loaded", patched)
+        self.assertIn("stage=page_commit_visible", patched)
+        self.assertIn("stage=session_check_started", patched)
+        self.assertIn("stage=session_check_result result=confirmed", patched)
+        self.assertIn("stage=form_probe attempt=", patched)
+        self.assertIn("suapLoginLastProbeResult", patched)
+        self.assertIn("stage=webview_console_error", patched)
+        self.assertIn("stage=credential_store_failed action=", patched)
+        self.assertIn("stage=login_timeout last_route=", patched)
+        self.assertIn("error_type=", patched)
+        self.assertIn('"button_click"', patched)
+        self.assertIn('"request_submit"', patched)
+        self.assertIn('"native_submit"', patched)
+        self.assertIn("+ submitMethod);", patched)
         self.assertIn("stage=http_complete", patched)
         self.assertIn('"suap-native://diagnostic/"', patched)
         self.assertIn("isAllowedSuapDiagnosticStage(stage)", patched)
         self.assertIn("stage=credential_store_complete action=", patched)
         self.assertIn('case "profile_parse_failed":', patched)
         self.assertIn('case "bulletin_parse_failed":', patched)
+        rust_stages = set(
+            re.findall(r'record_suap_diagnostic\(cx, "([a-z0-9_]+)"\)', source)
+        )
+        rust_stages.update(
+            {
+                "bulletin_parse_table_missing",
+                "bulletin_parse_no_valid_subjects",
+                "bulletin_parse_incomplete_row",
+                "bulletin_parse_subject_name_missing",
+            }
+        )
+        allowlist = patched.split("private boolean isAllowedSuapDiagnosticStage", 1)[1].split(
+            "private boolean isSuapDiagnosticRequest", 1
+        )[0]
+        allowed_stages = set(re.findall(r'case "([a-z0-9_]+)":', allowlist))
+        self.assertTrue(rust_stages.issubset(allowed_stages), rust_stages - allowed_stages)
         self.assertIn("safeSuapRoute(url)", patched)
         diagnostic_lines = [line for line in patched.splitlines() if "appendDiagnostic(" in line]
         self.assertGreaterEqual(len(diagnostic_lines), 15)
@@ -159,6 +192,7 @@ class AndroidAdapterPatchTests(unittest.TestCase):
                 "getCookie(",
                 "getBody()",
                 "document.documentElement",
+                "message.message()",
                 "cookie=",
                 "password=",
             ):
