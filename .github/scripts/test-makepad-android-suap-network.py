@@ -139,8 +139,8 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertIn('Cipher.getInstance("AES/GCM/NoPadding")', patched)
         self.assertIn('KeyStore.getInstance("AndroidKeyStore")', patched)
         self.assertIn('new File(getFilesDir(), "suap_secure")', patched)
-        self.assertIn('"suap-native://credentials/save".equals(url)', patched)
-        self.assertIn('"suap-native://credentials/load".equals(url)', patched)
+        self.assertIn('credentialsUrl(service, "save").equals(url)', patched)
+        self.assertIn('credentialsUrl(service, "load").equals(url)', patched)
         self.assertIn("Os.rename(temporary.getAbsolutePath(), destination.getAbsolutePath())", patched)
         self.assertNotIn("class SuapLocalResponse", patched)
         self.assertLess(
@@ -148,6 +148,58 @@ class AndroidAdapterPatchTests(unittest.TestCase):
             patched.index("new MakepadNetwork()"),
         )
         self.assertNotIn("Log.", patched[patched.index("private void handleSuapCredentialsRequest"):])
+
+    def test_suap_and_sigaa_credentials_use_distinct_keystore_vaults(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            activity = root / "tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java"
+            activity.parent.mkdir(parents=True)
+            activity.write_text(ACTIVITY_STUB, encoding="utf-8")
+
+            PATCH.patch_activity(root)
+            patched = activity.read_text(encoding="utf-8")
+
+        self.assertIn('"suap_mobile_credentials_v1"', patched)
+        self.assertIn('"sigaa_mobile_credentials_v1"', patched)
+        self.assertIn('return "SIGAA".equals(service) ? sigaaCredentialsMagic : suapCredentialsMagic;', patched)
+        self.assertIn('private static final String sigaaCredentialsMagic = "SIGA";', patched)
+        self.assertIn('"SIGAA".equals(service) ? "sigaa-credentials.bin" : "credentials.bin"', patched)
+        self.assertIn('"sigaa-native://credentials/"', patched)
+        self.assertIn('"sigaa-native://open-login".equals(url)', patched)
+        self.assertNotIn("Log.", patched[patched.index("private void handleSigaaCredentialsRequest"):])
+
+    def test_sigaa_credentials_save_does_not_start_login(self):
+        source = (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8")
+        save_action = source.split("    fn save_sigaa_credentials(", 1)[1].split(
+            "    fn save_credentials(", 1
+        )[0]
+
+        self.assertIn('"sigaa-native://credentials/save".to_owned()', save_action)
+        self.assertNotIn("open_official_sigaa_login", save_action)
+        self.assertNotIn("start_official_sigaa_webview", save_action)
+        self.assertIn("Nenhum login foi iniciado.", source)
+        self.assertIn("Aguarde a verificação do armazenamento protegido.", save_action)
+        login_action = source.split("    fn open_official_sigaa_login(", 1)[1].split(
+            "    fn start_official_sigaa_webview(", 1
+        )[0]
+        self.assertIn("if self.sigaa_credential_status_pending", login_action)
+
+    def test_sigaa_saved_login_is_quoted_and_rejection_is_distinguished_from_cancel(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            activity = root / "tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java"
+            activity.parent.mkdir(parents=True)
+            activity.write_text(ACTIVITY_STUB, encoding="utf-8")
+
+            PATCH.patch_activity(root)
+            patched = activity.read_text(encoding="utf-8")
+
+        self.assertIn("openSigaaLoginWebView(id, metadataId, body)", patched)
+        self.assertIn("org.json.JSONObject.quote(sigaaLoginUsername)", patched)
+        self.assertIn("org.json.JSONObject.quote(sigaaLoginPassword)", patched)
+        self.assertIn("sigaaLoginSubmitStarted", patched)
+        self.assertIn("int responseCode = authenticated ? 200 : credentialsRejected ? 401 : 499", patched)
+        self.assertIn("sigaaLoginPassword = null", patched)
 
     def test_rust_cache_uses_android_private_database_directory(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -72,6 +72,11 @@ def patch_activity(root):
         "    private WebView sigaaLoginWebView;\n"
         "    private View sigaaLoginOverlay;\n"
         "    private boolean sigaaLoginAuthenticated;\n"
+        "    private boolean sigaaLoginRejected;\n"
+        "    private boolean sigaaLoginCredentialsProvided;\n"
+        "    private boolean sigaaLoginSubmitStarted;\n"
+        "    private String sigaaLoginUsername;\n"
+        "    private String sigaaLoginPassword;\n"
         "    private long sigaaLoginRequestId;\n"
         "    private long sigaaLoginMetadataId;\n",
         "native SUAP WebView state",
@@ -112,6 +117,10 @@ def patch_activity(root):
             handleSuapCredentialsRequest(id, metadataId, url, body);
             return;
         }
+        if (url != null && url.startsWith("sigaa-native://credentials/")) {
+            handleSigaaCredentialsRequest(id, metadataId, url, body);
+            return;
+        }
         if ("suap-native://documents/download".equals(url)) {
             handleSuapDocumentDownloadRequest(id, metadataId, body);
             return;
@@ -125,7 +134,7 @@ def patch_activity(root):
             return;
         }
         if ("sigaa-native://open-login".equals(url)) {
-            openSigaaLoginWebView(id, metadataId);
+            openSigaaLoginWebView(id, metadataId, body);
             return;
         }
         try {
@@ -399,22 +408,30 @@ def patch_activity(root):
     }
 
     private static final String suapCredentialsKeyAlias = "suap_mobile_credentials_v1";
+    private static final String sigaaCredentialsKeyAlias = "sigaa_mobile_credentials_v1";
     private static final String suapCredentialsMagic = "SUAP";
+    private static final String sigaaCredentialsMagic = "SIGA";
     private void handleSuapCredentialsRequest(long id, long metadataId, String url, byte[] requestBody) {
+        handleCredentialsRequest(id, metadataId, url, requestBody, "SUAP");
+    }
+    private void handleSigaaCredentialsRequest(long id, long metadataId, String url, byte[] requestBody) {
+        handleCredentialsRequest(id, metadataId, url, requestBody, "SIGAA");
+    }
+    private void handleCredentialsRequest(long id, long metadataId, String url, byte[] requestBody, String service) {
         byte[] copiedBody = requestBody == null ? new byte[0] : requestBody.clone();
         if (requestBody != null) {
             Arrays.fill(requestBody, (byte) 0);
         }
         CompletableFuture.supplyAsync(() -> {
             try {
-                if ("suap-native://credentials/save".equals(url)) {
-                    saveSuapCredentials(copiedBody);
+                if (credentialsUrl(service, "save").equals(url)) {
+                    saveCredentials(copiedBody, service);
                     return android.util.Pair.create(200, "saved".getBytes(StandardCharsets.UTF_8));
                 }
-                byte[] plaintext = readSuapCredentials();
+                byte[] plaintext = readCredentials(service);
                 if (plaintext == null) {
                     return android.util.Pair.create(
-                        "suap-native://credentials/status".equals(url) ? 404 : 410, new byte[0]);
+                        credentialsUrl(service, "status").equals(url) ? 404 : 410, new byte[0]);
                 }
                 int separator = -1;
                 for (int index = 0; index < plaintext.length; index++) {
@@ -428,10 +445,10 @@ def patch_activity(root):
                     return android.util.Pair.create(500, new byte[0]);
                 }
                 byte[] responseBody;
-                if ("suap-native://credentials/status".equals(url)) {
+                if (credentialsUrl(service, "status").equals(url)) {
                     responseBody = Arrays.copyOfRange(plaintext, 0, separator);
                     Arrays.fill(plaintext, (byte) 0);
-                } else if ("suap-native://credentials/load".equals(url)) {
+                } else if (credentialsUrl(service, "load").equals(url)) {
                     responseBody = plaintext;
                 } else {
                     Arrays.fill(plaintext, (byte) 0);
@@ -449,7 +466,32 @@ def patch_activity(root):
         }));
     }
 
+    private String credentialsUrl(String service, String action) {
+        String scheme = "SIGAA".equals(service) ? "sigaa-native" : "suap-native";
+        return scheme + "://credentials/" + action;
+    }
+
+    private String credentialsKeyAlias(String service) {
+        return "SIGAA".equals(service) ? sigaaCredentialsKeyAlias : suapCredentialsKeyAlias;
+    }
+
+    private String credentialsMagic(String service) {
+        return "SIGAA".equals(service) ? sigaaCredentialsMagic : suapCredentialsMagic;
+    }
+
+    private String credentialsFileName(String service) {
+        return "SIGAA".equals(service) ? "sigaa-credentials.bin" : "credentials.bin";
+    }
+
     private void saveSuapCredentials(byte[] plaintext) throws Exception {
+        saveCredentials(plaintext, "SUAP");
+    }
+
+    private void saveSigaaCredentials(byte[] plaintext) throws Exception {
+        saveCredentials(plaintext, "SIGAA");
+    }
+
+    private void saveCredentials(byte[] plaintext, String service) throws Exception {
         if (plaintext.length > 4096) {
             throw new IllegalArgumentException("credential record is too large");
         }
@@ -464,43 +506,66 @@ def patch_activity(root):
             throw new IllegalArgumentException("invalid credential record");
         }
         String username = new String(plaintext, 0, separator, StandardCharsets.UTF_8);
-        if (username.isEmpty()) {
+        if (username.trim().isEmpty() || username.length() > 128) {
             throw new IllegalArgumentException("invalid credential record");
         }
         for (int index = 0; index < username.length(); index++) {
-            if (!Character.isDigit(username.charAt(index))) {
+            char character = username.charAt(index);
+            if (Character.isISOControl(character)
+                || ("SUAP".equals(service) && !Character.isDigit(character))) {
+                throw new IllegalArgumentException("invalid credential record");
+            }
+        }
+        for (int index = separator + 1; index < plaintext.length; index++) {
+            if (plaintext[index] == 0) {
                 throw new IllegalArgumentException("invalid credential record");
             }
         }
 
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, getSuapCredentialsKey());
+        cipher.init(Cipher.ENCRYPT_MODE, getCredentialsKey(service));
         byte[] iv = cipher.getIV();
         byte[] ciphertext = cipher.doFinal(plaintext);
         ByteBuffer record = ByteBuffer.allocate(8 + iv.length + ciphertext.length);
-        record.put(suapCredentialsMagic.getBytes(StandardCharsets.US_ASCII));
+        record.put(credentialsMagic(service).getBytes(StandardCharsets.US_ASCII));
         record.putInt(iv.length);
         record.put(iv);
         record.put(ciphertext);
 
         File directory = new File(getFilesDir(), "suap_secure");
-        if (!directory.exists() && !directory.mkdirs()) {
-            throw new IOException("secure credential directory unavailable");
+        String fileName = credentialsFileName(service);
+        File temporary = new File(directory, fileName + ".tmp");
+        File destination = new File(directory, fileName);
+        try {
+            if (!directory.exists() && !directory.mkdirs()) {
+                throw new IOException("secure credential directory unavailable");
+            }
+            try (FileOutputStream output = new FileOutputStream(temporary, false)) {
+                output.write(record.array());
+                output.getFD().sync();
+            }
+            Os.rename(temporary.getAbsolutePath(), destination.getAbsolutePath());
+        } finally {
+            Arrays.fill(ciphertext, (byte) 0);
+            Arrays.fill(iv, (byte) 0);
+            Arrays.fill(record.array(), (byte) 0);
+            if (temporary.exists()) {
+                temporary.delete();
+            }
         }
-        File temporary = new File(directory, "credentials.tmp");
-        File destination = new File(directory, "credentials.bin");
-        try (FileOutputStream output = new FileOutputStream(temporary, false)) {
-            output.write(record.array());
-            output.getFD().sync();
-        }
-        Os.rename(temporary.getAbsolutePath(), destination.getAbsolutePath());
-        Arrays.fill(ciphertext, (byte) 0);
-        Arrays.fill(iv, (byte) 0);
-        Arrays.fill(record.array(), (byte) 0);
     }
 
     private byte[] readSuapCredentials() throws Exception {
-        File file = new File(new File(getFilesDir(), "suap_secure"), "credentials.bin");
+        return readCredentials("SUAP");
+    }
+
+    private byte[] readSigaaCredentials() throws Exception {
+        return readCredentials("SIGAA");
+    }
+
+    private byte[] readCredentials(String service) throws Exception {
+        File file = new File(
+            new File(getFilesDir(), "suap_secure"), credentialsFileName(service));
         if (!file.isFile()) {
             return null;
         }
@@ -518,7 +583,7 @@ def patch_activity(root):
                 offset += count;
             }
         }
-        if (record.length < 8 || !suapCredentialsMagic.equals(
+        if (record.length < 8 || !credentialsMagic(service).equals(
             new String(record, 0, 4, StandardCharsets.US_ASCII))) {
             Arrays.fill(record, (byte) 0);
             throw new IOException("invalid secure credential record");
@@ -534,25 +599,36 @@ def patch_activity(root):
         buffer.get(iv);
         byte[] ciphertext = new byte[buffer.remaining()];
         buffer.get(ciphertext);
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE, getSuapCredentialsKey(), new GCMParameterSpec(128, iv));
-        byte[] plaintext = cipher.doFinal(ciphertext);
-        Arrays.fill(record, (byte) 0);
-        Arrays.fill(ciphertext, (byte) 0);
-        Arrays.fill(iv, (byte) 0);
-        return plaintext;
+        try {
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, getCredentialsKey(service), new GCMParameterSpec(128, iv));
+            return cipher.doFinal(ciphertext);
+        } finally {
+            Arrays.fill(record, (byte) 0);
+            Arrays.fill(ciphertext, (byte) 0);
+            Arrays.fill(iv, (byte) 0);
+        }
     }
 
     private SecretKey getSuapCredentialsKey() throws Exception {
+        return getCredentialsKey("SUAP");
+    }
+
+    private SecretKey getSigaaCredentialsKey() throws Exception {
+        return getCredentialsKey("SIGAA");
+    }
+
+    private SecretKey getCredentialsKey(String service) throws Exception {
+        String alias = credentialsKeyAlias(service);
         KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
         keyStore.load(null);
-        if (keyStore.containsAlias(suapCredentialsKeyAlias)) {
-            return (SecretKey) keyStore.getKey(suapCredentialsKeyAlias, null);
+        if (keyStore.containsAlias(alias)) {
+            return (SecretKey) keyStore.getKey(alias, null);
         }
         KeyGenerator generator = KeyGenerator.getInstance(
             KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
         generator.init(new KeyGenParameterSpec.Builder(
-            suapCredentialsKeyAlias,
+            alias,
             KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
@@ -691,15 +767,48 @@ def patch_activity(root):
         }
     }
 
-    private void openSigaaLoginWebView(long id, long metadataId) {
+    private void openSigaaLoginWebView(long id, long metadataId, byte[] requestBody) {
+        byte[] copiedBody = requestBody == null ? new byte[0] : requestBody.clone();
+        if (requestBody != null) {
+            Arrays.fill(requestBody, (byte) 0);
+        }
+        String username = null;
+        String password = null;
+        if (copiedBody.length > 0) {
+            int separator = -1;
+            for (int index = 0; index < copiedBody.length; index++) {
+                if (copiedBody[index] == 0) {
+                    separator = index;
+                    break;
+                }
+            }
+            if (separator <= 0 || separator == copiedBody.length - 1) {
+                Arrays.fill(copiedBody, (byte) 0);
+                runOnUiThread(() -> MakepadNative.onHttpResponse(
+                    id, metadataId, 400, "", new byte[0]));
+                return;
+            }
+            username = new String(copiedBody, 0, separator, StandardCharsets.UTF_8);
+            password = new String(
+                copiedBody, separator + 1, copiedBody.length - separator - 1, StandardCharsets.UTF_8);
+            Arrays.fill(copiedBody, (byte) 0);
+        }
+        final String loginUsername = username;
+        final String loginPassword = password;
         runOnUiThread(() -> {
             if (activityRoot == null || suapLoginWebView != null || sigaaLoginWebView != null) {
+                Arrays.fill(copiedBody, (byte) 0);
                 MakepadNative.onHttpRequestError(id, metadataId, "SIGAA login view is unavailable.");
                 return;
             }
             sigaaLoginRequestId = id;
             sigaaLoginMetadataId = metadataId;
             sigaaLoginAuthenticated = false;
+            sigaaLoginRejected = false;
+            sigaaLoginCredentialsProvided = loginUsername != null && loginPassword != null;
+            sigaaLoginSubmitStarted = false;
+            sigaaLoginUsername = loginUsername;
+            sigaaLoginPassword = loginPassword;
 
             LinearLayout overlay = new LinearLayout(this);
             overlay.setOrientation(LinearLayout.VERTICAL);
@@ -751,16 +860,54 @@ def patch_activity(root):
                     if (!isOfficialSigaaPage(url)) {
                         return;
                     }
-                    String checkAuthenticated = "(function(){return !!document.body"
-                        + " && location.pathname.indexOf('/sigaa/portais/discente/discente.jsf') >= 0"
-                        + " && !document.querySelector('input[name=\\\"user.login\\\"],input[name=\\\"user.senha\\\"],input[type=password]')"
-                        + " && !!document.body.innerText.trim();})()";
-                    view.evaluateJavascript(checkAuthenticated, result -> {
-                        if ("true".equals(result) && sigaaLoginWebView == view) {
-                            sigaaLoginAuthenticated = true;
-                            title.setText("Sessão SIGAA reconhecida");
-                            close.setText("Concluir");
+                    String detectLoginForm = "(function(){return !!document.querySelector('input[name=\\\"user.login\\\"]')"
+                        + " && !!document.querySelector('input[name=\\\"user.senha\\\"]');})()";
+                    view.evaluateJavascript(detectLoginForm, loginFormResult -> {
+                        if (sigaaLoginWebView != view) {
+                            return;
                         }
+                        if ("true".equals(loginFormResult) && sigaaLoginCredentialsProvided) {
+                            if (sigaaLoginSubmitStarted) {
+                                sigaaLoginRejected = true;
+                                title.setText("SIGAA não aceitou as credenciais salvas");
+                                return;
+                            }
+                            if (sigaaLoginUsername == null || sigaaLoginPassword == null) {
+                                sigaaLoginRejected = true;
+                                return;
+                            }
+                            sigaaLoginSubmitStarted = true;
+                            String safeUsername = org.json.JSONObject.quote(sigaaLoginUsername);
+                            String safePassword = org.json.JSONObject.quote(sigaaLoginPassword);
+                            String fillAndSubmit = "(function(){var u=document.querySelector('input[name=\\\"user.login\\\"]');"
+                                + "var p=document.querySelector('input[name=\\\"user.senha\\\"]');"
+                                + "if(!u||!p)return false;u.value=" + safeUsername + ";p.value=" + safePassword + ";"
+                                + "u.dispatchEvent(new Event('input',{bubbles:true}));"
+                                + "p.dispatchEvent(new Event('input',{bubbles:true}));"
+                                + "var f=u.form||document.querySelector('form');if(!f)return false;f.submit();return true;})()";
+                            view.evaluateJavascript(fillAndSubmit, submitResult -> {
+                                if (sigaaLoginWebView == view && !"true".equals(submitResult)) {
+                                    sigaaLoginRejected = true;
+                                }
+                            });
+                            return;
+                        }
+                        if ("true".equals(loginFormResult) && sigaaLoginSubmitStarted) {
+                            sigaaLoginRejected = true;
+                            title.setText("SIGAA não aceitou as credenciais salvas");
+                            return;
+                        }
+                        String checkAuthenticated = "(function(){return !!document.body"
+                            + " && location.pathname.indexOf('/sigaa/portais/discente/discente.jsf') >= 0"
+                            + " && !document.querySelector('input[name=\\\"user.login\\\"],input[name=\\\"user.senha\\\"],input[type=password]')"
+                            + " && !!document.body.innerText.trim();})()";
+                        view.evaluateJavascript(checkAuthenticated, result -> {
+                            if ("true".equals(result) && sigaaLoginWebView == view) {
+                                sigaaLoginAuthenticated = true;
+                                title.setText("Sessão SIGAA reconhecida");
+                                close.setText("Concluir");
+                            }
+                        });
                     });
                 }
             });
@@ -799,10 +946,16 @@ def patch_activity(root):
         long requestId = sigaaLoginRequestId;
         long metadataId = sigaaLoginMetadataId;
         View overlay = sigaaLoginOverlay;
+        boolean credentialsRejected = sigaaLoginRejected;
         sigaaLoginWebView = null;
         sigaaLoginOverlay = null;
         authenticated = authenticated && sigaaLoginAuthenticated;
         sigaaLoginAuthenticated = false;
+        sigaaLoginRejected = false;
+        sigaaLoginCredentialsProvided = false;
+        sigaaLoginSubmitStarted = false;
+        sigaaLoginUsername = null;
+        sigaaLoginPassword = null;
         sigaaLoginRequestId = 0;
         sigaaLoginMetadataId = 0;
         CookieManager.getInstance().flush();
@@ -816,7 +969,8 @@ def patch_activity(root):
         byte[] responseBody = authenticated
             ? "authenticated".getBytes(java.nio.charset.StandardCharsets.UTF_8)
             : new byte[0];
-        MakepadNative.onHttpResponse(requestId, metadataId, authenticated ? 200 : 499, "", responseBody);
+        int responseCode = authenticated ? 200 : credentialsRejected ? 401 : 499;
+        MakepadNative.onHttpResponse(requestId, metadataId, responseCode, "", responseBody);
         Arrays.fill(responseBody, (byte) 0);
     }
 
