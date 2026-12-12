@@ -77,7 +77,8 @@ done
 
 echo "Installing aligned release APK: $apk_path"
 sha256sum "$apk_path"
-adb install "$apk_path"
+source "$workspace/.github/scripts/adb-install-retry.sh"
+adb_install_retry emulator-5554 "$apk_path"
 adb logcat -b all -c
 manifest_path="$workspace/rust/mobile-app/artifacts/AndroidManifest.xml"
 echo "Generated manifest launcher entry:"

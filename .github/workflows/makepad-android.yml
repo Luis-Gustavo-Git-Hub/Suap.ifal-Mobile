@@ -35,6 +35,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Test Android SUAP adapter patch
         run: python3 .github/scripts/test-makepad-android-suap-network.py
+      - name: Test Android emulator install recovery
+        run: python3 .github/scripts/test-adb-install-retry.py
       - uses: dtolnay/rust-toolchain@nightly
         with:
           components: rustfmt
