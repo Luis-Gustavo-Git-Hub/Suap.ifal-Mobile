@@ -4577,13 +4577,17 @@ impl App {
                 .button(id!(profile_sigaa_save_button))
                 .set_visible(cx, true);
             self.ui.widget(id!(profile_page)).redraw(cx);
-            let save_button_visible = self.ui.widget(id!(profile_sigaa_save_button)).visible();
+            let save_button = self.ui.widget(id!(profile_sigaa_save_button));
+            let save_button_visible = save_button.visible();
+            let save_button_area = save_button.area();
+            let save_button_area_valid = save_button_area.is_valid(cx);
+            let save_button_area_empty = save_button_area.is_empty();
             self.ui
                 .widget(id!(profile_sigaa_credentials_status))
                 .set_text(
                     cx,
                     &format!(
-                        "Login só começa quando você tocar em Entrar no SIGAA. (visible={save_button_visible})"
+                        "button visible={save_button_visible} area_valid={save_button_area_valid} area_empty={save_button_area_empty}"
                     ),
                 );
             cx.redraw_all();
