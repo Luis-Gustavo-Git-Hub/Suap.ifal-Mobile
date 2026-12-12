@@ -98,6 +98,11 @@ jobs:
         run: cargo check --locked --manifest-path rust/mobile-app/Cargo.toml --bin suap-mobile
       - name: Install Makepad host test libraries
         run: |
+          for apt_source in /etc/apt/sources.list.d/*; do
+            if [ -f "$apt_source" ] && grep -q 'packages.microsoft.com' "$apt_source"; then
+              sudo mv "$apt_source" "$apt_source.disabled"
+            fi
+          done
           sudo apt-get update
           sudo apt-get install -y libxcursor-dev libx11-dev libasound2-dev libpulse-dev
       - name: Test Makepad app logic
