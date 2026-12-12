@@ -115,10 +115,14 @@ printf '%s\n' "$resolver_output"
 echo "Installed activity records:"
 adb shell dumpsys package "$app_id" | grep -E -C 2 'Activity|MAIN|LAUNCHER|MakepadApp' | head -n 80 || true
 
-resolved_activity="$(printf '%s\n' "$resolver_output" | grep -E '^[[:alnum:]_.]+/[[:alnum:]_.$]+' | tail -n 1 | tr -d '\r')"
+resolved_activity="$(python3 "$workspace/.github/scripts/resolve-makepad-launcher.py" \
+  "$manifest_path" "$app_id" "$resolver_output" 2>/dev/null || true)"
 if [ -z "$resolved_activity" ]; then
-  echo "Package Manager did not return a launchable activity for $app_id."
+  echo "No exported launcher activity was found in the generated manifest."
   exit 1
+fi
+if ! grep -Fq "$resolved_activity" <<<"$resolver_output"; then
+  echo "Package Manager omitted the launcher resolution; using the exported MAIN/LAUNCHER activity from the verified manifest: $resolved_activity"
 fi
 
 mkdir -p "$workspace/artifacts"

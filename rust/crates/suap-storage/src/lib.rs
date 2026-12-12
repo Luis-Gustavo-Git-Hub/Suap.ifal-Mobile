@@ -4,7 +4,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::{error::Error, fmt, path::Path};
 use suap_domain::{
     merge_subjects, AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeAttachment,
-    NoticeDetail, ScheduleEntry, Subject, TeacherContact,
+    NoticeDetail, ScheduleEntry, Subject, SubjectMaterial, TeacherContact,
 };
 
 const SUBJECT_COLUMNS: &str = "id, name, url, grade1, grade2, grade3, grade4, \
@@ -149,6 +149,15 @@ impl SqliteSubjectStore {
                  name TEXT NOT NULL,
                  email TEXT NOT NULL,
                  PRIMARY KEY (account_scope, academic_period, normalized_name)
+             );
+             CREATE TABLE IF NOT EXISTS rust_subject_material_cache (
+                 account_scope TEXT NOT NULL,
+                 academic_period TEXT NOT NULL,
+                 subject_id TEXT NOT NULL,
+                 url TEXT NOT NULL,
+                 title TEXT NOT NULL,
+                 date TEXT NOT NULL,
+                 PRIMARY KEY (account_scope, academic_period, subject_id, url)
              );
              CREATE TABLE IF NOT EXISTS rust_notice_cache (
                  account_scope TEXT NOT NULL,
@@ -455,6 +464,67 @@ impl SqliteSubjectStore {
             params![scope.account_scope, scope.academic_period, normalized_name],
         )?;
         Ok(changed > 0)
+    }
+
+    pub fn load_subject_materials(
+        &self,
+        scope: &CacheScope,
+        subject_id: &str,
+    ) -> Result<Vec<SubjectMaterial>, StorageError> {
+        let mut statement = self.connection.prepare(
+            "SELECT title, url, date FROM rust_subject_material_cache
+             WHERE account_scope = ?1 AND academic_period = ?2 AND subject_id = ?3
+             ORDER BY title COLLATE NOCASE, url",
+        )?;
+        let materials = statement
+            .query_map(
+                params![scope.account_scope, scope.academic_period, subject_id],
+                |row| {
+                    Ok(SubjectMaterial {
+                        title: row.get(0)?,
+                        url: row.get(1)?,
+                        date: row.get(2)?,
+                    })
+                },
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(materials)
+    }
+
+    /// Replaces one subject's material list atomically, including a confirmed
+    /// empty list, without changing any other account or subject cache.
+    pub fn save_subject_materials(
+        &self,
+        scope: &CacheScope,
+        subject_id: &str,
+        materials: &[SubjectMaterial],
+    ) -> Result<(), StorageError> {
+        let transaction = self.connection.unchecked_transaction()?;
+        transaction.execute(
+            "DELETE FROM rust_subject_material_cache
+             WHERE account_scope = ?1 AND academic_period = ?2 AND subject_id = ?3",
+            params![scope.account_scope, scope.academic_period, subject_id],
+        )?;
+        for material in materials.iter().take(100) {
+            if material.url.trim().is_empty() {
+                continue;
+            }
+            transaction.execute(
+                "INSERT INTO rust_subject_material_cache (
+                     account_scope, academic_period, subject_id, url, title, date
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    scope.account_scope,
+                    scope.academic_period,
+                    subject_id,
+                    material.url,
+                    material.title,
+                    material.date
+                ],
+            )?;
+        }
+        transaction.commit()?;
+        Ok(())
     }
 
     pub fn load_notices(&self, scope: &CacheScope) -> Result<Vec<Notice>, StorageError> {

@@ -195,6 +195,14 @@ pub struct TeacherContact {
     pub email: String,
 }
 
+/// A downloadable document linked from a SUAP discipline page.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct SubjectMaterial {
+    pub title: String,
+    pub url: String,
+    pub date: String,
+}
+
 /// Mensagem recebida na caixa de avisos do SUAP.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Notice {

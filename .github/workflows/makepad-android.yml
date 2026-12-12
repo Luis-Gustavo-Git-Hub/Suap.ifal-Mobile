@@ -37,6 +37,8 @@ jobs:
         run: python3 .github/scripts/test-makepad-android-suap-network.py
       - name: Test Android emulator install recovery
         run: python3 .github/scripts/test-adb-install-retry.py
+      - name: Test Makepad launcher resolution
+        run: python3 .github/scripts/test-resolve-makepad-launcher.py
       - uses: dtolnay/rust-toolchain@nightly
         with:
           components: rustfmt

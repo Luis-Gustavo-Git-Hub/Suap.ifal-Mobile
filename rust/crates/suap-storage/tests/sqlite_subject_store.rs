@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use suap_domain::{
     AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeAttachment, NoticeDetail,
-    ScheduleEntry, Subject, TeacherContact,
+    ScheduleEntry, Subject, SubjectMaterial, TeacherContact,
 };
 use suap_storage::{CacheScope, SqliteSubjectStore, StorageError};
 
@@ -340,6 +340,53 @@ fn teacher_contacts_are_editable_case_insensitively_and_account_scoped() {
         .delete_teacher_contact(&student_a, "PROFESSORA ANA")
         .unwrap());
     assert!(store.load_teacher_contacts(&student_a).unwrap().is_empty());
+    drop(store);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn subject_materials_survive_reopen_and_are_isolated_by_account_and_subject() {
+    static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "suap-material-cache-{}-{}.sqlite",
+        std::process::id(),
+        NEXT_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let account_a = CacheScope::new("account-a", "active").unwrap();
+    let account_b = CacheScope::new("account-b", "active").unwrap();
+    let material = SubjectMaterial {
+        title: "Apostila de cálculo".into(),
+        url: "https://suap.ifal.edu.br/media/edu/material/apostila.pdf".into(),
+        date: "10/12/2026".into(),
+    };
+    {
+        let store = SqliteSubjectStore::open(&path).unwrap();
+        store
+            .save_subject_materials(
+                &account_a,
+                "/edu/aluno_disciplina/1/",
+                std::slice::from_ref(&material),
+            )
+            .unwrap();
+        store
+            .save_subject_materials(&account_a, "/edu/aluno_disciplina/2/", &[])
+            .unwrap();
+    }
+    let store = SqliteSubjectStore::open(&path).unwrap();
+    assert_eq!(
+        store
+            .load_subject_materials(&account_a, "/edu/aluno_disciplina/1/")
+            .unwrap(),
+        vec![material]
+    );
+    assert!(store
+        .load_subject_materials(&account_a, "/edu/aluno_disciplina/2/")
+        .unwrap()
+        .is_empty());
+    assert!(store
+        .load_subject_materials(&account_b, "/edu/aluno_disciplina/1/")
+        .unwrap()
+        .is_empty());
     drop(store);
     std::fs::remove_file(path).unwrap();
 }

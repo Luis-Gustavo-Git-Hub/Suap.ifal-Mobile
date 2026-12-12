@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use suap_application::sync::SyncModule;
 use suap_domain::{
     AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeDetail, ScheduleEntry, Subject,
-    TeacherContact,
+    SubjectMaterial, TeacherContact,
 };
 use suap_integrations::academic_calendar::{academic_calendar_path, parse_academic_calendar};
 use suap_integrations::auth::{AuthMethod, AuthPage, AuthRequest, LoginFlow};
@@ -401,7 +401,54 @@ live_design! {
                             text: ""
                             draw_text: { color: #x5d6b7a text_style: { font_size: 12 } }
                         }
+                        <SurfaceCard> {
+                            <Label> { text: "Aulas e materiais" draw_text: { color: #x142f4f text_style: { font_size: 13 } } }
+                            subject_content_selection = <Label> {
+                                text: "Escolha uma disciplina para ver o conteúdo."
+                                draw_text: { color: #x5d6b7a text_style: { font_size: 11 } }
+                            }
+                            <View> {
+                                width: Fill
+                                height: Fit
+                                flow: Right
+                                spacing: 8
+                                subject_previous_button = <QuickAction> { text: "Anterior" width: 88 height: 44 }
+                                subject_open_content_button = <PrimaryAction> { text: "Abrir materiais" width: Fill height: 44 }
+                                subject_next_button = <QuickAction> { text: "Próxima" width: 88 height: 44 }
+                            }
+                        }
                             <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x718096 text_style: { font_size: 10 } } }
+                    }
+
+                    subject_materials_page = <ScrollYView> {
+                        visible: false
+                        width: Fill
+                        height: Fill
+                        flow: Down
+                        spacing: 8
+                        padding: 16
+                        <View> {
+                            width: Fill
+                            height: Fit
+                            flow: Right
+                            align: { y: 0.5 }
+                            subject_materials_back_button = <QuickAction> { text: "Voltar" width: 84 height: 40 }
+                            subject_materials_refresh_button = <QuickAction> { text: "Atualizar" width: 92 height: 40 }
+                        }
+                        subject_materials_title = <Label> {
+                            text: "Materiais da disciplina"
+                            draw_text: { color: #x142f4f text_style: { font_size: 18 } }
+                        }
+                        subject_materials_status = <Label> {
+                            text: "Os materiais carregados ficam disponíveis no cache local."
+                            draw_text: { color: #x5d6b7a text_style: { font_size: 11 } }
+                        }
+                        <SurfaceCard> {
+                            subject_materials_content = <Label> {
+                                text: "Nenhum material salvo para esta disciplina."
+                                draw_text: { color: #x142f4f text_style: { font_size: 12 } }
+                            }
+                        }
                     }
 
                     schedule_page = <ScrollYView> {
@@ -906,6 +953,7 @@ const SUAP_STORAGE_PATH_REQUEST_ID: u64 = 0x5355_4150_000a;
 const SUAP_EVALUATIONS_REQUEST_ID: u64 = 0x5355_4150_000b;
 const SUAP_ACADEMIC_CALENDAR_REQUEST_ID: u64 = 0x5355_4150_000c;
 const SUAP_NOTICE_DETAIL_REQUEST_ID: u64 = 0x5355_4150_000d;
+const SUAP_SUBJECT_MATERIALS_REQUEST_ID: u64 = 0x5355_4150_000e;
 const SUAP_ORIGIN: &str = "https://suap.ifal.edu.br";
 
 enum CacheCommand {
@@ -917,6 +965,8 @@ enum CacheCommand {
     LoadTeacherContacts(CacheScope),
     SaveTeacherContact(CacheScope, TeacherContact),
     DeleteTeacherContact(CacheScope, String),
+    LoadSubjectMaterials(CacheScope, String),
+    SaveSubjectMaterials(CacheScope, String, Vec<SubjectMaterial>),
     LoadNotices(CacheScope),
     SaveNotices(CacheScope, Vec<Notice>, i64),
     LoadNoticeDetail(CacheScope, String),
@@ -943,6 +993,11 @@ enum CacheEvent {
     TeacherContactsLoaded {
         scope: CacheScope,
         contacts: Vec<TeacherContact>,
+    },
+    SubjectMaterialsLoaded {
+        scope: CacheScope,
+        subject_id: String,
+        materials: Vec<SubjectMaterial>,
     },
     NoticesLoaded {
         scope: CacheScope,
@@ -1030,6 +1085,23 @@ fn start_cache_worker(path: String, events: ToUISender<CacheEvent>) -> Sender<Ca
                     module: "teacher_contact",
                     success: store.delete_teacher_contact(&scope, &name).unwrap_or(false),
                 },
+                CacheCommand::LoadSubjectMaterials(scope, subject_id) => {
+                    CacheEvent::SubjectMaterialsLoaded {
+                        materials: store
+                            .load_subject_materials(&scope, &subject_id)
+                            .unwrap_or_default(),
+                        scope,
+                        subject_id,
+                    }
+                }
+                CacheCommand::SaveSubjectMaterials(scope, subject_id, materials) => {
+                    CacheEvent::Saved {
+                        module: "subject_materials",
+                        success: store
+                            .save_subject_materials(&scope, &subject_id, &materials)
+                            .is_ok(),
+                    }
+                }
                 CacheCommand::LoadNotices(scope) => {
                     let has_cache = store
                         .last_module_synced_at_ms(&scope, "notices")
@@ -1239,6 +1311,46 @@ fn notices_content(notices: &[Notice]) -> String {
         .join("\n\n")
 }
 
+fn subject_materials_content(materials: &[SubjectMaterial]) -> String {
+    if materials.is_empty() {
+        return "Nenhum material salvo para esta disciplina.".to_owned();
+    }
+    materials
+        .iter()
+        .map(|material| {
+            let date = if material.date.is_empty() {
+                String::new()
+            } else {
+                format!("\n{}", material.date)
+            };
+            format!("{}{}\n{}", material.title, date, material.url)
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+fn subject_materials_request_url(subject_url: &str) -> Option<String> {
+    let value = subject_url.trim();
+    if value.contains(['\r', '\n']) {
+        return None;
+    }
+    let path = if value.starts_with('/') && !value.starts_with("//") {
+        value
+    } else if value.starts_with(&format!("{SUAP_ORIGIN}/")) {
+        value.strip_prefix(SUAP_ORIGIN)?
+    } else {
+        return None;
+    };
+    let path = path.split(['?', '#']).next().unwrap_or_default();
+    if !["/edu/disciplina/", "/edu/aluno_disciplina/"]
+        .iter()
+        .any(|prefix| path.starts_with(prefix) && path.len() > prefix.len())
+    {
+        return None;
+    }
+    Some(format!("{SUAP_ORIGIN}{path}?tab=materiais"))
+}
+
 fn latest_openable_notice(notices: &[Notice]) -> Option<&Notice> {
     notices
         .iter()
@@ -1311,6 +1423,7 @@ fn notice_detail_content(detail: &NoticeDetail) -> String {
     format!("{}\n\nAnexos disponíveis\n{attachments}", detail.content)
 }
 
+#[cfg(test)]
 fn evaluations_content(evaluations: &[EvaluationEntry]) -> String {
     if evaluations.is_empty() {
         return "Nenhuma avaliação encontrada no calendário do SUAP.".to_owned();
@@ -1332,6 +1445,7 @@ fn evaluations_content(evaluations: &[EvaluationEntry]) -> String {
         .join("\n\n")
 }
 
+#[cfg(test)]
 fn academic_events_content(events: &[AcademicEvent]) -> String {
     if events.is_empty() {
         return "Nenhum evento encontrado no calendário acadêmico do SUAP.".to_owned();
@@ -1464,12 +1578,12 @@ mod mobile_content_tests {
         academic_events_content, bulletin_statistics_content, calendar_agenda_content,
         evaluations_content, is_valid_teacher_email, latest_openable_notice, notice_detail_content,
         notices_content, remaining_subjects_content, schedule_content, scoped_request_id,
-        step_openable_notice, teacher_contacts_content, toggle_subject_favorite,
-        utc_year_from_days,
+        step_openable_notice, subject_materials_content, subject_materials_request_url,
+        teacher_contacts_content, toggle_subject_favorite, utc_year_from_days,
     };
     use suap_domain::{
         AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeAttachment, NoticeDetail,
-        ScheduleEntry, Subject, TeacherContact,
+        ScheduleEntry, Subject, SubjectMaterial, TeacherContact,
     };
 
     #[test]
@@ -1540,6 +1654,38 @@ mod mobile_content_tests {
             email: "ana.silva@ifal.edu.br".into(),
         }]);
         assert!(content.contains("Professora Ana\nana.silva@ifal.edu.br"));
+    }
+
+    #[test]
+    fn subject_materials_show_empty_and_saved_states() {
+        assert_eq!(
+            subject_materials_content(&[]),
+            "Nenhum material salvo para esta disciplina."
+        );
+        let rendered = subject_materials_content(&[SubjectMaterial {
+            title: "Apostila".into(),
+            url: "https://suap.ifal.edu.br/media/apostila.pdf".into(),
+            date: "10/12/2026".into(),
+        }]);
+        assert!(rendered.contains("Apostila\n10/12/2026"));
+        assert!(rendered.contains("https://suap.ifal.edu.br/media/apostila.pdf"));
+    }
+
+    #[test]
+    fn subject_materials_fetch_only_uses_official_discipline_routes() {
+        assert_eq!(
+            subject_materials_request_url("/edu/disciplina/101/?tab=boletim"),
+            Some("https://suap.ifal.edu.br/edu/disciplina/101/?tab=materiais".into())
+        );
+        assert_eq!(
+            subject_materials_request_url("https://suap.ifal.edu.br/edu/aluno_disciplina/202/"),
+            Some("https://suap.ifal.edu.br/edu/aluno_disciplina/202/?tab=materiais".into())
+        );
+        assert_eq!(
+            subject_materials_request_url("https://evil.example/edu/disciplina/1/"),
+            None
+        );
+        assert_eq!(subject_materials_request_url("/accounts/login/"), None);
     }
 
     #[test]
@@ -1856,6 +2002,22 @@ pub struct App {
     #[rust]
     subject_entries: Vec<Subject>,
     #[rust]
+    selected_subject_index: usize,
+    #[rust]
+    subject_materials_page_open: bool,
+    #[rust]
+    selected_material_subject: Option<Subject>,
+    #[rust]
+    subject_materials: Vec<SubjectMaterial>,
+    #[rust]
+    subject_materials_request_pending: bool,
+    #[rust]
+    subject_materials_network_loaded: bool,
+    #[rust]
+    subject_materials_request_serial: u64,
+    #[rust]
+    subject_materials_request_id: u64,
+    #[rust]
     schedule_entries: Vec<ScheduleEntry>,
     #[rust]
     schedule_diaries: Vec<DiaryEntry>,
@@ -2085,6 +2247,8 @@ impl App {
         self.schedule_request_pending = false;
         self.notices_request_pending = false;
         self.notice_detail_request_pending = false;
+        self.subject_materials_request_pending = false;
+        self.subject_materials_request_id = 0;
         self.evaluations_request_pending = false;
         self.calendar_request_pending = false;
         self.calendar_discovery_pending = false;
@@ -2104,6 +2268,13 @@ impl App {
             self.schedule_entries.clear();
             self.schedule_diaries.clear();
             self.teacher_contacts.clear();
+            self.selected_material_subject = None;
+            self.subject_materials.clear();
+            self.subject_materials_page_open = false;
+            self.subject_materials_network_loaded = false;
+            self.ui
+                .widget(id!(subject_materials_page))
+                .set_visible(cx, false);
             self.notices.clear();
             self.selected_notice_id = None;
             self.notice_detail = None;
@@ -2207,6 +2378,203 @@ impl App {
         self.ui
             .widget(id!(teacher_contact_list))
             .set_text(cx, &teacher_contacts_content(&self.teacher_contacts));
+    }
+
+    fn render_subject_content_selection(&mut self, cx: &mut Cx) {
+        let text = self
+            .subject_entries
+            .get(self.selected_subject_index)
+            .map(|subject| {
+                format!(
+                    "{}  ·  {} de {}",
+                    subject.name,
+                    self.selected_subject_index + 1,
+                    self.subject_entries.len()
+                )
+            })
+            .unwrap_or_else(|| "Nenhuma disciplina disponível no boletim.".to_owned());
+        self.ui
+            .widget(id!(subject_content_selection))
+            .set_text(cx, &text);
+    }
+
+    fn render_subject_materials(&mut self, cx: &mut Cx) {
+        let title = self
+            .selected_material_subject
+            .as_ref()
+            .map(|subject| format!("Materiais · {}", subject.name))
+            .unwrap_or_else(|| "Materiais da disciplina".to_owned());
+        self.ui
+            .widget(id!(subject_materials_title))
+            .set_text(cx, &title);
+        self.ui
+            .widget(id!(subject_materials_content))
+            .set_text(cx, &subject_materials_content(&self.subject_materials));
+    }
+
+    fn step_subject_selection(&mut self, cx: &mut Cx, direction: i8) {
+        if self.subject_entries.is_empty() {
+            self.selected_subject_index = 0;
+        } else if direction < 0 {
+            self.selected_subject_index = if self.selected_subject_index == 0 {
+                self.subject_entries.len() - 1
+            } else {
+                self.selected_subject_index - 1
+            };
+        } else {
+            self.selected_subject_index =
+                (self.selected_subject_index + 1) % self.subject_entries.len();
+        }
+        self.render_subject_content_selection(cx);
+    }
+
+    fn open_subject_materials(&mut self, cx: &mut Cx) {
+        let Some(subject) = self
+            .subject_entries
+            .get(self.selected_subject_index)
+            .cloned()
+        else {
+            self.ui
+                .widget(id!(subject_materials_status))
+                .set_text(cx, "Carregue o boletim antes de abrir materiais.");
+            return;
+        };
+        self.selected_material_subject = Some(subject.clone());
+        self.subject_materials.clear();
+        self.subject_materials_request_pending = false;
+        self.subject_materials_network_loaded = false;
+        self.subject_materials_page_open = true;
+        self.ui.widget(id!(grades_page)).set_visible(cx, false);
+        self.ui
+            .widget(id!(subject_materials_page))
+            .set_visible(cx, true);
+        self.ui
+            .widget(id!(subject_materials_status))
+            .set_text(cx, "Carregando materiais salvos neste dispositivo…");
+        self.render_subject_materials(cx);
+        if let (Some(sender), Some(scope)) = (&self.cache_sender, &self.cache_scope) {
+            let _ = sender.send(CacheCommand::LoadSubjectMaterials(
+                scope.clone(),
+                subject.id.clone(),
+            ));
+        }
+        if self.profile_authenticated && self.profile_session_confirmed {
+            self.fetch_subject_materials(cx);
+        } else if self.cache_scope.as_ref() == Some(&demo_cache_scope()) {
+            self.ui
+                .widget(id!(subject_materials_status))
+                .set_text(cx, "Materiais reais aparecem após conectar sua conta SUAP.");
+        } else {
+            self.ui
+                .widget(id!(subject_materials_status))
+                .set_text(cx, "Conecte ao SUAP no Perfil para atualizar os materiais.");
+        }
+    }
+
+    fn close_subject_materials(&mut self, cx: &mut Cx) {
+        self.subject_materials_page_open = false;
+        self.subject_materials_request_pending = false;
+        self.ui
+            .widget(id!(subject_materials_page))
+            .set_visible(cx, false);
+        self.ui
+            .widget(id!(grades_page))
+            .set_visible(cx, self.active_page == 1);
+    }
+
+    fn fetch_subject_materials(&mut self, cx: &mut Cx) {
+        if self.subject_materials_request_pending {
+            return;
+        }
+        if !self.profile_authenticated || !self.profile_session_confirmed {
+            self.ui
+                .widget(id!(subject_materials_status))
+                .set_text(cx, "Conecte ao SUAP no Perfil para atualizar os materiais.");
+            return;
+        }
+        let Some(subject) = self.selected_material_subject.as_ref() else {
+            return;
+        };
+        let Some(url) = subject_materials_request_url(&subject.url) else {
+            self.ui.widget(id!(subject_materials_status)).set_text(
+                cx,
+                "O link da disciplina não pertence a uma rota SUAP reconhecida.",
+            );
+            return;
+        };
+        let mut request = HttpRequest::new(url, HttpMethod::GET);
+        request.set_header("X-SUAP-Request".to_owned(), "1".to_owned());
+        request.set_header(
+            "User-Agent".to_owned(),
+            "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36".to_owned(),
+        );
+        self.subject_materials_request_pending = true;
+        self.ui
+            .widget(id!(subject_materials_status))
+            .set_text(cx, "Atualizando materiais pelo SUAP…");
+        self.subject_materials_request_serial =
+            self.subject_materials_request_serial.wrapping_add(1);
+        let request_id = scoped_request_id(
+            SUAP_SUBJECT_MATERIALS_REQUEST_ID,
+            self.account_generation
+                .wrapping_add(self.subject_materials_request_serial),
+        );
+        self.subject_materials_request_id = request_id.0;
+        cx.http_request(request_id, request);
+    }
+
+    fn handle_subject_materials_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
+        self.subject_materials_request_pending = false;
+        if !(200..300).contains(&response.status_code) {
+            self.ui.widget(id!(subject_materials_status)).set_text(
+                cx,
+                "SUAP não carregou os materiais; o cache salvo foi mantido.",
+            );
+            return;
+        }
+        let final_url = suap_response_url(response, "/");
+        if !suap_integrations::auth::is_official_suap_url(&final_url)
+            || final_url.contains("/accounts/login")
+        {
+            self.profile_authenticated = false;
+            self.profile_session_confirmed = false;
+            self.refresh_profile(cx);
+            self.ui
+                .widget(id!(subject_materials_status))
+                .set_text(cx, "Sua sessão SUAP expirou. Conecte novamente no Perfil.");
+            return;
+        }
+        let html = response.get_string_body().unwrap_or_default();
+        match suap_integrations::materials::parse_subject_materials(&html) {
+            Ok(materials) => {
+                self.subject_materials_network_loaded = true;
+                self.subject_materials = materials;
+                self.render_subject_materials(cx);
+                self.ui.widget(id!(subject_materials_status)).set_text(
+                    cx,
+                    if self.subject_materials.is_empty() {
+                        "O SUAP confirmou que não há materiais cadastrados."
+                    } else {
+                        "Materiais atualizados; a lista também foi salva para consulta offline."
+                    },
+                );
+                if let (Some(sender), Some(scope), Some(subject)) = (
+                    &self.cache_sender,
+                    &self.cache_scope,
+                    &self.selected_material_subject,
+                ) {
+                    let _ = sender.send(CacheCommand::SaveSubjectMaterials(
+                        scope.clone(),
+                        subject.id.clone(),
+                        self.subject_materials.clone(),
+                    ));
+                }
+            }
+            Err(_) => self.ui.widget(id!(subject_materials_status)).set_text(
+                cx,
+                "A página de materiais mudou. Os dados salvos foram mantidos.",
+            ),
+        }
     }
 
     fn save_teacher_contact(&mut self, cx: &mut Cx) {
@@ -2572,6 +2940,23 @@ impl App {
                 self.teacher_contacts = contacts;
                 self.render_teacher_contacts(cx);
             }
+            CacheEvent::SubjectMaterialsLoaded {
+                scope,
+                subject_id,
+                materials,
+            } if self.cache_scope.as_ref() == Some(&scope)
+                && self
+                    .selected_material_subject
+                    .as_ref()
+                    .is_some_and(|subject| subject.id == subject_id)
+                && !self.subject_materials_network_loaded =>
+            {
+                self.subject_materials = materials;
+                self.render_subject_materials(cx);
+                self.ui
+                    .widget(id!(subject_materials_status))
+                    .set_text(cx, "Materiais salvos neste dispositivo.");
+            }
             CacheEvent::NoticesLoaded {
                 scope,
                 notices,
@@ -2647,10 +3032,22 @@ impl App {
                     },
                 );
             }
+            CacheEvent::Saved {
+                module: "subject_materials",
+                success,
+            } => self.ui.widget(id!(subject_materials_status)).set_text(
+                cx,
+                if success {
+                    "Materiais salvos para consulta offline."
+                } else {
+                    "Não foi possível salvar os materiais offline."
+                },
+            ),
             CacheEvent::Saved { .. }
             | CacheEvent::SubjectsLoaded { .. }
             | CacheEvent::ScheduleLoaded { .. }
             | CacheEvent::TeacherContactsLoaded { .. }
+            | CacheEvent::SubjectMaterialsLoaded { .. }
             | CacheEvent::NoticesLoaded { .. }
             | CacheEvent::NoticeDetailLoaded { .. }
             | CacheEvent::EvaluationsLoaded { .. }
@@ -3404,6 +3801,8 @@ impl App {
                     self.handle_notices_response(cx, response);
                 } else if self.is_current_suap_request(request_id, SUAP_NOTICE_DETAIL_REQUEST_ID) {
                     self.handle_notice_detail_response(cx, response);
+                } else if request_id == LiveId(self.subject_materials_request_id) {
+                    self.handle_subject_materials_response(cx, response);
                 } else if self.is_current_suap_request(request_id, SUAP_EVALUATIONS_REQUEST_ID) {
                     self.handle_evaluations_response(cx, response);
                 } else if self
@@ -3493,6 +3892,11 @@ impl App {
                         cx,
                         "Não foi possível carregar o aviso. O resumo permanece disponível.",
                     );
+                } else if request_id == LiveId(self.subject_materials_request_id) {
+                    self.subject_materials_request_pending = false;
+                    self.ui
+                        .widget(id!(subject_materials_status))
+                        .set_text(cx, "Falha de conexão. Os materiais salvos foram mantidos.");
                 } else if self.is_current_suap_request(request_id, SUAP_EVALUATIONS_REQUEST_ID) {
                     self.evaluations_request_pending = false;
                     self.set_profile_status(
@@ -3613,6 +4017,12 @@ impl App {
             suap_domain::merge_subjects(&self.subject_entries, incoming)
         };
         self.subject_entries = subjects.clone();
+        if subjects.is_empty() {
+            self.selected_subject_index = 0;
+        } else if self.selected_subject_index >= subjects.len() {
+            self.selected_subject_index = subjects.len() - 1;
+        }
+        self.render_subject_content_selection(cx);
         let statistics = suap_domain::calculate_statistics(&subjects, None, None, None, None);
         self.ui
             .widget(id!(bulletin_statistics_summary))
@@ -3722,12 +4132,16 @@ impl App {
         for touch in &update.touches {
             match touch.state {
                 TouchState::Start if self.scroll_touch.is_none() => {
-                    let page = match self.active_page {
-                        1 => self.ui.widget(id!(grades_page)),
-                        2 => self.ui.widget(id!(schedule_page)),
-                        3 => self.ui.widget(id!(notices_page)),
-                        4 => self.ui.widget(id!(profile_page)),
-                        _ => self.ui.widget(id!(home_page)),
+                    let page = if self.subject_materials_page_open {
+                        self.ui.widget(id!(subject_materials_page))
+                    } else {
+                        match self.active_page {
+                            1 => self.ui.widget(id!(grades_page)),
+                            2 => self.ui.widget(id!(schedule_page)),
+                            3 => self.ui.widget(id!(notices_page)),
+                            4 => self.ui.widget(id!(profile_page)),
+                            _ => self.ui.widget(id!(home_page)),
+                        }
                     };
                     if page.visible() && page.area().rect(cx).contains(touch.abs) {
                         self.scroll_touch = Some(ScrollTouch {
@@ -3815,6 +4229,23 @@ impl MatchEvent for App {
             .ui
             .button(id!(teacher_contact_delete_button))
             .clicked(actions);
+        let previous_subject_clicked = self
+            .ui
+            .button(id!(subject_previous_button))
+            .clicked(actions);
+        let next_subject_clicked = self.ui.button(id!(subject_next_button)).clicked(actions);
+        let open_subject_content_clicked = self
+            .ui
+            .button(id!(subject_open_content_button))
+            .clicked(actions);
+        let back_from_subject_materials_clicked = self
+            .ui
+            .button(id!(subject_materials_back_button))
+            .clicked(actions);
+        let refresh_subject_materials_clicked = self
+            .ui
+            .button(id!(subject_materials_refresh_button))
+            .clicked(actions);
         let refresh_evaluations_clicked = self
             .ui
             .button(id!(evaluations_refresh_button))
@@ -3855,6 +4286,21 @@ impl MatchEvent for App {
         }
         if delete_teacher_contact_clicked {
             self.delete_teacher_contact(cx);
+        }
+        if previous_subject_clicked {
+            self.step_subject_selection(cx, -1);
+        }
+        if next_subject_clicked {
+            self.step_subject_selection(cx, 1);
+        }
+        if open_subject_content_clicked {
+            self.open_subject_materials(cx);
+        }
+        if back_from_subject_materials_clicked {
+            self.close_subject_materials(cx);
+        }
+        if refresh_subject_materials_clicked {
+            self.fetch_subject_materials(cx);
         }
         if refresh_evaluations_clicked {
             self.manual_refresh_evaluations(cx);
@@ -3942,6 +4388,7 @@ impl MatchEvent for App {
 
         if let Some(selected) = selected {
             self.active_page = selected;
+            self.subject_materials_page_open = false;
             self.scroll_touch = None;
             if selected == 4 {
                 self.profile_login_trigger.begin_profile_visit();
@@ -3964,6 +4411,9 @@ impl MatchEvent for App {
             self.ui
                 .widget(id!(profile_page))
                 .set_visible(cx, selected == 4);
+            self.ui
+                .widget(id!(subject_materials_page))
+                .set_visible(cx, false);
             self.ui.widget(id!(tab_home)).set_text(
                 cx,
                 if selected == 0 {
