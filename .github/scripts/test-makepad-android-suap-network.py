@@ -184,7 +184,7 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         )[0]
         self.assertIn("if self.sigaa_credential_status_pending", login_action)
 
-    def test_sigaa_save_response_restores_button_after_clearing_password(self):
+    def test_sigaa_save_response_refreshes_button_after_clearing_password(self):
         source = (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8")
         save_response = source.split(
             "} else if request_id == LiveId(SIGAA_CREDENTIAL_SAVE_REQUEST_ID) {", 1
@@ -193,9 +193,15 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         )[0]
         normalized_response = " ".join(save_response.split())
         password_clear = '.text_input(id!(profile_sigaa_password_input)) .set_text(cx, "");'
-        button_restore = ".widget(id!(profile_sigaa_save_button)) .set_visible(cx, true);"
+        button_enable = ".button(id!(profile_sigaa_save_button)) .set_enabled(cx, true);"
+        button_restore = ".button(id!(profile_sigaa_save_button)) .set_visible(cx, true);"
+        button_text = '.button(id!(profile_sigaa_save_button)) .set_text(cx, "Salvar credenciais SIGAA");'
+        profile_redraw = ".widget(id!(profile_page)).redraw(cx);"
         self.assertIn(password_clear, normalized_response)
+        self.assertIn(button_enable, normalized_response)
         self.assertIn(button_restore, normalized_response)
+        self.assertIn(button_text, normalized_response)
+        self.assertIn(profile_redraw, normalized_response)
         self.assertLess(
             normalized_response.index(password_clear),
             normalized_response.index(button_restore),
