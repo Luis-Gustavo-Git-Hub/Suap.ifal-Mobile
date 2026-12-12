@@ -121,6 +121,19 @@ live_design! {
         }
     }
 
+    ClipboardAction = <Button> {
+        width: 68
+        height: 52
+        draw_bg: { color: #xeaf2f7 border_radius: 12.0 border_size: 0.0 }
+        draw_text: {
+            color: #x005b96
+            color_focus: #x005b96
+            color_hover: #x005b96
+            color_down: #x005b96
+            text_style: { font_size: 11 }
+        }
+    }
+
     App = {{App}} {
         ui: <Root> {
             main_window = <Window> {
@@ -924,8 +937,16 @@ live_design! {
                                     flow: Down
                                     spacing: 4
                                     <CredentialFieldLabel> { text: "Matrícula" }
-                                    profile_username_input = <LoginInput> {
-                                        empty_text: "Digite sua matrícula"
+                                    <View> {
+                                        width: Fill
+                                        height: Fit
+                                        flow: Right
+                                        spacing: 8
+                                        profile_username_input = <LoginInput> {
+                                            width: Fill
+                                            empty_text: "Digite sua matrícula"
+                                        }
+                                        profile_username_paste_button = <ClipboardAction> { text: "Colar" }
                                     }
                                 }
                                 <View> {
@@ -934,12 +955,20 @@ live_design! {
                                     flow: Down
                                     spacing: 4
                                     <CredentialFieldLabel> { text: "Senha" }
-                                    profile_password_input = <LoginInput> {
-                                        empty_text: "Senha da conta SUAP"
+                                    <View> {
+                                        width: Fill
+                                        height: Fit
+                                        flow: Right
+                                        spacing: 8
+                                        profile_password_input = <LoginInput> {
+                                            width: Fill
+                                            empty_text: "Senha da conta SUAP"
+                                        }
+                                        profile_password_paste_button = <ClipboardAction> { text: "Colar" }
                                     }
                                 }
                                 <Label> {
-                                    text: "Toque e segure um campo para colar."
+                                    text: "Toque em Colar ou segure um campo para colar."
                                     draw_text: { color: #x718096 text_style: { font_size: 10 } }
                                 }
                                 profile_save_credentials_button = <PrimaryAction> {
@@ -964,8 +993,16 @@ live_design! {
                                     flow: Down
                                     spacing: 4
                                     <CredentialFieldLabel> { text: "Usuário ou CPF" }
-                                    profile_sigaa_username_input = <LoginInput> {
-                                        empty_text: "Digite seu usuário ou CPF"
+                                    <View> {
+                                        width: Fill
+                                        height: Fit
+                                        flow: Right
+                                        spacing: 8
+                                        profile_sigaa_username_input = <LoginInput> {
+                                            width: Fill
+                                            empty_text: "Digite seu usuário ou CPF"
+                                        }
+                                        profile_sigaa_username_paste_button = <ClipboardAction> { text: "Colar" }
                                     }
                                 }
                                 <View> {
@@ -974,12 +1011,20 @@ live_design! {
                                     flow: Down
                                     spacing: 4
                                     <CredentialFieldLabel> { text: "Senha" }
-                                    profile_sigaa_password_input = <LoginInput> {
-                                        empty_text: "Senha da conta SIGAA"
+                                    <View> {
+                                        width: Fill
+                                        height: Fit
+                                        flow: Right
+                                        spacing: 8
+                                        profile_sigaa_password_input = <LoginInput> {
+                                            width: Fill
+                                            empty_text: "Senha da conta SIGAA"
+                                        }
+                                        profile_sigaa_password_paste_button = <ClipboardAction> { text: "Colar" }
                                     }
                                 }
                                 <Label> {
-                                    text: "Toque e segure um campo para colar."
+                                    text: "Toque em Colar ou segure um campo para colar."
                                     draw_text: { color: #x718096 text_style: { font_size: 10 } }
                                 }
                                 profile_sigaa_save_button = <PrimaryAction> {
@@ -6511,6 +6556,58 @@ impl MatchEvent for App {
             .changed(actions)
         {
             self.sigaa_password = password;
+        }
+        let paste_suap_username_clicked = self
+            .ui
+            .button(id!(profile_username_paste_button))
+            .clicked(actions);
+        let paste_suap_password_clicked = self
+            .ui
+            .button(id!(profile_password_paste_button))
+            .clicked(actions);
+        let paste_sigaa_username_clicked = self
+            .ui
+            .button(id!(profile_sigaa_username_paste_button))
+            .clicked(actions);
+        let paste_sigaa_password_clicked = self
+            .ui
+            .button(id!(profile_sigaa_password_paste_button))
+            .clicked(actions);
+        if paste_suap_username_clicked {
+            #[cfg(target_os = "android")]
+            {
+                self.ui
+                    .text_input(id!(profile_username_input))
+                    .set_key_focus(cx);
+                cx.paste_from_clipboard();
+            }
+        }
+        if paste_suap_password_clicked {
+            #[cfg(target_os = "android")]
+            {
+                self.ui
+                    .text_input(id!(profile_password_input))
+                    .set_key_focus(cx);
+                cx.paste_from_clipboard();
+            }
+        }
+        if paste_sigaa_username_clicked {
+            #[cfg(target_os = "android")]
+            {
+                self.ui
+                    .text_input(id!(profile_sigaa_username_input))
+                    .set_key_focus(cx);
+                cx.paste_from_clipboard();
+            }
+        }
+        if paste_sigaa_password_clicked {
+            #[cfg(target_os = "android")]
+            {
+                self.ui
+                    .text_input(id!(profile_sigaa_password_input))
+                    .set_key_focus(cx);
+                cx.paste_from_clipboard();
+            }
         }
         if let Some(name) = self
             .ui

@@ -13,6 +13,30 @@ SPEC.loader.exec_module(VALIDATOR)
 
 
 class ScreenshotValidatorTests(unittest.TestCase):
+    def test_credential_paste_detector_sees_text_change_inside_the_field(self):
+        width, height, channels = 100, 100, 3
+        before = bytearray([241, 245, 248] * (width * height))
+        after = bytearray(before)
+        for y in range(48, 52):
+            for x in range(20, 40):
+                index = (y * width + x) * channels
+                after[index : index + channels] = bytes((20, 47, 79))
+
+        changed = VALIDATOR.credential_paste_changed_pixels(
+            width, height, channels, before, after, 50, 50
+        )
+        self.assertEqual(changed, 80)
+
+    def test_credential_paste_detector_rejects_a_field_that_did_not_change(self):
+        width, height, channels = 100, 100, 3
+        pixels = bytearray([241, 245, 248] * (width * height))
+        self.assertEqual(
+            VALIDATOR.credential_paste_changed_pixels(
+                width, height, channels, pixels, pixels, 50, 50
+            ),
+            0,
+        )
+
     def test_sigaa_action_finder_selects_the_lowest_visible_quick_action(self):
         width, height, channels = 200, 400, 3
         pixels = bytearray([255] * (width * height * channels))

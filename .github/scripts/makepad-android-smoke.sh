@@ -235,6 +235,20 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
     adb pull /sdcard/suap-makepad.png "$destination" >/dev/null
   }
 
+  paste_profile_value() {
+    local value="$1" field_x="$2" field_y="$3" label="$4"
+    local before="$workspace/artifacts/suap-makepad-paste-$label-before.png"
+    local after="$workspace/artifacts/suap-makepad-paste-$label-after.png"
+    adb_shell_retry cmd clipboard set text "$value"
+    capture_screen "$before"
+    adb_input tap "$paste_button_x" "$field_y"
+    sleep 1
+    assert_app_foreground "after pasting into the $label field" || return 1
+    capture_screen "$after"
+    python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+      --check-credential-paste "$before" "$after" "$field_x" "$field_y"
+  }
+
   initial_screen="$workspace/artifacts/suap-makepad-emulator.png"
   initial_rendered=false
   for attempt in $(seq 1 12); do
@@ -548,10 +562,10 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
     <<< "$sigaa_credential_controls"
   sigaa_credentials_before="$workspace/artifacts/suap-makepad-profile-sigaa-credentials.png"
   capture_screen "$sigaa_credentials_before"
-  adb_input tap "$sigaa_username_x" "$sigaa_username_y"
-  adb_input text "ciFakeSIGAAUser"
+  paste_button_x=$((screen_width * 84 / 100))
+  paste_profile_value "ciPasteSIGAAUser" "$sigaa_username_x" "$sigaa_username_y" "sigaa-username"
+  paste_profile_value "ciPasteSIGAAPassword" "$sigaa_password_x" "$sigaa_password_y" "sigaa-password"
   adb_input tap "$sigaa_password_x" "$sigaa_password_y"
-  adb_input text "ciFakeSIGAAPassword"
   adb_input keyevent KEYCODE_BACK
   sleep 1
   sigaa_credentials_after_keyboard="$workspace/artifacts/suap-makepad-profile-sigaa-after-keyboard.png"
@@ -602,10 +616,10 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   fi
   read -r username_x username_y password_x password_y save_x save_y <<< "$credential_controls"
   echo "Detected Profile credential controls at y=$username_y,$password_y,$save_y."
-  adb_input tap "$username_x" "$username_y"
-  adb_input text "123456"
+  paste_button_x=$((screen_width * 84 / 100))
+  paste_profile_value "ciPasteSUAP123" "$username_x" "$username_y" "suap-username"
+  paste_profile_value "ciPasteSUAPPassword" "$password_x" "$password_y" "suap-password"
   adb_input tap "$password_x" "$password_y"
-  adb_input text "ciFakeSUAPPassword"
   adb_input keyevent KEYCODE_BACK
   sleep 1
   adb_input tap "$save_x" "$save_y"

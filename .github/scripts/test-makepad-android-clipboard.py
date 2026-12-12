@@ -14,6 +14,24 @@ SPEC.loader.exec_module(PATCH)
 
 
 class AndroidClipboardPatchTests(unittest.TestCase):
+    def test_profile_has_explicit_paste_actions_for_each_credential_field(self):
+        main_rs = SCRIPT.parents[2] / "rust/mobile-app/src/main.rs"
+        source = main_rs.read_text(encoding="utf-8")
+        fields = {
+            "profile_username_input": "profile_username_paste_button",
+            "profile_password_input": "profile_password_paste_button",
+            "profile_sigaa_username_input": "profile_sigaa_username_paste_button",
+            "profile_sigaa_password_input": "profile_sigaa_password_paste_button",
+        }
+        for input_id, button_id in fields.items():
+            with self.subTest(field=input_id):
+                self.assertIn(f"{input_id} = <LoginInput>", source)
+                self.assertIn(f"{button_id} = <ClipboardAction>", source)
+                self.assertIn(f".button(id!({button_id}))", source)
+                self.assertIn(f".text_input(id!({input_id}))", source)
+
+        self.assertGreaterEqual(source.count("cx.paste_from_clipboard();"), 4)
+
     def test_activity_reads_plain_clipboard_text_without_logging_it(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "MakepadActivity.java"
