@@ -164,13 +164,34 @@ pub fn parse_bulletin_metrics(html: &str) -> BulletinMetrics {
         .collect::<Vec<_>>();
 
     let total_classes = footer_cell("tfoot td[headers='th_ch']")
-        .or_else(|| footer_cells.get(1).cloned().filter(|_| footer_cells.len() >= 5))
-        .or_else(|| footer_cells.first().cloned().filter(|_| footer_cells.len() >= 4))
+        .or_else(|| {
+            footer_cells
+                .get(1)
+                .cloned()
+                .filter(|_| footer_cells.len() >= 5)
+        })
+        .or_else(|| {
+            footer_cells
+                .first()
+                .cloned()
+                .filter(|_| footer_cells.len() >= 4)
+        })
         .and_then(|value| digits_only(&value));
-    let passed_classes = footer_cell("tfoot td[headers='th_total_aulas'], tfoot td[headers='th_ch_cumprida']")
-        .or_else(|| footer_cells.get(2).cloned().filter(|_| footer_cells.len() >= 5))
-        .or_else(|| footer_cells.get(1).cloned().filter(|_| footer_cells.len() >= 4))
-        .and_then(|value| digits_only(&value));
+    let passed_classes =
+        footer_cell("tfoot td[headers='th_total_aulas'], tfoot td[headers='th_ch_cumprida']")
+            .or_else(|| {
+                footer_cells
+                    .get(2)
+                    .cloned()
+                    .filter(|_| footer_cells.len() >= 5)
+            })
+            .or_else(|| {
+                footer_cells
+                    .get(1)
+                    .cloned()
+                    .filter(|_| footer_cells.len() >= 4)
+            })
+            .and_then(|value| digits_only(&value));
     let global_absences = footer_cell("tfoot td[headers='th_total_faltas']")
         .and_then(|value| digits_only(&value));
     let global_frequency = footer_cell("tfoot td[headers='th_frequencia']")

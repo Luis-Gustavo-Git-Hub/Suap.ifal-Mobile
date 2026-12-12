@@ -458,7 +458,10 @@ fn bulletin_metrics_survive_reopen_and_are_account_scoped() {
         store.save_bulletin_metrics(&account_a, &metrics).unwrap();
     }
     let store = SqliteSubjectStore::open(&path).unwrap();
-    assert_eq!(store.load_bulletin_metrics(&account_a).unwrap(), Some(metrics));
+    assert_eq!(
+        store.load_bulletin_metrics(&account_a).unwrap(),
+        Some(metrics)
+    );
     assert_eq!(store.load_bulletin_metrics(&account_b).unwrap(), None);
     drop(store);
     std::fs::remove_file(path).unwrap();
