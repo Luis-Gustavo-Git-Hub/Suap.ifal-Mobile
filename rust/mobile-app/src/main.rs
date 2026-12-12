@@ -4535,12 +4535,6 @@ impl App {
             }
         } else if request_id == LiveId(SIGAA_CREDENTIAL_SAVE_REQUEST_ID) {
             self.sigaa_credential_save_pending = false;
-            // Restoring the password input after a successful save can leave
-            // the Makepad button hidden on Android until it is explicitly
-            // made visible again.
-            self.ui
-                .widget(id!(profile_sigaa_save_button))
-                .set_visible(cx, true);
             if response.status_code == 200 {
                 self.sigaa_credentials_saved = true;
                 self.sigaa_session_authenticated = false;
@@ -4553,7 +4547,7 @@ impl App {
                     .set_text(cx, &self.sigaa_username);
                 self.ui
                     .text_input(id!(profile_sigaa_password_input))
-                    .restore_state(cx, Default::default());
+                    .set_text(cx, "");
                 self.ui
                     .widget(id!(profile_sigaa_credentials))
                     .set_text(cx, "Credenciais protegidas neste dispositivo");
@@ -4564,7 +4558,7 @@ impl App {
                 self.sigaa_password.clear();
                 self.ui
                     .text_input(id!(profile_sigaa_password_input))
-                    .restore_state(cx, Default::default());
+                    .set_text(cx, "");
                 self.ui
                     .widget(id!(profile_sigaa_credentials_status))
                     .set_text(cx, "Não foi possível salvar as credenciais com segurança.");
@@ -5634,7 +5628,7 @@ impl App {
                     self.sigaa_password.clear();
                     self.ui
                         .text_input(id!(profile_sigaa_password_input))
-                        .restore_state(cx, Default::default());
+                        .set_text(cx, "");
                     self.ui
                         .widget(id!(profile_sigaa_credentials_status))
                         .set_text(cx, "Não foi possível salvar as credenciais com segurança.");
