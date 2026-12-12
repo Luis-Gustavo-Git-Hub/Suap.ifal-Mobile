@@ -44,6 +44,18 @@ fn parsed_bulletin_produces_academic_statistics_for_the_mobile_view() {
 }
 
 #[test]
+fn parses_class_average_chart_for_the_selected_stage() {
+    let html = format!(
+        "<a class='tab selected' href='?tab=boletim&etapa=2'>Etapa 2</a>{}<script>Highcharts.chart('notas', {{ xAxis: {{ categories: ['MATEM\\u00c1TICA I', 'FÍSICA GERAL'] }}, series: [{{ name: 'Média da Turma', data: [7.4, 6.1] }}] }});</script>",
+        BULLETIN
+    );
+    let subjects = parse_subjects(&html).unwrap();
+    assert_eq!(subjects[0].class_grades[1].as_deref(), Some("7.4"));
+    assert_eq!(subjects[1].class_grades[1].as_deref(), Some("6.1"));
+    assert_eq!(subjects[0].class_grades[0], None);
+}
+
+#[test]
 fn skips_unrelated_wide_tables_and_keeps_detail_links() {
     let html = format!(
         "<table><tbody><tr>{}</tr></tbody></table>{}",
