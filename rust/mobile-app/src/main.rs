@@ -535,12 +535,6 @@ live_design! {
                             <Label> { text: "Avaliações" draw_text: { color: #x142f4f text_style: { font_size: 16 } } }
                             evaluations_refresh_button = <QuickAction> { text: "Atualizar" width: 88 height: 40 }
                         }
-                        <SurfaceCard> {
-                            evaluations_live_content = <Label> {
-                                text: "Nenhuma avaliação encontrada no calendário do SUAP."
-                                draw_text: { color: #x142f4f text_style: { font_size: 12 } }
-                            }
-                        }
                         <View> {
                             width: Fill
                             height: Fit
@@ -550,8 +544,8 @@ live_design! {
                             academic_calendar_refresh_button = <QuickAction> { text: "Atualizar" width: 88 height: 40 }
                         }
                         <SurfaceCard> {
-                            academic_calendar_live_content = <Label> {
-                                text: "Nenhum evento do calendário acadêmico foi carregado."
+                            academic_agenda_live_content = <Label> {
+                                text: "Nenhuma avaliação ou evento acadêmico disponível."
                                 draw_text: { color: #x142f4f text_style: { font_size: 12 } }
                             }
                         }
@@ -1266,6 +1260,74 @@ fn academic_events_content(events: &[AcademicEvent]) -> String {
         .join("\n\n")
 }
 
+fn calendar_agenda_content(evaluations: &[EvaluationEntry], events: &[AcademicEvent]) -> String {
+    let mut entries = Vec::with_capacity(evaluations.len() + events.len());
+    for evaluation in evaluations {
+        let detail = if evaluation.time_or_detail.is_empty() {
+            String::new()
+        } else {
+            format!("\n{}", evaluation.time_or_detail)
+        };
+        entries.push((
+            calendar_date_key(&evaluation.date),
+            0_u8,
+            format!(
+                "{} · Avaliação · {}\n{}{}",
+                evaluation.date, evaluation.subject_name, evaluation.title, detail
+            ),
+        ));
+    }
+    for event in events {
+        let date = if event.date_info.is_empty() {
+            event.start_date.clone()
+        } else {
+            event.date_info.clone()
+        };
+        let period = if !event.end_date.is_empty() && event.end_date != event.start_date {
+            format!(" até {}", event.end_date)
+        } else {
+            String::new()
+        };
+        entries.push((
+            calendar_date_key(&event.start_date),
+            1_u8,
+            format!(
+                "{date}{period} · Calendário acadêmico\n{}",
+                event.description
+            ),
+        ));
+    }
+    if entries.is_empty() {
+        return "Nenhuma avaliação ou evento acadêmico disponível.".to_owned();
+    }
+    entries.sort_by(|left, right| left.0.cmp(&right.0).then(left.1.cmp(&right.1)));
+    entries
+        .into_iter()
+        .map(|(_, _, content)| content)
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+fn calendar_date_key(date: &str) -> String {
+    let parts = date
+        .split(|character| character == '-' || character == '/')
+        .collect::<Vec<_>>();
+    if parts.len() != 3 || parts.iter().any(|part| part.len() != 2 && part.len() != 4) {
+        return "9999-99-99".to_owned();
+    }
+    let (year, month, day) = if parts[0].len() == 4 {
+        (parts[0], parts[1], parts[2])
+    } else if parts[2].len() == 4 {
+        (parts[2], parts[1], parts[0])
+    } else {
+        return "9999-99-99".to_owned();
+    };
+    if year.parse::<u16>().is_err() || month.parse::<u8>().is_err() || day.parse::<u8>().is_err() {
+        return "9999-99-99".to_owned();
+    }
+    format!("{year}-{month}-{day}")
+}
+
 fn remaining_subjects_content(subjects: &[Subject]) -> String {
     subjects
         .iter()
@@ -1316,10 +1378,10 @@ fn scoped_request_id(base: u64, generation: u64) -> LiveId {
 #[cfg(test)]
 mod mobile_content_tests {
     use super::{
-        academic_events_content, bulletin_statistics_content, evaluations_content,
-        latest_openable_notice, notice_detail_content, notices_content, remaining_subjects_content,
-        schedule_content, scoped_request_id, step_openable_notice, toggle_subject_favorite,
-        utc_year_from_days,
+        academic_events_content, bulletin_statistics_content, calendar_agenda_content,
+        evaluations_content, latest_openable_notice, notice_detail_content, notices_content,
+        remaining_subjects_content, schedule_content, scoped_request_id, step_openable_notice,
+        toggle_subject_favorite, utc_year_from_days,
     };
     use suap_domain::{
         AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeAttachment, NoticeDetail,
@@ -1511,6 +1573,36 @@ mod mobile_content_tests {
         let rendered = evaluations_content(&[exam]);
         assert!(rendered.contains("15/12/2026  ·  Matemática I"));
         assert!(rendered.contains("Prova final"));
+    }
+
+    #[test]
+    fn academic_agenda_merges_evaluations_and_calendar_events_by_date() {
+        let content = calendar_agenda_content(
+            &[EvaluationEntry {
+                subject_name: "Matemática".into(),
+                title: "Prova".into(),
+                date: "15/12/2026".into(),
+                time_or_detail: "08:00".into(),
+                ..EvaluationEntry::default()
+            }],
+            &[AcademicEvent {
+                description: "Início do semestre".into(),
+                date_info: "09/02/2027".into(),
+                start_date: "2027-02-09".into(),
+                end_date: "2027-02-09".into(),
+                ..AcademicEvent::default()
+            }],
+        );
+        assert!(
+            content.find("15/12/2026 · Avaliação").unwrap()
+                < content.find("Calendário acadêmico").unwrap()
+        );
+        assert!(content.contains("Prova\n08:00"));
+        assert!(content.contains("Início do semestre"));
+        assert_eq!(
+            calendar_agenda_content(&[], &[]),
+            "Nenhuma avaliação ou evento acadêmico disponível."
+        );
     }
 
     #[test]
@@ -2194,16 +2286,17 @@ impl App {
     }
 
     fn render_evaluations(&mut self, cx: &mut Cx) {
-        let content = evaluations_content(&self.evaluations);
-        self.ui
-            .widget(id!(evaluations_live_content))
-            .set_text(cx, &content);
+        self.render_academic_agenda(cx);
     }
 
     fn render_academic_events(&mut self, cx: &mut Cx) {
-        let content = academic_events_content(&self.academic_events);
+        self.render_academic_agenda(cx);
+    }
+
+    fn render_academic_agenda(&mut self, cx: &mut Cx) {
+        let content = calendar_agenda_content(&self.evaluations, &self.academic_events);
         self.ui
-            .widget(id!(academic_calendar_live_content))
+            .widget(id!(academic_agenda_live_content))
             .set_text(cx, &content);
     }
 
