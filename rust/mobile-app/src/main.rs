@@ -640,6 +640,39 @@ live_design! {
                                 text: ""
                                 draw_text: { color: #x142f4f text_style: { font_size: 12 } }
                             }
+                            notice_attachment_selection = <Label> {
+                                visible: false
+                                text: ""
+                                draw_text: { color: #x142f4f text_style: { font_size: 11 } }
+                            }
+                            <View> {
+                                width: Fill
+                                height: Fit
+                                flow: Right
+                                spacing: 8
+                                notice_attachment_previous_button = <QuickAction> {
+                                    visible: false
+                                    text: "‹"
+                                    width: 44
+                                    height: 40
+                                }
+                                notice_attachment_next_button = <QuickAction> {
+                                    visible: false
+                                    text: "›"
+                                    width: 44
+                                    height: 40
+                                }
+                                notice_attachment_download_button = <PrimaryAction> {
+                                    visible: false
+                                    text: "Baixar anexo"
+                                    width: Fill
+                                    height: 40
+                                }
+                            }
+                            notice_attachment_status = <Label> {
+                                text: ""
+                                draw_text: { color: #x5d6b7a text_style: { font_size: 10 } }
+                            }
                         }
                         notices_demo_footer = <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x718096 text_style: { font_size: 10 } } }
                         <View> {
@@ -1326,7 +1359,9 @@ fn days_in_month(year: i32, month: u8) -> u8 {
     match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,
-        2 if year.rem_euclid(400) == 0 || (year.rem_euclid(4) == 0 && year.rem_euclid(100) != 0) => {
+        2 if year.rem_euclid(400) == 0
+            || (year.rem_euclid(4) == 0 && year.rem_euclid(100) != 0) =>
+        {
             29
         }
         2 => 28,
@@ -1340,8 +1375,7 @@ fn days_from_civil(year: i32, month: u8, day: u8) -> i64 {
     let year_of_era = adjusted_year - era * 400;
     let shifted_month = i32::from(month) + if month > 2 { -3 } else { 9 };
     let day_of_year = (153 * shifted_month + 2) / 5 + i32::from(day) - 1;
-    let day_of_era =
-        year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
     i64::from(era) * 146_097 + i64::from(day_of_era) - 719_468
 }
 
@@ -1400,7 +1434,11 @@ fn academic_calendar_month_content(
     lines.push("Seg  Ter  Qua  Qui  Sex  Sáb  Dom".to_owned());
     let mut cells = vec!["   ".to_owned(); first_weekday];
     for day in 1..=day_count {
-        let marker = if marked_days[usize::from(day)] { "*" } else { " " };
+        let marker = if marked_days[usize::from(day)] {
+            "*"
+        } else {
+            " "
+        };
         cells.push(format!("{day:>2}{marker}"));
         if cells.len() == 7 {
             lines.push(cells.join("  "));
@@ -1832,6 +1870,19 @@ fn notice_detail_content(detail: &NoticeDetail) -> String {
     format!("{}\n\nAnexos disponíveis\n{attachments}", detail.content)
 }
 
+fn notice_attachment_selection_content(detail: &NoticeDetail, index: usize) -> String {
+    if detail.attachments.is_empty() {
+        return "Este aviso não possui anexos.".to_owned();
+    }
+    let index = index.min(detail.attachments.len() - 1);
+    format!(
+        "Anexo {} de {} · {}",
+        index + 1,
+        detail.attachments.len(),
+        detail.attachments[index].name
+    )
+}
+
 #[cfg(test)]
 fn evaluations_content(evaluations: &[EvaluationEntry]) -> String {
     if evaluations.is_empty() {
@@ -1985,15 +2036,14 @@ fn scoped_request_id(base: u64, generation: u64) -> LiveId {
 mod mobile_content_tests {
     use super::{
         academic_calendar_month_content, academic_events_content, bulletin_export_content,
-        bulletin_statistics_content,
-        bulletin_statistics_details_content, calendar_agenda_content, days_from_civil,
-        days_in_month, evaluations_content, is_valid_teacher_email,
-        latest_openable_notice, notice_detail_content, notices_content, remaining_subjects_content,
-        schedule_content, scoped_request_id, step_material_index, step_openable_notice,
+        bulletin_statistics_content, bulletin_statistics_details_content, calendar_agenda_content,
+        days_from_civil, days_in_month, evaluations_content, is_valid_teacher_email,
+        latest_openable_notice, notice_attachment_selection_content, notice_detail_content,
+        notices_content, remaining_subjects_content, schedule_content, scoped_request_id,
+        step_calendar_month, step_material_index, step_openable_notice,
         suap_document_download_payload, subject_classes_content, subject_classes_request_url,
         subject_materials_content, subject_materials_request_url, teacher_contacts_content,
-        step_calendar_month, toggle_subject_favorite, utc_date_from_days, utc_year_from_days,
-        BulletinMetrics,
+        toggle_subject_favorite, utc_date_from_days, utc_year_from_days, BulletinMetrics,
     };
     use suap_domain::{
         AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeAttachment, NoticeDetail,
@@ -2189,6 +2239,28 @@ mod mobile_content_tests {
         assert!(rendered.contains("Compareça amanhã."));
         assert!(rendered.contains("Comunicado.pdf"));
         assert!(!rendered.contains("secret.pdf"));
+    }
+
+    #[test]
+    fn notice_attachment_selection_shows_only_the_safe_display_name() {
+        let detail = NoticeDetail {
+            attachments: vec![
+                NoticeAttachment {
+                    name: "Comunicado.pdf".into(),
+                    url: "https://suap.ifal.edu.br/media/secret.pdf".into(),
+                },
+                NoticeAttachment {
+                    name: "Plano.pdf".into(),
+                    url: "https://suap.ifal.edu.br/media/secret2.pdf".into(),
+                },
+            ],
+            ..NoticeDetail::default()
+        };
+        assert_eq!(
+            notice_attachment_selection_content(&detail, 1),
+            "Anexo 2 de 2 · Plano.pdf"
+        );
+        assert!(!notice_attachment_selection_content(&detail, 0).contains("secret.pdf"));
     }
 
     #[test]
@@ -2587,6 +2659,8 @@ pub struct App {
     #[rust]
     subject_download_request_pending: bool,
     #[rust]
+    document_download_is_notice_attachment: bool,
+    #[rust]
     subject_download_request_serial: u64,
     #[rust]
     subject_download_request_id: u64,
@@ -2622,6 +2696,8 @@ pub struct App {
     notice_detail: Option<NoticeDetail>,
     #[rust]
     notice_detail_request_pending: bool,
+    #[rust]
+    selected_notice_attachment_index: usize,
     #[rust]
     evaluations: Vec<EvaluationEntry>,
     #[rust]
@@ -2842,6 +2918,7 @@ impl App {
         self.subject_materials_request_pending = false;
         self.subject_materials_request_id = 0;
         self.subject_download_request_pending = false;
+        self.document_download_is_notice_attachment = false;
         self.subject_download_request_id = 0;
         self.bulletin_export_pending = false;
         self.bulletin_export_request_id = 0;
@@ -3045,24 +3122,41 @@ impl App {
     }
 
     fn download_selected_material(&mut self, cx: &mut Cx) {
-        if self.subject_download_request_pending {
-            return;
-        }
-        if !self.profile_authenticated || !self.profile_session_confirmed {
-            self.ui
-                .widget(id!(subject_materials_status))
-                .set_text(cx, "Conecte ao SUAP no Perfil para baixar este material.");
-            return;
-        }
         let Some(material) = self.subject_materials.get(self.selected_material_index) else {
             self.ui
                 .widget(id!(subject_materials_status))
                 .set_text(cx, "Não há material selecionado para baixar.");
             return;
         };
-        let Some(payload) = suap_document_download_payload(&material.url, &material.title) else {
+        let url = material.url.clone();
+        let title = material.title.clone();
+        self.start_document_download(cx, &url, &title, false);
+    }
+
+    fn start_document_download(
+        &mut self,
+        cx: &mut Cx,
+        url: &str,
+        title: &str,
+        notice_attachment: bool,
+    ) {
+        if self.subject_download_request_pending {
+            return;
+        }
+        let status_widget = if notice_attachment {
+            id!(notice_attachment_status)
+        } else {
+            id!(subject_materials_status)
+        };
+        if !self.profile_authenticated || !self.profile_session_confirmed {
             self.ui
-                .widget(id!(subject_materials_status))
+                .widget(status_widget)
+                .set_text(cx, "Conecte ao SUAP no Perfil para baixar este arquivo.");
+            return;
+        }
+        let Some(payload) = suap_document_download_payload(url, title) else {
+            self.ui
+                .widget(status_widget)
                 .set_text(cx, "O link do arquivo não pertence a uma rota SUAP válida.");
             return;
         };
@@ -3072,6 +3166,7 @@ impl App {
         );
         request.set_body(payload);
         self.subject_download_request_pending = true;
+        self.document_download_is_notice_attachment = notice_attachment;
         self.subject_download_request_serial = self.subject_download_request_serial.wrapping_add(1);
         let request_id = scoped_request_id(
             SUAP_DOCUMENT_DOWNLOAD_REQUEST_ID,
@@ -3080,17 +3175,22 @@ impl App {
         );
         self.subject_download_request_id = request_id.0;
         self.ui
-            .widget(id!(subject_materials_status))
+            .widget(status_widget)
             .set_text(cx, "Baixando arquivo pelo SUAP…");
         cx.http_request(request_id, request);
     }
 
     fn handle_subject_download_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
         self.subject_download_request_pending = false;
+        let status_widget = if self.document_download_is_notice_attachment {
+            id!(notice_attachment_status)
+        } else {
+            id!(subject_materials_status)
+        };
         let message = response
             .get_string_body()
             .unwrap_or_else(|| "O download terminou sem uma mensagem.".to_owned());
-        self.ui.widget(id!(subject_materials_status)).set_text(
+        self.ui.widget(status_widget).set_text(
             cx,
             if response.status_code == 200 {
                 &message
@@ -3098,6 +3198,35 @@ impl App {
                 "Não foi possível baixar o arquivo; confira sua sessão e tente novamente."
             },
         );
+        self.document_download_is_notice_attachment = false;
+    }
+
+    fn step_notice_attachment(&mut self, cx: &mut Cx, direction: i8) {
+        let Some(detail) = self.notice_detail.as_ref() else {
+            return;
+        };
+        self.selected_notice_attachment_index = step_material_index(
+            self.selected_notice_attachment_index,
+            detail.attachments.len(),
+            direction,
+        );
+        self.render_notice_detail(cx);
+    }
+
+    fn download_selected_notice_attachment(&mut self, cx: &mut Cx) {
+        let Some(attachment) = self
+            .notice_detail
+            .as_ref()
+            .and_then(|detail| detail.attachments.get(self.selected_notice_attachment_index))
+        else {
+            self.ui
+                .widget(id!(notice_attachment_status))
+                .set_text(cx, "Este aviso não possui anexos para baixar.");
+            return;
+        };
+        let url = attachment.url.clone();
+        let name = attachment.name.clone();
+        self.start_document_download(cx, &url, &name, true);
     }
 
     fn open_subject_materials(&mut self, cx: &mut Cx) {
@@ -3115,6 +3244,7 @@ impl App {
         self.subject_materials.clear();
         self.selected_material_index = 0;
         self.subject_download_request_pending = false;
+        self.document_download_is_notice_attachment = false;
         self.subject_download_request_id = 0;
         self.subject_classes.clear();
         self.subject_materials_request_pending = false;
@@ -3160,6 +3290,7 @@ impl App {
     fn close_subject_materials(&mut self, cx: &mut Cx) {
         self.subject_materials_page_open = false;
         self.subject_download_request_pending = false;
+        self.document_download_is_notice_attachment = false;
         self.subject_download_request_id = 0;
         self.subject_materials_request_pending = false;
         self.subject_materials_request_id = 0;
@@ -3502,6 +3633,32 @@ impl App {
         self.ui
             .widget(id!(notices_detail_content))
             .set_text(cx, &content);
+        let has_attachments = !detail.attachments.is_empty();
+        let has_multiple_attachments = detail.attachments.len() > 1;
+        self.ui
+            .widget(id!(notice_attachment_selection))
+            .set_visible(cx, has_attachments);
+        self.ui.widget(id!(notice_attachment_selection)).set_text(
+            cx,
+            &notice_attachment_selection_content(detail, self.selected_notice_attachment_index),
+        );
+        self.ui
+            .widget(id!(notice_attachment_previous_button))
+            .set_visible(cx, has_multiple_attachments);
+        self.ui
+            .widget(id!(notice_attachment_next_button))
+            .set_visible(cx, has_multiple_attachments);
+        self.ui
+            .widget(id!(notice_attachment_download_button))
+            .set_visible(cx, has_attachments);
+        self.ui.widget(id!(notice_attachment_status)).set_text(
+            cx,
+            if has_attachments {
+                "Toque em Baixar anexo para salvar no dispositivo."
+            } else {
+                ""
+            },
+        );
         self.ui
             .widget(id!(notices_detail_card))
             .set_visible(cx, true);
@@ -3541,6 +3698,7 @@ impl App {
         }
         self.selected_notice_id = Some(notice_id.clone());
         self.notice_detail = None;
+        self.selected_notice_attachment_index = 0;
         self.notice_detail_request_pending = true;
         self.ui
             .widget(id!(notices_detail_content))
@@ -4765,8 +4923,13 @@ impl App {
                 } else if request_id == LiveId(self.subject_download_request_id) {
                     self.subject_download_request_pending = false;
                     self.ui
-                        .widget(id!(subject_materials_status))
-                        .set_text(cx, "Falha de conexão. Tente baixar o material novamente.");
+                        .widget(if self.document_download_is_notice_attachment {
+                            id!(notice_attachment_status)
+                        } else {
+                            id!(subject_materials_status)
+                        })
+                        .set_text(cx, "Falha de conexão. Tente baixar novamente.");
+                    self.document_download_is_notice_attachment = false;
                 } else if request_id == LiveId(self.subject_materials_request_id) {
                     self.subject_materials_request_pending = false;
                     self.ui
@@ -5182,6 +5345,18 @@ impl MatchEvent for App {
             .clicked(actions);
         let previous_notice_clicked = self.ui.button(id!(notice_previous_button)).clicked(actions);
         let next_notice_clicked = self.ui.button(id!(notice_next_button)).clicked(actions);
+        let previous_notice_attachment_clicked = self
+            .ui
+            .button(id!(notice_attachment_previous_button))
+            .clicked(actions);
+        let next_notice_attachment_clicked = self
+            .ui
+            .button(id!(notice_attachment_next_button))
+            .clicked(actions);
+        let download_notice_attachment_clicked = self
+            .ui
+            .button(id!(notice_attachment_download_button))
+            .clicked(actions);
         let save_teacher_contact_clicked = self
             .ui
             .button(id!(teacher_contact_save_button))
@@ -5247,10 +5422,7 @@ impl MatchEvent for App {
             .ui
             .button(id!(subject_3_favorite_button))
             .clicked(actions);
-        let export_bulletin_clicked = self
-            .ui
-            .button(id!(bulletin_export_button))
-            .clicked(actions);
+        let export_bulletin_clicked = self.ui.button(id!(bulletin_export_button)).clicked(actions);
         if refresh_schedule_clicked {
             self.manual_refresh(cx, Some(SyncModule::Schedule));
         }
@@ -5265,6 +5437,15 @@ impl MatchEvent for App {
         }
         if next_notice_clicked {
             self.step_notice_detail(cx, 1);
+        }
+        if previous_notice_attachment_clicked {
+            self.step_notice_attachment(cx, -1);
+        }
+        if next_notice_attachment_clicked {
+            self.step_notice_attachment(cx, 1);
+        }
+        if download_notice_attachment_clicked {
+            self.download_selected_notice_attachment(cx);
         }
         if save_teacher_contact_clicked {
             self.save_teacher_contact(cx);
