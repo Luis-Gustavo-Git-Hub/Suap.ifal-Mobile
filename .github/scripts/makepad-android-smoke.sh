@@ -475,7 +475,10 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
     fi
     sigaa_credentials_error="$sigaa_credential_controls"
     if [ "$attempt" -lt 12 ]; then
-      adb_input swipe "$scroll_x" "$scroll_start_y" "$scroll_x" "$scroll_end_y" 600
+      # The SIGAA login action is below the credential fields. Returning from
+      # its WebView can leave the Profile scrolled past the top of the form, so
+      # move back toward the username and password instead of farther down.
+      adb_input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
       sleep 1
       assert_app_foreground "while scrolling to SIGAA credentials" || exit 1
     fi
