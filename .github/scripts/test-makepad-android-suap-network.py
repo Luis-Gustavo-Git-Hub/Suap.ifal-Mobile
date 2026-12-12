@@ -179,6 +179,38 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         )[1].split("\n                            }", 1)[0]
         self.assertNotIn("visible:", selector)
 
+    def test_passive_schedule_and_notice_renders_do_not_fetch_documents(self):
+        source = (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8")
+        schedule = source.split("    fn render_schedule(", 1)[1].split(
+            "    fn step_subject_selection(", 1
+        )[0]
+        notices = source.split("    fn render_notices(", 1)[1].split(
+            "    fn render_notice_detail(", 1
+        )[0]
+        materials = source.split("    fn render_subject_materials(", 1)[1].split(
+            "    fn step_material_selection(", 1
+        )[0]
+        self.assertNotIn("fetch_notice_detail", schedule)
+        self.assertNotIn("fetch_subject_materials", schedule)
+        self.assertNotIn("fetch_subject_classes", schedule)
+        self.assertNotIn("fetch_notice_detail", notices)
+        self.assertNotIn("fetch_subject_materials", materials)
+        self.assertNotIn("fetch_subject_classes", materials)
+
+    def test_android_smoke_resets_profile_scroll_before_measuring_it(self):
+        script = (ROOT / ".github/scripts/makepad-android-smoke.sh").read_text(
+            encoding="utf-8"
+        )
+        reset = script.index('for reset_attempt in $(seq 1 3); do')
+        baseline = script.index('profile_entry_screen="$workspace/artifacts/')
+        swipe_check = script.index('--check-scroll "$profile_entry_screen"')
+        self.assertLess(reset, baseline)
+        self.assertLess(baseline, swipe_check)
+        self.assertIn(
+            'adb_input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600',
+            script[reset:baseline],
+        )
+
     def test_webview_stays_open_until_login_is_explicitly_completed(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

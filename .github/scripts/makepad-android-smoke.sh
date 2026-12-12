@@ -328,6 +328,13 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   adb_input tap "$connect_account_x" "$connect_account_y"
   sleep 1
   assert_app_foreground "after opening Profile from the dashboard" || exit 1
+  # Profile may retain the position visited in the earlier tab smoke. Return
+  # to the top before taking the baseline screenshot for the scroll check.
+  for reset_attempt in $(seq 1 3); do
+    adb_input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
+    sleep 1
+  done
+  assert_app_foreground "while resetting Profile to the top" || exit 1
   profile_entry_screen="$workspace/artifacts/suap-makepad-profile-entry.png"
   capture_screen "$profile_entry_screen"
   python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
