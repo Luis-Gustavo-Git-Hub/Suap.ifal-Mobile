@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Regression checks for Android clipboard paste in Makepad text inputs."""
+
+import importlib.util
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("patch-makepad-android-clipboard.py")
+SPEC = importlib.util.spec_from_file_location("makepad_android_clipboard_patch", SCRIPT)
+PATCH = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(PATCH)
+
+
+class AndroidClipboardPatchTests(unittest.TestCase):
+    def test_activity_reads_plain_clipboard_text_without_logging_it(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "MakepadActivity.java"
+            path.write_text(
+                """class MakepadActivity {
+    public void copyToClipboard(String content) {
+        clipboard.setPrimaryClip(ClipData.newPlainText("app", content));
+    }
+}
+""",
+                encoding="utf-8",
+            )
+            PATCH.patch_activity(path)
+            source = path.read_text(encoding="utf-8")
+
+        self.assertIn("public String getClipboardText()", source)
+        self.assertIn("clipboard.hasPrimaryClip()", source)
+        self.assertIn("clip.getItemAt(0).coerceToText(this)", source)
+        helper = source.split("public String getClipboardText()", 1)[1].split(
+            "public void copyToClipboard", 1
+        )[0]
+        self.assertNotIn("Log.", helper)
+
+    def test_platform_routes_long_press_ctrl_v_and_android_paste_to_focused_input(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            platform = root / "platform"
+            widgets = root / "widgets"
+            (platform / "src/os/linux/android").mkdir(parents=True)
+            (widgets / "src").mkdir(parents=True)
+            (platform / "src/cx_api.rs").write_text(
+                """    CopyToClipboard(String),
+            Self::CopyToClipboard(..)=>write!(f, "CopyToClipboard"),
+    /// Copies the given string to the clipboard.
+""",
+                encoding="utf-8",
+            )
+            (platform / "src/os/linux/android/android_jni.rs").write_text(
+                "pub unsafe fn to_java_copy_to_clipboard(content: String) {\n}\n",
+                encoding="utf-8",
+            )
+            (platform / "src/os/linux/android/android.rs").write_text(
+                """impl Cx {
+    pub(crate) fn handle_message(&mut self, msg: FromJavaMessage) {
+                let makepad_keycode = android_to_makepad_key_code(keycode);
+                if !makepad_keycode.is_unknown() {
+                        } else if makepad_keycode == KeyCode::KeyV {
+                            //to_java.paste_from_clipboard();
+                CxOsOp::CopyToClipboard(content) => {
+                    unsafe {android_jni::to_java_copy_to_clipboard(content);}
+                },
+    }
+}
+""",
+                encoding="utf-8",
+            )
+            (widgets / "src/text_input.rs").write_text(
+                "            Hit::FingerDown(FingerDownEvent {\n",
+                encoding="utf-8",
+            )
+
+            PATCH.patch_platform(platform, widgets)
+            cx_api = (platform / "src/cx_api.rs").read_text(encoding="utf-8")
+            jni = (platform / "src/os/linux/android/android_jni.rs").read_text(encoding="utf-8")
+            android = (platform / "src/os/linux/android/android.rs").read_text(encoding="utf-8")
+            text_input = (widgets / "src/text_input.rs").read_text(encoding="utf-8")
+
+        self.assertIn("PasteFromClipboard", cx_api)
+        self.assertIn("pub fn paste_from_clipboard", cx_api)
+        self.assertIn('"getClipboardText"', jni)
+        self.assertIn("String::from_utf16_lossy(utf16)", jni)
+        self.assertIn("was_paste: true", android)
+        self.assertIn("if keycode == 279", android)
+        self.assertIn("self.paste_android_clipboard();", android)
+        self.assertIn("Hit::FingerLongPress(_) =>", text_input)
+        self.assertIn("cx.paste_from_clipboard();", text_input)
+
+
+if __name__ == "__main__":
+    unittest.main()

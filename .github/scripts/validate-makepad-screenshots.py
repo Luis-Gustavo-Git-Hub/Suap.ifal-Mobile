@@ -169,7 +169,7 @@ def find_profile_credential_controls_from_pixels(width, height, channels, pixels
             if minimum_height <= group[1] - group[0] + 1 <= maximum_height
         ]
 
-    input_bands = bands((191, 191, 191), 2, 0.40, 0.01, 0.10)
+    input_bands = bands((241, 245, 248), 2, 0.40, 0.01, 0.10)
     button_bands = bands((0, 91, 150), 4, 0.45, 0.01, 0.10)
     if not button_bands:
         raise ValueError("the Profile save button was not found in the screenshot")
@@ -359,7 +359,7 @@ def find_profile_sigaa_credential_controls_from_pixels(width, height, channels, 
             if minimum_height <= group[1] - group[0] + 1 <= maximum_height
         ]
 
-    inputs = bands((191, 191, 191), 2, 0.40, 0.01, 0.10)
+    inputs = bands((241, 245, 248), 2, 0.40, 0.01, 0.10)
     buttons = bands((0, 91, 150), 4, 0.45, 0.01, 0.10)
     sigaa_save_buttons = [
         group

@@ -132,7 +132,7 @@ class ScreenshotValidatorTests(unittest.TestCase):
             for y in range(start_y, start_y + 6):
                 for x in range(20, 180):
                     index = (y * width + x) * channels
-                    pixels[index : index + channels] = bytes((191, 191, 191))
+                    pixels[index : index + channels] = bytes((241, 245, 248))
         for start_y in (40, 250):
             for y in range(start_y, start_y + 20):
                 for x in range(20, 180):
@@ -153,7 +153,7 @@ class ScreenshotValidatorTests(unittest.TestCase):
             for y in range(start_y, start_y + 6):
                 for x in range(20, 180):
                     index = (y * width + x) * channels
-                    pixels[index : index + channels] = bytes((191, 191, 191))
+                    pixels[index : index + channels] = bytes((241, 245, 248))
         for start_y, color in ((190, (0, 91, 150)), (240, (234, 242, 247))):
             for y in range(start_y, start_y + 20):
                 for x in range(20, 180):

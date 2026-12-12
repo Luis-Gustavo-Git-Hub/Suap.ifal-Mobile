@@ -64,9 +64,38 @@ live_design! {
 
     LoginInput = <TextInput> {
         width: Fill
-        height: 46
-        draw_bg: { color: #xf1f5f8 border_radius: 12.0 }
-        draw_text: { color: #x142f4f text_style: { font_size: 13 } }
+        height: 52
+        padding: Inset{ left: 14 right: 14 top: 10 bottom: 10 }
+        draw_bg: {
+            color: #xffffff
+            color_focus: #xffffff
+            color_empty: #xf1f5f8
+            color_empty_focus: #xffffff
+            color_dither: 0.0
+            border_radius: 12.0
+            border_size: 1.0
+            border_color_1: #xdce5eb
+            border_color_2: #xdce5eb
+            border_color_1_focus: #x005b96
+            border_color_2_focus: #x005b96
+            border_color_1_empty: #xdce5eb
+            border_color_2_empty: #xdce5eb
+            border_color_1_empty_focus: #x005b96
+            border_color_2_empty_focus: #x005b96
+        }
+        draw_text: {
+            color: #x142f4f
+            color_empty: #x718096
+            color_focus: #x142f4f
+            color_empty_focus: #x718096
+            text_style: { font_size: 14 }
+        }
+    }
+
+    CredentialFieldLabel = <Label> {
+        width: Fill
+        height: Fit
+        draw_text: { color: #x34495e text_style: { font_size: 11 } }
     }
 
     PrimaryAction = <Button> {
@@ -888,13 +917,33 @@ live_design! {
                                 draw_text: { color: #x142f4f text_style: { font_size: 14 } }
                             }
                             <SurfaceCard> {
+                                padding: 14
+                                spacing: 10
                                 <Label> { text: "SUAP" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
-                                profile_suap_credentials = <Label> { text: "Credenciais ainda não salvas" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
-                                profile_username_input = <LoginInput> {
-                                    empty_text: "Matrícula"
+                                profile_suap_credentials = <Label> { text: "Credenciais ainda não salvas" draw_text: { color: #x5d6b7a text_style: { font_size: 10 } } }
+                                <View> {
+                                    width: Fill
+                                    height: Fit
+                                    flow: Down
+                                    spacing: 4
+                                    <CredentialFieldLabel> { text: "Matrícula" }
+                                    profile_username_input = <LoginInput> {
+                                        empty_text: "Digite sua matrícula"
+                                    }
                                 }
-                                profile_password_input = <LoginInput> {
-                                    empty_text: "Senha do SUAP"
+                                <View> {
+                                    width: Fill
+                                    height: Fit
+                                    flow: Down
+                                    spacing: 4
+                                    <CredentialFieldLabel> { text: "Senha" }
+                                    profile_password_input = <LoginInput> {
+                                        empty_text: "Senha da conta SUAP"
+                                    }
+                                }
+                                <Label> {
+                                    text: "Toque e segure um campo para colar."
+                                    draw_text: { color: #x718096 text_style: { font_size: 10 } }
                                 }
                                 profile_save_credentials_button = <PrimaryAction> {
                                     text: "Salvar credenciais"
@@ -903,27 +952,47 @@ live_design! {
                                     text: "Continuar no site oficial"
                                 }
                                 profile_credentials_status = <Label> {
-                                    text: "Salvar apenas guarda os dados com proteção do Android. Role para baixo para conectar."
-                                    draw_text: { color: #x5d6b7a text_style: { font_size: 9 } }
+                                    text: "Após salvar, o Android protege as credenciais. Ao rolar o Perfil, o app conecta ao SUAP."
+                                    draw_text: { color: #x5d6b7a text_style: { font_size: 10 } }
                                 }
                             }
                             <SurfaceCard> {
+                                padding: 14
+                                spacing: 10
                                 <Label> { text: "SIGAA" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
-                                profile_sigaa_credentials = <Label> { text: "Credenciais ainda não salvas" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
-                                profile_sigaa_username_input = <LoginInput> {
-                                    empty_text: "Usuário ou CPF do SIGAA"
+                                profile_sigaa_credentials = <Label> { text: "Credenciais ainda não salvas" draw_text: { color: #x5d6b7a text_style: { font_size: 10 } } }
+                                <View> {
+                                    width: Fill
+                                    height: Fit
+                                    flow: Down
+                                    spacing: 4
+                                    <CredentialFieldLabel> { text: "Usuário ou CPF" }
+                                    profile_sigaa_username_input = <LoginInput> {
+                                        empty_text: "Digite seu usuário ou CPF"
+                                    }
                                 }
-                                profile_sigaa_password_input = <LoginInput> {
-                                    empty_text: "Senha do SIGAA"
+                                <View> {
+                                    width: Fill
+                                    height: Fit
+                                    flow: Down
+                                    spacing: 4
+                                    <CredentialFieldLabel> { text: "Senha" }
+                                    profile_sigaa_password_input = <LoginInput> {
+                                        empty_text: "Senha da conta SIGAA"
+                                    }
+                                }
+                                <Label> {
+                                    text: "Toque e segure um campo para colar."
+                                    draw_text: { color: #x718096 text_style: { font_size: 10 } }
                                 }
                                 profile_sigaa_save_button = <PrimaryAction> {
                                     text: "Salvar credenciais SIGAA"
                                 }
                                 profile_sigaa_credentials_status = <Label> {
-                                    text: "Salvar guarda os dados neste dispositivo."
-                                    draw_text: { color: #x5d6b7a text_style: { font_size: 9 } }
+                                    text: "Ao salvar, o Android protege as credenciais neste dispositivo."
+                                    draw_text: { color: #x5d6b7a text_style: { font_size: 10 } }
                                 }
-                                profile_sigaa_status = <Label> { text: "Sessão não conectada" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
+                                profile_sigaa_status = <Label> { text: "Sessão não conectada" draw_text: { color: #x5d6b7a text_style: { font_size: 10 } } }
                                 profile_sigaa_login_button = <QuickAction> {
                                     text: "Entrar no SIGAA oficial"
                                 }
