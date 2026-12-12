@@ -193,20 +193,31 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         )[0]
         normalized_response = " ".join(save_response.split())
         password_clear = '.text_input(id!(profile_sigaa_password_input)) .set_text(cx, "");'
+        profile_hide = ".widget(id!(profile_page)).set_visible(cx, false);"
+        profile_show = ".widget(id!(profile_page)).set_visible(cx, true);"
         button_enable = ".button(id!(profile_sigaa_save_button)) .set_enabled(cx, true);"
         button_restore = ".button(id!(profile_sigaa_save_button)) .set_visible(cx, true);"
         button_text = '.button(id!(profile_sigaa_save_button)) .set_text(cx, "Salvar credenciais SIGAA");'
         profile_redraw = ".widget(id!(profile_page)).redraw(cx);"
-        self.assertIn(password_clear, normalized_response)
-        self.assertIn(button_enable, normalized_response)
-        self.assertIn(button_restore, normalized_response)
-        self.assertIn(button_text, normalized_response)
-        self.assertIn(profile_redraw, normalized_response)
+        for expected in (
+            password_clear,
+            profile_hide,
+            profile_show,
+            button_enable,
+            button_restore,
+            button_text,
+            profile_redraw,
+            "cx.redraw_all();",
+        ):
+            self.assertIn(expected, normalized_response)
         self.assertLess(
             normalized_response.index(password_clear),
+            normalized_response.index(profile_hide),
+        )
+        self.assertLess(
+            normalized_response.index(profile_show),
             normalized_response.index(button_restore),
         )
-        self.assertIn("cx.redraw_all();", normalized_response)
         self.assertNotIn("restore_state", save_response)
 
     def test_sigaa_saved_login_is_quoted_and_rejection_is_distinguished_from_cancel(self):
