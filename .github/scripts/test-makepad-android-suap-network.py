@@ -486,7 +486,9 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertLess(diagnostic_refresh, close)
         self.assertLess(close, teardown_refresh)
         self.assertIn("capture_diagnostics_snapshot", script)
-        self.assertIn('adb pull "$diagnostics_path" "$workspace/artifacts/suap-mobile-diagnostics.txt"', script)
+        self.assertIn("read_all_diagnostics", script)
+        self.assertIn("suap-mobile-diagnostics-*.txt", script)
+        self.assertIn('candidate_size" -ge "$current_size', script)
 
     def test_sigaa_login_uses_an_isolated_official_origin_and_session_result(self):
         with tempfile.TemporaryDirectory() as temporary:

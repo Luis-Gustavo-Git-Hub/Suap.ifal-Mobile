@@ -170,8 +170,26 @@ capture_exit_info() {
 }
 
 capture_diagnostics_snapshot() {
-  if [ -n "${diagnostics_path:-}" ]; then
-    adb pull "$diagnostics_path" "$workspace/artifacts/suap-mobile-diagnostics.txt" >/dev/null 2>&1 || true
+  local snapshot_path="$workspace/artifacts/suap-mobile-diagnostics.txt"
+  local candidate_path="$workspace/artifacts/.suap-mobile-diagnostics-candidate.txt"
+  if ! read_all_diagnostics > "$candidate_path" 2>/dev/null; then
+    rm -f "$candidate_path"
+    return 0
+  fi
+  if [ ! -s "$candidate_path" ]; then
+    rm -f "$candidate_path"
+    return 0
+  fi
+  local candidate_size current_size
+  candidate_size="$(wc -c < "$candidate_path" | tr -d '[:space:]')"
+  current_size=0
+  if [ -s "$snapshot_path" ]; then
+    current_size="$(wc -c < "$snapshot_path" | tr -d '[:space:]')"
+  fi
+  if [ "$candidate_size" -ge "$current_size" ]; then
+    mv "$candidate_path" "$snapshot_path"
+  else
+    rm -f "$candidate_path"
   fi
 }
 
@@ -252,19 +270,25 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   done
   echo "Automatic Documents diagnostics passed: Activity, native startup, and surface markers were recorded."
 
+  read_all_diagnostics() {
+    adb shell 'for file in /sdcard/Documents/SUAP/suap-mobile-diagnostics-*.txt; do if [ -f "$file" ]; then cat "$file"; fi; done; true' \
+      | tr -d '\r'
+  }
+
   refresh_diagnostics() {
     local expected_marker="$1"
     local attempt
     for attempt in $(seq 1 5); do
-      diagnostics_content="$(adb shell cat "$diagnostics_path" | tr -d '\r')"
+      diagnostics_content="$(read_all_diagnostics)"
       if grep -Fq "$expected_marker" <<<"$diagnostics_content"; then
-        adb pull "$diagnostics_path" "$workspace/artifacts/suap-mobile-diagnostics.txt" >/dev/null
+        capture_diagnostics_snapshot
+        tail -n 32 "$workspace/artifacts/suap-mobile-diagnostics.txt"
         return 0
       fi
       sleep 1
     done
     echo "The diagnostics file is missing the expected event: $expected_marker"
-    adb shell cat "$diagnostics_path" || true
+    read_all_diagnostics || true
     return 1
   }
 
