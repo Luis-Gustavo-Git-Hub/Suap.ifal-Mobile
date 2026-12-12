@@ -4739,12 +4739,10 @@ impl App {
                 button.set_text(cx, "");
             }
         }
-        self.ui
-            .widget(id!(sigaa_meals_confirm_button))
-            .set_visible(
-                cx,
-                !self.sigaa_meal_options.is_empty() && self.sigaa_meal_options_current,
-            );
+        self.ui.widget(id!(sigaa_meals_confirm_button)).set_visible(
+            cx,
+            !self.sigaa_meal_options.is_empty() && self.sigaa_meal_options_current,
+        );
     }
 
     fn handle_sigaa_meals_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
@@ -5566,10 +5564,9 @@ impl App {
                     self.sigaa_meal_confirm_pending = false;
                     self.sigaa_meal_options_current = false;
                     self.render_sigaa_meal_options(cx);
-                    self.ui.widget(id!(sigaa_meal_status)).set_text(
-                        cx,
-                        "Não foi possível ler as credenciais SIGAA protegidas.",
-                    );
+                    self.ui
+                        .widget(id!(sigaa_meal_status))
+                        .set_text(cx, "Não foi possível ler as credenciais SIGAA protegidas.");
                 } else if request_id == LiveId(SIGAA_WEBVIEW_REQUEST_ID) {
                     self.sigaa_login_pending = false;
                     self.sigaa_session_authenticated = false;
@@ -6252,7 +6249,11 @@ impl MatchEvent for App {
                 }
             }
         }
-        if self.ui.button(id!(sigaa_meals_load_button)).clicked(actions) {
+        if self
+            .ui
+            .button(id!(sigaa_meals_load_button))
+            .clicked(actions)
+        {
             self.request_sigaa_meal_credentials(cx, false);
         }
         if self
