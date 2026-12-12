@@ -4566,8 +4566,15 @@ impl App {
             // Restore the action after clearing the password field so the final
             // widget state is visible when Android dismisses the keyboard.
             self.ui
-                .widget(id!(profile_sigaa_save_button))
+                .button(id!(profile_sigaa_save_button))
+                .set_enabled(cx, true);
+            self.ui
+                .button(id!(profile_sigaa_save_button))
+                .set_text(cx, "Salvar credenciais SIGAA");
+            self.ui
+                .button(id!(profile_sigaa_save_button))
                 .set_visible(cx, true);
+            self.ui.widget(id!(profile_page)).redraw(cx);
             let save_button_visible = self.ui.widget(id!(profile_sigaa_save_button)).visible();
             self.ui
                 .widget(id!(profile_sigaa_credentials_status))
