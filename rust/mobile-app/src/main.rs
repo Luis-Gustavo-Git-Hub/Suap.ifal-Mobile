@@ -4565,17 +4565,13 @@ impl App {
             }
             // Restore the action after clearing the password field so the final
             // widget state is visible when Android dismisses the keyboard.
-            let save_button_visible_before_restore = self
-                .ui
-                .widget(id!(profile_sigaa_save_button))
-                .visible();
+            let save_button_visible_before_restore =
+                self.ui.widget(id!(profile_sigaa_save_button)).visible();
             self.ui
                 .widget(id!(profile_sigaa_save_button))
                 .set_visible(cx, true);
-            let save_button_visible_after_restore = self
-                .ui
-                .widget(id!(profile_sigaa_save_button))
-                .visible();
+            let save_button_visible_after_restore =
+                self.ui.widget(id!(profile_sigaa_save_button)).visible();
             makepad_widgets::makepad_platform::log!(
                 "SUAP_DIAGNOSTIC: SIGAA save button visible before={} after={}",
                 save_button_visible_before_restore,
@@ -6284,10 +6280,8 @@ impl MatchEvent for App {
             .button(id!(profile_sigaa_save_button))
             .clicked(actions)
         {
-            let save_button_visible_on_click = self
-                .ui
-                .widget(id!(profile_sigaa_save_button))
-                .visible();
+            let save_button_visible_on_click =
+                self.ui.widget(id!(profile_sigaa_save_button)).visible();
             makepad_widgets::makepad_platform::log!(
                 "SUAP_DIAGNOSTIC: SIGAA save button clicked visible={}",
                 save_button_visible_on_click
