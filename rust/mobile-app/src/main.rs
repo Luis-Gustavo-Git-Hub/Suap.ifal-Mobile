@@ -14,7 +14,7 @@ use suap_domain::{
     ScheduleEntry, Subject, SubjectClassEntry, SubjectMaterial, TeacherContact,
 };
 use suap_integrations::academic_calendar::{academic_calendar_path, parse_academic_calendar};
-use suap_integrations::auth::{AuthMethod, AuthPage, AuthRequest, LoginFlow};
+use suap_integrations::auth::{AuthError, AuthMethod, AuthPage, AuthRequest, LoginFlow};
 use suap_integrations::evaluations::parse_evaluations;
 use suap_integrations::notices::{parse_notice_detail, parse_notices};
 use suap_integrations::schedule::parse_schedule;
@@ -2664,6 +2664,8 @@ pub struct App {
     #[rust]
     login_flow: Option<LoginFlow>,
     #[rust]
+    login_post_submitted: bool,
+    #[rust]
     suap_webview_login_pending: bool,
     #[rust]
     login_username: String,
@@ -2841,6 +2843,49 @@ fn suap_response_url(response: &HttpResponse, fallback_path: &str) -> String {
     format!("{SUAP_ORIGIN}{path}")
 }
 
+fn auth_error_diagnostic(error: AuthError, post_submitted: bool) -> &'static str {
+    match error {
+        AuthError::NoCredentials => "login_failed_no_credentials",
+        AuthError::InvalidCredentials => "login_failed_invalid_credentials",
+        AuthError::VerificationRequired if !post_submitted => "login_csrf_missing",
+        AuthError::VerificationRequired => "login_failed_verification_required",
+        AuthError::NoInternet => "login_failed_no_internet",
+        AuthError::Timeout => "login_failed_timeout",
+        AuthError::SuapUnavailable => "login_failed_suap_unavailable",
+        AuthError::UnsafeRedirect => "login_failed_unsafe_redirect",
+        AuthError::UnexpectedResponse => "login_failed_unexpected_response",
+    }
+}
+
+#[cfg(test)]
+mod auth_error_diagnostic_tests {
+    use super::{auth_error_diagnostic, AuthError};
+
+    #[test]
+    fn classifies_authentication_failures_without_sensitive_details() {
+        assert_eq!(
+            auth_error_diagnostic(AuthError::VerificationRequired, false),
+            "login_csrf_missing"
+        );
+        assert_eq!(
+            auth_error_diagnostic(AuthError::VerificationRequired, true),
+            "login_failed_verification_required"
+        );
+        assert_eq!(
+            auth_error_diagnostic(AuthError::InvalidCredentials, true),
+            "login_failed_invalid_credentials"
+        );
+        assert_eq!(
+            auth_error_diagnostic(AuthError::Timeout, false),
+            "login_failed_timeout"
+        );
+        assert_eq!(
+            auth_error_diagnostic(AuthError::UnsafeRedirect, true),
+            "login_failed_unsafe_redirect"
+        );
+    }
+}
+
 #[derive(Clone, Copy)]
 struct ScrollTouch {
     pointer: u64,
@@ -3013,6 +3058,7 @@ impl App {
     fn advance_session_generation(&mut self) {
         self.account_generation = self.account_generation.wrapping_add(1);
         self.login_flow = None;
+        self.login_post_submitted = false;
         self.suap_webview_login_pending = false;
         self.profile_request_pending = false;
         self.bulletin_request_pending = false;
@@ -4293,6 +4339,7 @@ impl App {
     fn begin_saved_login(&mut self, cx: &mut Cx, username: String, password: String) {
         let username = username.trim().to_owned();
         if username.is_empty() || !username.chars().all(|character| character.is_ascii_digit()) {
+            self.record_suap_diagnostic(cx, "login_failed_invalid_saved_username");
             self.set_profile_status(cx, "A matrícula salva é inválida. Atualize as credenciais.");
             return;
         }
@@ -4301,31 +4348,26 @@ impl App {
         self.record_suap_diagnostic(cx, "saved_login_started");
         self.set_cache_scope_for_registration(cx, &self.login_username.clone());
         self.advance_session_generation();
-        self.login_flow = None;
-        self.suap_webview_login_pending = true;
         self.login_password.clear();
         self.profile_authenticated = false;
         self.profile_session_confirmed = false;
         self.profile_request_pending = false;
         self.demo_mode = false;
-
-        // Submit through the portal's real HTML form in WebView, as the legacy
-        // app does. This preserves hidden fields, JS validation, CAPTCHA and
-        // the same CookieManager session used by the native profile requests.
-        let mut secret = password.into_bytes();
-        let mut body = Vec::with_capacity(self.login_username.len() + secret.len() + 1);
-        body.extend_from_slice(self.login_username.as_bytes());
-        body.push(0);
-        body.extend_from_slice(&secret);
-        secret.fill(0);
-
-        let mut request = HttpRequest::new("suap-native://open-login".to_owned(), HttpMethod::POST);
-        request.set_body(body);
-        self.set_profile_status(cx, "Conectando ao SUAP pelo formulário oficial…");
-        cx.http_request(
-            scoped_request_id(SUAP_WEBVIEW_REQUEST_ID, self.account_generation),
-            request,
-        );
+        match LoginFlow::begin(self.login_username.clone(), password) {
+            Ok((flow, request)) => {
+                self.login_flow = Some(flow);
+                self.suap_webview_login_pending = false;
+                self.set_profile_status(cx, "Conectando ao SUAP…");
+                self.send_auth_request(cx, request);
+            }
+            Err(error) => {
+                self.record_suap_diagnostic(cx, auth_error_diagnostic(error, false));
+                self.set_profile_status(cx, error.user_message());
+                self.ui
+                    .widget(id!(profile_official_login_button))
+                    .set_visible(cx, true);
+            }
+        }
     }
 
     fn request_profile_data(&mut self, cx: &mut Cx) {
@@ -5047,11 +5089,20 @@ impl App {
         cx.http_request(LiveId(SUAP_DIAGNOSTIC_REQUEST_ID), request);
     }
 
-    fn send_auth_request(&self, cx: &mut Cx, auth: AuthRequest) {
+    fn send_auth_request(&mut self, cx: &mut Cx, auth: AuthRequest) {
         let method = match auth.method() {
             AuthMethod::Get => HttpMethod::GET,
             AuthMethod::Post => HttpMethod::POST,
         };
+        self.login_post_submitted = auth.method() == AuthMethod::Post;
+        self.record_suap_diagnostic(
+            cx,
+            if self.login_post_submitted {
+                "login_http_post_started"
+            } else {
+                "login_http_get_started"
+            },
+        );
         let mut request = HttpRequest::new(auth.url().to_owned(), method);
         request.set_header("X-SUAP-Request".to_owned(), "1".to_owned());
         request.set_header(
@@ -5618,7 +5669,16 @@ impl App {
             }
             NetworkResponse::HttpRequestError(_) => {
                 if self.is_current_suap_request(request_id, SUAP_AUTH_REQUEST_ID) {
+                    self.record_suap_diagnostic(
+                        cx,
+                        if self.login_post_submitted {
+                            "login_http_post_failed"
+                        } else {
+                            "login_http_get_failed"
+                        },
+                    );
                     self.login_flow = None;
+                    self.login_post_submitted = false;
                     self.set_profile_status(
                         cx,
                         "Não foi possível conectar ao SUAP. Verifique a internet.",
@@ -5791,14 +5851,31 @@ impl App {
     fn handle_auth_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
         let final_url = suap_response_url(response, "/accounts/login/");
         let body = response.get_string_body().unwrap_or_default();
+        self.record_suap_diagnostic(
+            cx,
+            if self.login_post_submitted {
+                "login_http_post_response"
+            } else {
+                "login_http_get_response"
+            },
+        );
         let page = AuthPage::new(response.status_code, final_url, body);
         let Some(flow) = self.login_flow.as_mut() else {
+            self.record_suap_diagnostic(cx, "login_response_ignored");
             return;
         };
-        match flow.accept_response(page) {
-            Ok(Some(request)) => self.send_auth_request(cx, request),
+        let flow_result = flow.accept_response(page);
+        match flow_result {
+            Ok(Some(request)) => {
+                if request.method() == AuthMethod::Post {
+                    self.record_suap_diagnostic(cx, "login_csrf_accepted");
+                }
+                self.send_auth_request(cx, request);
+            }
             Ok(None) => {
                 self.login_flow = None;
+                self.login_post_submitted = false;
+                self.record_suap_diagnostic(cx, "login_http_authenticated");
                 self.profile_authenticated = true;
                 self.profile_session_confirmed = false;
                 self.demo_mode = false;
@@ -5806,7 +5883,10 @@ impl App {
                 self.request_profile_data(cx);
             }
             Err(error) => {
+                let post_submitted = self.login_post_submitted;
                 self.login_flow = None;
+                self.login_post_submitted = false;
+                self.record_suap_diagnostic(cx, auth_error_diagnostic(error, post_submitted));
                 self.set_profile_status(cx, error.user_message());
                 self.ui
                     .widget(id!(profile_official_login_button))

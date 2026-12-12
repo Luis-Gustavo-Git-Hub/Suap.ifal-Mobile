@@ -180,6 +180,7 @@ def patch_activity(root):
                         long elapsed = android.os.SystemClock.elapsedRealtime() - startedAt;
                         String safeMethod = "POST".equalsIgnoreCase(method) ? "POST" : "GET";
                         appendDiagnostic("SUAP_AUTH: stage=http_complete route=" + safeSuapRoute(url)
+                            + " final_route=" + safeSuapResponseRoute(response.getHeaders())
                             + " method=" + safeMethod + " status=" + response.getStatusCode()
                             + " elapsed_ms=" + elapsed);
                     }
@@ -187,11 +188,13 @@ def patch_activity(root):
                         id, metadataId, response.getStatusCode(), response.getHeaders(), response.getBody());
                 });
             }).exceptionally(error -> {
-                Throwable cause = error.getCause() == null ? error : error.getCause();
+                Throwable cause = rootCause(error);
                 if (logSuapRequest) {
                     long elapsed = android.os.SystemClock.elapsedRealtime() - startedAt;
+                    String safeMethod = "POST".equalsIgnoreCase(method) ? "POST" : "GET";
                     appendDiagnostic("SUAP_AUTH: stage=http_failed route=" + safeSuapRoute(url)
-                        + " error_type=" + cause.getClass().getSimpleName() + " elapsed_ms=" + elapsed);
+                        + " method=" + safeMethod + " error_type=" + safeSuapErrorType(cause)
+                        + " elapsed_ms=" + elapsed);
                 }
                 String safeMessage = logSuapRequest ? "SUAP request failed" : error.toString();
                 runOnUiThread(() -> MakepadNative.onHttpRequestError(id, metadataId, safeMessage));
@@ -199,8 +202,11 @@ def patch_activity(root):
             });
         } catch (Exception error) {
             if (logSuapRequest) {
+                long elapsed = android.os.SystemClock.elapsedRealtime() - startedAt;
+                String safeMethod = "POST".equalsIgnoreCase(method) ? "POST" : "GET";
                 appendDiagnostic("SUAP_AUTH: stage=http_failed route=" + safeSuapRoute(url)
-                    + " error_type=" + error.getClass().getSimpleName());
+                    + " method=" + safeMethod + " error_type=" + safeSuapErrorType(error)
+                    + " elapsed_ms=" + elapsed);
             }
             String safeMessage = logSuapRequest ? "SUAP request failed" : error.toString();
             MakepadNative.onHttpRequestError(id, metadataId, safeMessage);
@@ -1158,6 +1164,25 @@ def patch_activity(root):
             case "saved_credentials_read_invalid":
             case "saved_credentials_loaded":
             case "saved_login_started":
+            case "login_http_get_started":
+            case "login_http_get_response":
+            case "login_http_get_failed":
+            case "login_csrf_accepted":
+            case "login_csrf_missing":
+            case "login_http_post_started":
+            case "login_http_post_response":
+            case "login_http_post_failed":
+            case "login_http_authenticated":
+            case "login_response_ignored":
+            case "login_failed_no_credentials":
+            case "login_failed_invalid_saved_username":
+            case "login_failed_invalid_credentials":
+            case "login_failed_verification_required":
+            case "login_failed_no_internet":
+            case "login_failed_timeout":
+            case "login_failed_suap_unavailable":
+            case "login_failed_unsafe_redirect":
+            case "login_failed_unexpected_response":
             case "profile_request_started":
             case "profile_http_failed":
             case "profile_request_failed":
@@ -1207,6 +1232,45 @@ def patch_activity(root):
             return "/";
         }
         return "/outra-rota";
+    }
+
+    private String safeSuapResponseRoute(String headers) {
+        String finalPath = headerValue(headers, "X-SUAP-Final-Path");
+        if (!finalPath.startsWith("/") || finalPath.startsWith("//")) {
+            return "unknown";
+        }
+        return safeSuapRoute("https://suap.ifal.edu.br" + finalPath);
+    }
+
+    private Throwable rootCause(Throwable error) {
+        Throwable current = error;
+        for (int depth = 0; depth < 8; depth++) {
+            Throwable cause = current.getCause();
+            if (cause == null || cause == current) {
+                break;
+            }
+            current = cause;
+        }
+        return current;
+    }
+
+    private String safeSuapErrorType(Throwable error) {
+        if (error instanceof java.net.SocketTimeoutException) {
+            return "timeout";
+        }
+        if (error instanceof java.net.UnknownHostException) {
+            return "dns";
+        }
+        if (error instanceof javax.net.ssl.SSLException) {
+            return "tls";
+        }
+        if (error instanceof java.net.ConnectException) {
+            return "connection";
+        }
+        if (error instanceof java.io.IOException) {
+            return "io";
+        }
+        return "request";
     }
 
     private boolean isAllowedSuapWebViewUrl(String value) {

@@ -92,8 +92,9 @@ class AndroidAdapterPatchTests(unittest.TestCase):
 
     def test_prd_documents_the_legacy_suap_login_and_redacted_diagnostics(self):
         prd = (ROOT / "docs/PRD-RUST-MAKEPAD.md").read_text(encoding="utf-8")
-        self.assertIn("campos reais da página oficial", prd)
-        self.assertIn("CAPTCHA continua interativo", prd)
+        self.assertIn("GET de `/accounts/login/`", prd)
+        self.assertIn("lê o CSRF e envia o POST URL-encoded", prd)
+        self.assertIn("abre o WebView para a pessoa concluir verificações", prd)
         self.assertIn("Senha, matrícula, cookies, tokens e HTML não são gravados", prd)
         self.assertIn("parsers de perfil e boletim", prd)
 
@@ -113,12 +114,25 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         login = source.split("    fn begin_saved_login(", 1)[1].split(
             "    fn request_profile_data(", 1
         )[0]
-        self.assertIn('"suap-native://open-login".to_owned()', login)
-        self.assertIn("request.set_body(body);", login)
-        self.assertIn("secret.fill(0);", login)
-        self.assertIn("self.suap_webview_login_pending = true;", login)
-        self.assertNotIn("LoginFlow::begin", login)
-        self.assertNotIn("send_auth_request", login)
+        send_auth = source.split("    fn send_auth_request(", 1)[1].split(
+            "    fn open_official_login(", 1
+        )[0]
+        auth_response = source.split("    fn handle_auth_response(", 1)[1].split(
+            "    fn handle_bulletin_response(", 1
+        )[0]
+        self.assertIn("LoginFlow::begin", login)
+        self.assertIn("self.send_auth_request(cx, request)", login)
+        self.assertNotIn('"suap-native://open-login".to_owned()', login)
+        self.assertIn("AuthMethod::Get => HttpMethod::GET", send_auth)
+        self.assertIn("AuthMethod::Post => HttpMethod::POST", send_auth)
+        self.assertIn("login_http_get_started", send_auth)
+        self.assertIn("login_http_post_started", send_auth)
+        self.assertIn("login_http_get_response", auth_response)
+        self.assertIn("login_csrf_accepted", auth_response)
+        self.assertIn("login_http_post_response", auth_response)
+        self.assertIn("login_http_authenticated", auth_response)
+        self.assertIn("auth_error_diagnostic", auth_response)
+        self.assertIn("self.suap_webview_login_pending = true;", source)
         self.assertIn("|| self.suap_webview_login_pending", source)
         self.assertIn("fn record_suap_diagnostic", source)
         self.assertIn('record_suap_diagnostic(cx, "profile_parse_failed")', source)
@@ -165,6 +179,15 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertIn('"native_submit"', patched)
         self.assertIn("+ submitMethod);", patched)
         self.assertIn("stage=http_complete", patched)
+        self.assertIn('final_route=" + safeSuapResponseRoute(response.getHeaders())', patched)
+        self.assertIn("safeSuapErrorType(cause)", patched)
+        self.assertIn('String safeMethod = "POST".equalsIgnoreCase(method) ? "POST" : "GET";', patched)
+        self.assertIn('" method=" + safeMethod + " error_type="', patched)
+        self.assertIn("error_type=", patched)
+        self.assertIn('return "timeout";', patched)
+        self.assertIn('return "dns";', patched)
+        self.assertIn('return "tls";', patched)
+        self.assertIn('return "connection";', patched)
         self.assertIn('"suap-native://diagnostic/"', patched)
         self.assertIn("isAllowedSuapDiagnosticStage(stage)", patched)
         self.assertIn("stage=credential_store_complete action=", patched)
@@ -181,6 +204,10 @@ class AndroidAdapterPatchTests(unittest.TestCase):
                 "bulletin_parse_subject_name_missing",
             }
         )
+        auth_error_mapper = source.split("fn auth_error_diagnostic(", 1)[1].split(
+            "#[derive(Clone, Copy)]", 1
+        )[0]
+        rust_stages.update(re.findall(r'=> "([a-z0-9_]+)"', auth_error_mapper))
         allowlist = patched.split("private boolean isAllowedSuapDiagnosticStage", 1)[1].split(
             "private boolean isSuapDiagnosticRequest", 1
         )[0]
@@ -258,6 +285,19 @@ class AndroidAdapterPatchTests(unittest.TestCase):
             "saved_credentials_read_started",
             "saved_credentials_read_complete",
             "saved_login_started",
+            "login_failed_invalid_saved_username",
+            "login_http_get_started",
+            "login_http_get_response",
+            "login_http_get_failed",
+            "login_csrf_accepted",
+            "login_csrf_missing",
+            "login_http_post_started",
+            "login_http_post_response",
+            "login_http_post_failed",
+            "login_http_authenticated",
+            "login_response_ignored",
+            "login_failed_invalid_credentials",
+            "login_failed_verification_required",
             "webview_login_confirmed",
             "webview_credentials_rejected",
             "profile_request_started",
