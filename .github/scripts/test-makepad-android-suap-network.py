@@ -184,17 +184,20 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         )[0]
         self.assertIn("if self.sigaa_credential_status_pending", login_action)
 
-    def test_sigaa_save_response_keeps_the_save_button_visible(self):
+    def test_sigaa_save_response_clears_password_without_restoring_widget_state(self):
         source = (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8")
         save_response = source.split(
             "} else if request_id == LiveId(SIGAA_CREDENTIAL_SAVE_REQUEST_ID) {", 1
         )[1].split(
             "} else if request_id == LiveId(SIGAA_CREDENTIAL_LOGIN_LOAD_REQUEST_ID) {", 1
         )[0]
+        normalized_response = " ".join(save_response.split())
         self.assertIn(
-            ".widget(id!(profile_sigaa_save_button)) .set_visible(cx, true)",
-            " ".join(save_response.split()),
+            '.text_input(id!(profile_sigaa_password_input)) .set_text(cx, "");',
+            normalized_response,
         )
+        self.assertNotIn("restore_state", save_response)
+        self.assertNotIn("set_visible", save_response)
 
     def test_sigaa_saved_login_is_quoted_and_rejection_is_distinguished_from_cancel(self):
         with tempfile.TemporaryDirectory() as temporary:
