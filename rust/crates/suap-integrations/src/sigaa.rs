@@ -10,8 +10,7 @@ use suap_domain::MealOption;
 
 pub const SIGAA_ORIGIN: &str = "https://sigaa.ifal.edu.br";
 pub const SIGAA_LOGIN_URL: &str = "https://sigaa.ifal.edu.br/sigaa/verTelaLogin.do";
-pub const SIGAA_CERTIFICATE_PATH: &str =
-    "/sigaa/tecnico/registro_atividade_pratica_profissional";
+pub const SIGAA_CERTIFICATE_PATH: &str = "/sigaa/tecnico/registro_atividade_pratica_profissional";
 
 #[derive(Clone, Eq, PartialEq)]
 pub struct CertificateActivityOption {
@@ -45,7 +44,9 @@ impl fmt::Display for SigaaCertificateParseError {
             Self::FormNotFound => "SIGAA certificate form was not recognized",
             Self::InvalidAction => "SIGAA certificate form action is invalid",
             Self::InvalidViewState => "SIGAA certificate form state is missing or invalid",
-            Self::InvalidActivityOption => "SIGAA certificate form contains an invalid activity option",
+            Self::InvalidActivityOption => {
+                "SIGAA certificate form contains an invalid activity option"
+            }
         })
     }
 }
@@ -76,9 +77,7 @@ pub fn parse_certificate_form(
         .and_then(|input| input.value().attr("value"))
         .map(str::trim)
         .filter(|value| {
-            !value.is_empty()
-                && value.len() <= 8192
-                && !value.chars().any(char::is_control)
+            !value.is_empty() && value.len() <= 8192 && !value.chars().any(char::is_control)
         })
         .ok_or(SigaaCertificateParseError::InvalidViewState)?
         .to_owned();
@@ -131,9 +130,7 @@ pub fn parse_certificate_form(
     })
 }
 
-fn certificate_action_url(
-    form: ElementRef<'_>,
-) -> Result<String, SigaaCertificateParseError> {
+fn certificate_action_url(form: ElementRef<'_>) -> Result<String, SigaaCertificateParseError> {
     let action = form.value().attr("action").unwrap_or_default().trim();
     if action.is_empty() {
         return Ok(format!("{SIGAA_ORIGIN}{SIGAA_CERTIFICATE_PATH}/form.jsf"));
@@ -404,8 +401,7 @@ mod tests {
     use super::*;
 
     const MEAL_FIXTURE: &str = include_str!("../tests/fixtures/sigaa_meals.html");
-    const CERTIFICATE_FIXTURE: &str =
-        include_str!("../tests/fixtures/sigaa_certificate_form.html");
+    const CERTIFICATE_FIXTURE: &str = include_str!("../tests/fixtures/sigaa_certificate_form.html");
 
     #[test]
     fn accepts_only_https_on_the_exact_sigaa_origin() {
@@ -539,7 +535,8 @@ mod tests {
 
     #[test]
     fn rejects_login_pages_and_official_host_escape_for_certificate_forms() {
-        let login = "<form><input name='user.login'><input type='password' name='user.senha'></form>";
+        let login =
+            "<form><input name='user.login'><input type='password' name='user.senha'></form>";
         assert!(matches!(
             parse_certificate_form(login),
             Err(SigaaCertificateParseError::LoginRequired)
