@@ -354,16 +354,42 @@ live_design! {
                         }
                         <Label> { text: "Disciplinas" draw_text: { color: #x142f4f text_style: { font_size: 16 } } }
                         <SurfaceCard> {
-                            subject_1_name = <Label> { text: "—" draw_text: { color: #x142f4f text_style: { font_size: 14 } } }
+                            <View> {
+                                width: Fill
+                                height: Fit
+                                flow: Right
+                                align: { y: 0.5 }
+                                subject_1_name = <Label> { width: Fill text: "—" draw_text: { color: #x142f4f text_style: { font_size: 14 } } }
+                                subject_1_favorite_button = <QuickAction> { width: 88 height: 48 text: "Favoritar" }
+                            }
                             subject_1_summary = <Label> { text: "Prévia de demonstração" draw_text: { color: #x5d6b7a text_style: { font_size: 12 } } }
                         }
                         <SurfaceCard> {
-                            subject_2_name = <Label> { text: "—" draw_text: { color: #x142f4f text_style: { font_size: 14 } } }
+                            <View> {
+                                width: Fill
+                                height: Fit
+                                flow: Right
+                                align: { y: 0.5 }
+                                subject_2_name = <Label> { width: Fill text: "—" draw_text: { color: #x142f4f text_style: { font_size: 14 } } }
+                                subject_2_favorite_button = <QuickAction> { width: 88 height: 48 text: "Favoritar" }
+                            }
                             subject_2_summary = <Label> { text: "Prévia de demonstração" draw_text: { color: #x5d6b7a text_style: { font_size: 12 } } }
                         }
                         <SurfaceCard> {
-                            subject_3_name = <Label> { text: "—" draw_text: { color: #x142f4f text_style: { font_size: 14 } } }
+                            <View> {
+                                width: Fill
+                                height: Fit
+                                flow: Right
+                                align: { y: 0.5 }
+                                subject_3_name = <Label> { width: Fill text: "—" draw_text: { color: #x142f4f text_style: { font_size: 14 } } }
+                                subject_3_favorite_button = <QuickAction> { width: 88 height: 48 text: "Favoritar" }
+                            }
                             subject_3_summary = <Label> { text: "Prévia de demonstração" draw_text: { color: #x5d6b7a text_style: { font_size: 12 } } }
+                        }
+                        bulletin_remaining_subjects = <Label> {
+                            width: Fill
+                            text: ""
+                            draw_text: { color: #x5d6b7a text_style: { font_size: 12 } }
                         }
                             <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x718096 text_style: { font_size: 10 } } }
                     }
@@ -809,6 +835,7 @@ const SUAP_ORIGIN: &str = "https://suap.ifal.edu.br";
 enum CacheCommand {
     LoadSubjects(CacheScope),
     SaveSubjects(CacheScope, Vec<Subject>, i64),
+    SetFavorite(CacheScope, String, bool),
     LoadSchedule(CacheScope),
     SaveSchedule(CacheScope, Vec<ScheduleEntry>, Vec<DiaryEntry>, i64),
     LoadNotices(CacheScope),
@@ -875,6 +902,12 @@ fn start_cache_worker(path: String, events: ToUISender<CacheEvent>) -> Sender<Ca
                 CacheCommand::SaveSubjects(scope, subjects, at_ms) => CacheEvent::Saved {
                     module: "bulletin",
                     success: store.sync_subjects(&scope, &subjects, at_ms).is_ok(),
+                },
+                CacheCommand::SetFavorite(scope, subject_id, is_favorite) => CacheEvent::Saved {
+                    module: "favorite",
+                    success: store
+                        .set_favorite(&scope, &subject_id, is_favorite)
+                        .unwrap_or(false),
                 },
                 CacheCommand::LoadSchedule(scope) => {
                     let has_cache = store
@@ -1078,6 +1111,49 @@ fn academic_events_content(events: &[AcademicEvent]) -> String {
         .join("\n\n")
 }
 
+fn remaining_subjects_content(subjects: &[Subject]) -> String {
+    subjects
+        .iter()
+        .skip(3)
+        .map(|subject| {
+            let grades = subject
+                .grades
+                .iter()
+                .enumerate()
+                .filter_map(|(index, grade)| {
+                    grade
+                        .as_ref()
+                        .map(|grade| format!("{}ª: {grade}", index + 1))
+                })
+                .collect::<Vec<_>>()
+                .join("  ·  ");
+            let absences = subject
+                .absences
+                .as_deref()
+                .map(|value| format!("{value} faltas"))
+                .unwrap_or_default();
+            let status = if subject.is_favorite { "★  " } else { "" };
+            let detail = [grades, absences]
+                .into_iter()
+                .filter(|value| !value.is_empty())
+                .collect::<Vec<_>>()
+                .join("  ·  ");
+            if detail.is_empty() {
+                format!("{status}{}", subject.name)
+            } else {
+                format!("{status}{}\n{detail}", subject.name)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+fn toggle_subject_favorite(subjects: &mut [Subject], index: usize) -> Option<(String, bool)> {
+    let subject = subjects.get_mut(index)?;
+    subject.is_favorite = !subject.is_favorite;
+    Some((subject.id.clone(), subject.is_favorite))
+}
+
 fn scoped_request_id(base: u64, generation: u64) -> LiveId {
     LiveId(base.wrapping_add(generation.wrapping_mul(1 << 16)))
 }
@@ -1085,8 +1161,8 @@ fn scoped_request_id(base: u64, generation: u64) -> LiveId {
 #[cfg(test)]
 mod mobile_content_tests {
     use super::{
-        academic_events_content, evaluations_content, notices_content, schedule_content,
-        scoped_request_id, utc_year_from_days,
+        academic_events_content, evaluations_content, notices_content, remaining_subjects_content,
+        schedule_content, scoped_request_id, toggle_subject_favorite, utc_year_from_days,
     };
     use suap_domain::{AcademicEvent, DiaryEntry, EvaluationEntry, Notice, ScheduleEntry};
 
@@ -1178,6 +1254,37 @@ mod mobile_content_tests {
         let rendered = academic_events_content(&[event]);
         assert!(rendered.contains("09/02/2026"));
         assert!(rendered.contains("Início do semestre letivo"));
+    }
+
+    #[test]
+    fn bulletin_renders_subjects_beyond_the_three_summary_cards() {
+        let subjects = (1..=5)
+            .map(|number| Subject {
+                name: format!("Disciplina {number}"),
+                grades: [Some("8,0".into()), None, None, None],
+                absences: Some("2".into()),
+                ..Subject::default()
+            })
+            .collect::<Vec<_>>();
+        let rendered = remaining_subjects_content(&subjects);
+        assert!(rendered.contains("Disciplina 4"));
+        assert!(rendered.contains("1ª: 8,0"));
+        assert!(!rendered.contains("Disciplina 2"));
+    }
+
+    #[test]
+    fn favorite_toggle_updates_one_subject_and_ignores_unknown_indexes() {
+        let mut subjects = vec![Subject {
+            id: "programming".into(),
+            is_favorite: false,
+            ..Subject::default()
+        }];
+        assert_eq!(
+            toggle_subject_favorite(&mut subjects, 0),
+            Some(("programming".into(), true))
+        );
+        assert!(subjects[0].is_favorite);
+        assert_eq!(toggle_subject_favorite(&mut subjects, 1), None);
     }
 }
 
@@ -1280,6 +1387,8 @@ pub struct App {
     cache_scope: Option<CacheScope>,
     #[rust]
     account_generation: u64,
+    #[rust]
+    subject_entries: Vec<Subject>,
     #[rust]
     schedule_entries: Vec<ScheduleEntry>,
     #[rust]
@@ -2698,8 +2807,14 @@ impl App {
         }
     }
 
-    fn apply_subjects(&mut self, cx: &mut Cx, subjects: &[suap_domain::Subject]) {
-        let statistics = suap_domain::calculate_statistics(subjects, None, None, None, None);
+    fn apply_subjects(&mut self, cx: &mut Cx, incoming: &[suap_domain::Subject]) {
+        let subjects = if incoming.is_empty() {
+            Vec::new()
+        } else {
+            suap_domain::merge_subjects(&self.subject_entries, incoming)
+        };
+        self.subject_entries = subjects.clone();
+        let statistics = suap_domain::calculate_statistics(&subjects, None, None, None, None);
         let overall = statistics
             .overall_average
             .map(|value| suap_domain::format_grade(Some(value)))
@@ -2723,6 +2838,23 @@ impl App {
         ];
 
         for index in 0..3 {
+            let is_favorite = subjects
+                .get(index)
+                .is_some_and(|subject| subject.is_favorite);
+            self.ui
+                .widget(match index {
+                    0 => id!(subject_1_favorite_button),
+                    1 => id!(subject_2_favorite_button),
+                    _ => id!(subject_3_favorite_button),
+                })
+                .set_text(
+                    cx,
+                    if is_favorite {
+                        "Favoritada"
+                    } else {
+                        "Favoritar"
+                    },
+                );
             if let Some(subject) = subjects.get(index) {
                 name_widgets[index].set_text(cx, &subject.name);
                 let average = statistics.subjects[index]
@@ -2738,6 +2870,46 @@ impl App {
                 summary_widgets[index].set_text(cx, "");
             }
         }
+        let remaining_subjects = remaining_subjects_content(&subjects);
+        self.ui
+            .widget(id!(bulletin_remaining_subjects))
+            .set_text(cx, &remaining_subjects);
+    }
+
+    fn toggle_favorite(&mut self, cx: &mut Cx, index: usize) {
+        let Some((subject_id, is_favorite)) =
+            toggle_subject_favorite(&mut self.subject_entries, index)
+        else {
+            return;
+        };
+        let button = match index {
+            0 => id!(subject_1_favorite_button),
+            1 => id!(subject_2_favorite_button),
+            _ => id!(subject_3_favorite_button),
+        };
+        self.ui.widget(button).set_text(
+            cx,
+            if is_favorite {
+                "Favoritada"
+            } else {
+                "Favoritar"
+            },
+        );
+        if let (Some(sender), Some(scope)) = (&self.cache_sender, &self.cache_scope) {
+            let _ = sender.send(CacheCommand::SetFavorite(
+                scope.clone(),
+                subject_id,
+                is_favorite,
+            ));
+        }
+        self.set_profile_status(
+            cx,
+            if is_favorite {
+                "Disciplina adicionada aos favoritos."
+            } else {
+                "Disciplina removida dos favoritos."
+            },
+        );
     }
 
     fn handle_touch_scroll(&mut self, cx: &mut Cx, event: &Event) {
@@ -2835,6 +3007,18 @@ impl MatchEvent for App {
             .ui
             .button(id!(academic_calendar_refresh_button))
             .clicked(actions);
+        let favorite_first_clicked = self
+            .ui
+            .button(id!(subject_1_favorite_button))
+            .clicked(actions);
+        let favorite_second_clicked = self
+            .ui
+            .button(id!(subject_2_favorite_button))
+            .clicked(actions);
+        let favorite_third_clicked = self
+            .ui
+            .button(id!(subject_3_favorite_button))
+            .clicked(actions);
         if refresh_schedule_clicked {
             self.manual_refresh(cx, Some(SyncModule::Schedule));
         }
@@ -2846,6 +3030,15 @@ impl MatchEvent for App {
         }
         if refresh_academic_calendar_clicked {
             self.manual_refresh_academic_calendar(cx);
+        }
+        if favorite_first_clicked {
+            self.toggle_favorite(cx, 0);
+        }
+        if favorite_second_clicked {
+            self.toggle_favorite(cx, 1);
+        }
+        if favorite_third_clicked {
+            self.toggle_favorite(cx, 2);
         }
         if let Some(username) = self
             .ui
