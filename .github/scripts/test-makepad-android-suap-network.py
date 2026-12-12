@@ -121,6 +121,53 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertIn("Arrays.fill(path, (byte) 0)", path_handler)
         self.assertLess(patched.index('if ("suap-native://storage/path"'), patched.index("new MakepadNetwork()"))
 
+    def test_document_download_is_scoped_validated_and_saved_to_downloads(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            activity = root / "tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java"
+            activity.parent.mkdir(parents=True)
+            activity.write_text(ACTIVITY_STUB, encoding="utf-8")
+
+            PATCH.patch_activity(root)
+            patched = activity.read_text(encoding="utf-8")
+
+        self.assertIn('"suap-native://documents/download".equals(url)', patched)
+        self.assertIn('"https".equalsIgnoreCase(url.getProtocol())', patched)
+        self.assertIn('"suap.ifal.edu.br".equalsIgnoreCase(url.getHost())', patched)
+        self.assertIn("MediaStore.Downloads.EXTERNAL_CONTENT_URI", patched)
+        self.assertIn('Environment.DIRECTORY_DOWNLOADS + "/SUAP"', patched)
+        self.assertIn("MediaStore.MediaColumns.IS_PENDING", patched)
+        self.assertIn("fileBytes.length > 52428800", patched)
+        self.assertIn("hasPdfHeader(fileBytes)", patched)
+        self.assertIn("Intent.ACTION_VIEW", patched)
+        self.assertIn("safe.lastIndexOf('\\\\')", patched)
+        self.assertNotIn("Log.", patched[patched.index("handleSuapDocumentDownloadRequest"):])
+
+        rust_source = (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8")
+        helper = rust_source.split("fn suap_document_download_payload(", 1)[1].split(
+            "\nfn subject_classes_content", 1
+        )[0]
+        self.assertIn("is_official_suap_url(url)", helper)
+        self.assertIn(r"url.contains(['\r', '\n', '\0'])", helper)
+        self.assertIn("payload.push(0)", helper)
+
+    def test_webview_stays_open_until_login_is_explicitly_completed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            activity = root / "tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java"
+            activity.parent.mkdir(parents=True)
+            activity.write_text(ACTIVITY_STUB, encoding="utf-8")
+
+            PATCH.patch_activity(root)
+            patched = activity.read_text(encoding="utf-8")
+
+        self.assertIn("completeSuapLogin(suapLoginAuthenticated)", patched)
+        self.assertIn("accounts/logout", patched)
+        self.assertIn("form[action*", patched)
+        self.assertIn('title.setText("Sessão SUAP reconhecida")', patched)
+        self.assertIn('close.setText("Concluir")', patched)
+        self.assertNotIn("completeSuapLogin(true);", patched)
+
 
 if __name__ == "__main__":
     unittest.main()

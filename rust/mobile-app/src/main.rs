@@ -456,6 +456,15 @@ live_design! {
                                 draw_text: { color: #x142f4f text_style: { font_size: 12 } }
                             }
                         }
+                        <View> {
+                            width: Fill
+                            height: Fit
+                            flow: Right
+                            spacing: 8
+                            subject_material_previous_button = <QuickAction> { text: "Anterior" width: 88 height: 42 }
+                            subject_material_next_button = <QuickAction> { text: "Próximo" width: 88 height: 42 }
+                            subject_material_download_button = <PrimaryAction> { text: "Baixar arquivo" width: Fill height: 42 }
+                        }
                         <SurfaceCard> {
                             subject_classes_content = <Label> {
                                 text: "Nenhum registro de aula salvo para esta disciplina."
@@ -968,6 +977,7 @@ const SUAP_ACADEMIC_CALENDAR_REQUEST_ID: u64 = 0x5355_4150_000c;
 const SUAP_NOTICE_DETAIL_REQUEST_ID: u64 = 0x5355_4150_000d;
 const SUAP_SUBJECT_MATERIALS_REQUEST_ID: u64 = 0x5355_4150_000e;
 const SUAP_SUBJECT_CLASSES_REQUEST_ID: u64 = 0x5355_4150_000f;
+const SUAP_DOCUMENT_DOWNLOAD_REQUEST_ID: u64 = 0x5355_4150_0010;
 const SUAP_ORIGIN: &str = "https://suap.ifal.edu.br";
 
 enum CacheCommand {
@@ -1361,22 +1371,60 @@ fn notices_content(notices: &[Notice]) -> String {
         .join("\n\n")
 }
 
-fn subject_materials_content(materials: &[SubjectMaterial]) -> String {
+fn subject_materials_content(materials: &[SubjectMaterial], selected_index: usize) -> String {
     if materials.is_empty() {
         return "Nenhum material salvo para esta disciplina.".to_owned();
     }
-    materials
-        .iter()
-        .map(|material| {
-            let date = if material.date.is_empty() {
-                String::new()
-            } else {
-                format!("\n{}", material.date)
-            };
-            format!("{}{}\n{}", material.title, date, material.url)
-        })
-        .collect::<Vec<_>>()
-        .join("\n\n")
+    let index = selected_index.min(materials.len() - 1);
+    let material = &materials[index];
+    let date = if material.date.is_empty() {
+        String::new()
+    } else {
+        format!("\n{}", material.date)
+    };
+    format!(
+        "Material {} de {}\n{}{}\n{}",
+        index + 1,
+        materials.len(),
+        material.title,
+        date,
+        material.url
+    )
+}
+
+fn step_material_index(current: usize, length: usize, direction: i8) -> usize {
+    if length == 0 {
+        return 0;
+    }
+    let current = current.min(length - 1);
+    if direction < 0 {
+        if current == 0 { length - 1 } else { current - 1 }
+    } else {
+        (current + 1) % length
+    }
+}
+
+fn suap_document_download_payload(url: &str, title: &str) -> Option<Vec<u8>> {
+    if !suap_integrations::auth::is_official_suap_url(url)
+        || url.contains(['\r', '\n', '\0'])
+        || title.contains(['\r', '\n', '\0'])
+    {
+        return None;
+    }
+    let path = url.strip_prefix("https://suap.ifal.edu.br")?;
+    if !path.starts_with('/') || path.starts_with("//") || path.starts_with("/accounts/login") {
+        return None;
+    }
+    let name = title.trim();
+    let name = if name.is_empty() { "arquivo-suap" } else { name };
+    if name.len() > 240 {
+        return None;
+    }
+    let mut payload = Vec::with_capacity(url.len() + name.len() + 1);
+    payload.extend_from_slice(url.as_bytes());
+    payload.push(0);
+    payload.extend_from_slice(name.as_bytes());
+    Some(payload)
 }
 
 fn subject_classes_content(classes: &[SubjectClassEntry]) -> String {
@@ -1735,6 +1783,7 @@ mod mobile_content_tests {
         latest_openable_notice, notice_detail_content, notices_content, remaining_subjects_content,
         schedule_content, scoped_request_id, step_openable_notice, subject_classes_content,
         subject_classes_request_url, subject_materials_content, subject_materials_request_url,
+        step_material_index, suap_document_download_payload,
         teacher_contacts_content, toggle_subject_favorite, utc_year_from_days, BulletinMetrics,
     };
     use suap_domain::{
@@ -1815,16 +1864,34 @@ mod mobile_content_tests {
     #[test]
     fn subject_materials_show_empty_and_saved_states() {
         assert_eq!(
-            subject_materials_content(&[]),
+            subject_materials_content(&[], 0),
             "Nenhum material salvo para esta disciplina."
         );
         let rendered = subject_materials_content(&[SubjectMaterial {
             title: "Apostila".into(),
             url: "https://suap.ifal.edu.br/media/apostila.pdf".into(),
             date: "10/12/2026".into(),
-        }]);
+        }], 0);
         assert!(rendered.contains("Apostila\n10/12/2026"));
         assert!(rendered.contains("https://suap.ifal.edu.br/media/apostila.pdf"));
+    }
+
+    #[test]
+    fn material_selection_wraps_and_download_payload_is_origin_scoped() {
+        assert_eq!(step_material_index(0, 3, -1), 2);
+        assert_eq!(step_material_index(2, 3, 1), 0);
+        assert_eq!(step_material_index(0, 0, 1), 0);
+        assert_eq!(
+            suap_document_download_payload(
+                "https://suap.ifal.edu.br/media/aula.pdf",
+                "Aula 1.pdf"
+            ),
+            Some(b"https://suap.ifal.edu.br/media/aula.pdf\0Aula 1.pdf".to_vec())
+        );
+        assert!(suap_document_download_payload("http://suap.ifal.edu.br/aula.pdf", "aula.pdf").is_none());
+        assert!(suap_document_download_payload("https://suap.ifal.edu.br.evil.test/aula.pdf", "aula.pdf").is_none());
+        assert!(suap_document_download_payload("https://suap.ifal.edu.br/accounts/login/", "aula.pdf").is_none());
+        assert!(suap_document_download_payload("https://suap.ifal.edu.br/aula.pdf\nX-Header: 1", "aula.pdf").is_none());
     }
 
     #[test]
@@ -2232,6 +2299,8 @@ pub struct App {
     #[rust]
     subject_materials: Vec<SubjectMaterial>,
     #[rust]
+    selected_material_index: usize,
+    #[rust]
     subject_classes: Vec<SubjectClassEntry>,
     #[rust]
     subject_materials_request_pending: bool,
@@ -2241,6 +2310,12 @@ pub struct App {
     subject_materials_request_serial: u64,
     #[rust]
     subject_materials_request_id: u64,
+    #[rust]
+    subject_download_request_pending: bool,
+    #[rust]
+    subject_download_request_serial: u64,
+    #[rust]
+    subject_download_request_id: u64,
     #[rust]
     subject_classes_request_pending: bool,
     #[rust]
@@ -2482,6 +2557,8 @@ impl App {
         self.notice_detail_request_pending = false;
         self.subject_materials_request_pending = false;
         self.subject_materials_request_id = 0;
+        self.subject_download_request_pending = false;
+        self.subject_download_request_id = 0;
         self.subject_classes_request_pending = false;
         self.subject_classes_request_id = 0;
         self.evaluations_request_pending = false;
@@ -2507,6 +2584,7 @@ impl App {
             self.teacher_contacts.clear();
             self.selected_material_subject = None;
             self.subject_materials.clear();
+            self.selected_material_index = 0;
             self.subject_classes.clear();
             self.subject_materials_page_open = false;
             self.subject_materials_network_loaded = false;
@@ -2648,7 +2726,13 @@ impl App {
             .set_text(cx, &title);
         self.ui
             .widget(id!(subject_materials_content))
-            .set_text(cx, &subject_materials_content(&self.subject_materials));
+            .set_text(
+                cx,
+                &subject_materials_content(
+                    &self.subject_materials,
+                    self.selected_material_index,
+                ),
+            );
         self.ui
             .widget(id!(subject_classes_content))
             .set_text(cx, &subject_classes_content(&self.subject_classes));
@@ -2670,6 +2754,75 @@ impl App {
         self.render_subject_content_selection(cx);
     }
 
+    fn step_material_selection(&mut self, cx: &mut Cx, direction: i8) {
+        self.selected_material_index = step_material_index(
+            self.selected_material_index,
+            self.subject_materials.len(),
+            direction,
+        );
+        self.render_subject_materials(cx);
+    }
+
+    fn download_selected_material(&mut self, cx: &mut Cx) {
+        if self.subject_download_request_pending {
+            return;
+        }
+        if !self.profile_authenticated || !self.profile_session_confirmed {
+            self.ui.widget(id!(subject_materials_status)).set_text(
+                cx,
+                "Conecte ao SUAP no Perfil para baixar este material.",
+            );
+            return;
+        }
+        let Some(material) = self.subject_materials.get(self.selected_material_index) else {
+            self.ui.widget(id!(subject_materials_status)).set_text(
+                cx,
+                "Não há material selecionado para baixar.",
+            );
+            return;
+        };
+        let Some(payload) = suap_document_download_payload(&material.url, &material.title) else {
+            self.ui.widget(id!(subject_materials_status)).set_text(
+                cx,
+                "O link do arquivo não pertence a uma rota SUAP válida.",
+            );
+            return;
+        };
+        let mut request = HttpRequest::new(
+            "suap-native://documents/download".to_owned(),
+            HttpMethod::GET,
+        );
+        request.set_body(payload);
+        self.subject_download_request_pending = true;
+        self.subject_download_request_serial =
+            self.subject_download_request_serial.wrapping_add(1);
+        let request_id = scoped_request_id(
+            SUAP_DOCUMENT_DOWNLOAD_REQUEST_ID,
+            self.account_generation
+                .wrapping_add(self.subject_download_request_serial),
+        );
+        self.subject_download_request_id = request_id.0;
+        self.ui
+            .widget(id!(subject_materials_status))
+            .set_text(cx, "Baixando arquivo pelo SUAP…");
+        cx.http_request(request_id, request);
+    }
+
+    fn handle_subject_download_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
+        self.subject_download_request_pending = false;
+        let message = response
+            .get_string_body()
+            .unwrap_or_else(|| "O download terminou sem uma mensagem.".to_owned());
+        self.ui.widget(id!(subject_materials_status)).set_text(
+            cx,
+            if response.status_code == 200 {
+                &message
+            } else {
+                "Não foi possível baixar o arquivo; confira sua sessão e tente novamente."
+            },
+        );
+    }
+
     fn open_subject_materials(&mut self, cx: &mut Cx) {
         let Some(subject) = self
             .subject_entries
@@ -2683,6 +2836,9 @@ impl App {
         };
         self.selected_material_subject = Some(subject.clone());
         self.subject_materials.clear();
+        self.selected_material_index = 0;
+        self.subject_download_request_pending = false;
+        self.subject_download_request_id = 0;
         self.subject_classes.clear();
         self.subject_materials_request_pending = false;
         self.subject_materials_network_loaded = false;
@@ -2726,6 +2882,8 @@ impl App {
 
     fn close_subject_materials(&mut self, cx: &mut Cx) {
         self.subject_materials_page_open = false;
+        self.subject_download_request_pending = false;
+        self.subject_download_request_id = 0;
         self.subject_materials_request_pending = false;
         self.subject_materials_request_id = 0;
         self.subject_classes_request_pending = false;
@@ -2805,6 +2963,7 @@ impl App {
             Ok(materials) => {
                 self.subject_materials_network_loaded = true;
                 self.subject_materials = materials;
+                self.selected_material_index = 0;
                 self.render_subject_materials(cx);
                 self.ui.widget(id!(subject_materials_status)).set_text(
                     cx,
@@ -4190,6 +4349,8 @@ impl App {
                     self.handle_notices_response(cx, response);
                 } else if self.is_current_suap_request(request_id, SUAP_NOTICE_DETAIL_REQUEST_ID) {
                     self.handle_notice_detail_response(cx, response);
+                } else if request_id == LiveId(self.subject_download_request_id) {
+                    self.handle_subject_download_response(cx, response);
                 } else if request_id == LiveId(self.subject_materials_request_id) {
                     self.handle_subject_materials_response(cx, response);
                 } else if request_id == LiveId(self.subject_classes_request_id) {
@@ -4282,6 +4443,12 @@ impl App {
                     self.ui.widget(id!(notices_detail_content)).set_text(
                         cx,
                         "Não foi possível carregar o aviso. O resumo permanece disponível.",
+                    );
+                } else if request_id == LiveId(self.subject_download_request_id) {
+                    self.subject_download_request_pending = false;
+                    self.ui.widget(id!(subject_materials_status)).set_text(
+                        cx,
+                        "Falha de conexão. Tente baixar o material novamente.",
                     );
                 } else if request_id == LiveId(self.subject_materials_request_id) {
                     self.subject_materials_request_pending = false;
@@ -4672,6 +4839,18 @@ impl MatchEvent for App {
             .ui
             .button(id!(subject_materials_refresh_button))
             .clicked(actions);
+        let previous_material_clicked = self
+            .ui
+            .button(id!(subject_material_previous_button))
+            .clicked(actions);
+        let next_material_clicked = self
+            .ui
+            .button(id!(subject_material_next_button))
+            .clicked(actions);
+        let download_material_clicked = self
+            .ui
+            .button(id!(subject_material_download_button))
+            .clicked(actions);
         let refresh_evaluations_clicked = self
             .ui
             .button(id!(evaluations_refresh_button))
@@ -4728,6 +4907,15 @@ impl MatchEvent for App {
         if refresh_subject_materials_clicked {
             self.fetch_subject_materials(cx);
             self.fetch_subject_classes(cx);
+        }
+        if previous_material_clicked {
+            self.step_material_selection(cx, -1);
+        }
+        if next_material_clicked {
+            self.step_material_selection(cx, 1);
+        }
+        if download_material_clicked {
+            self.download_selected_material(cx);
         }
         if refresh_evaluations_clicked {
             self.manual_refresh_evaluations(cx);
