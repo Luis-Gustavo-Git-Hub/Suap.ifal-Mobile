@@ -1731,13 +1731,11 @@ fn scoped_request_id(base: u64, generation: u64) -> LiveId {
 mod mobile_content_tests {
     use super::{
         academic_events_content, bulletin_statistics_content, bulletin_statistics_details_content,
-        BulletinMetrics,
-        calendar_agenda_content,
-        evaluations_content, is_valid_teacher_email, latest_openable_notice, notice_detail_content,
-        notices_content, remaining_subjects_content, schedule_content, scoped_request_id,
-        step_openable_notice, subject_classes_content, subject_classes_request_url,
-        subject_materials_content, subject_materials_request_url, teacher_contacts_content,
-        toggle_subject_favorite, utc_year_from_days,
+        calendar_agenda_content, evaluations_content, is_valid_teacher_email,
+        latest_openable_notice, notice_detail_content, notices_content, remaining_subjects_content,
+        schedule_content, scoped_request_id, step_openable_notice, subject_classes_content,
+        subject_classes_request_url, subject_materials_content, subject_materials_request_url,
+        teacher_contacts_content, toggle_subject_favorite, utc_year_from_days, BulletinMetrics,
     };
     use suap_domain::{
         AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeAttachment, NoticeDetail,
@@ -4393,8 +4391,7 @@ impl App {
         let html = response.get_string_body().unwrap_or_default();
         match suap_integrations::bulletin::parse_subjects(&html) {
             Ok(subjects) => {
-                self.bulletin_metrics =
-                    suap_integrations::bulletin::parse_bulletin_metrics(&html);
+                self.bulletin_metrics = suap_integrations::bulletin::parse_bulletin_metrics(&html);
                 self.bulletin_metrics_network_loaded = true;
                 if let (Some(sender), Some(scope)) = (&self.cache_sender, &self.cache_scope) {
                     let _ = sender.send(CacheCommand::SaveBulletinMetrics(
@@ -4511,12 +4508,10 @@ impl App {
         self.ui
             .widget(id!(bulletin_statistics_summary))
             .set_text(cx, &bulletin_statistics_content(&statistics));
-        self.ui
-            .widget(id!(bulletin_statistics_details))
-            .set_text(
-                cx,
-                &bulletin_statistics_details_content(&statistics, &self.bulletin_metrics),
-            );
+        self.ui.widget(id!(bulletin_statistics_details)).set_text(
+            cx,
+            &bulletin_statistics_details_content(&statistics, &self.bulletin_metrics),
+        );
     }
 
     fn toggle_favorite(&mut self, cx: &mut Cx, index: usize) {
