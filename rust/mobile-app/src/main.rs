@@ -919,6 +919,7 @@ impl App {
     }
 
     fn save_credentials(&mut self, cx: &mut Cx) {
+        self.profile_scroll_pending = false;
         let username = self.login_username.trim().to_owned();
         if username.is_empty() || !username.chars().all(|character| character.is_ascii_digit()) {
             self.set_profile_status(cx, "Informe uma matrícula numérica.");
@@ -1088,6 +1089,7 @@ impl App {
             self.start_pending_profile_login(cx);
         } else if request_id == LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID) {
             self.credential_save_pending = false;
+            self.profile_scroll_pending = false;
             if response.status_code == 200 {
                 self.credentials_saved = true;
                 self.login_username = self.login_username.trim().to_owned();
@@ -1100,7 +1102,6 @@ impl App {
                     cx,
                     "Credenciais salvas com segurança. Role para baixo para conectar ao SUAP.",
                 );
-                self.start_pending_profile_login(cx);
             } else {
                 self.profile_scroll_pending = false;
                 self.login_password.clear();
@@ -1153,6 +1154,9 @@ impl App {
     }
 
     fn trigger_profile_login_on_scroll(&mut self, cx: &mut Cx, delta_y: f64) {
+        if self.credential_save_pending {
+            return;
+        }
         if !self.credentials_saved {
             if self.credential_status_pending || self.credential_save_pending {
                 self.profile_scroll_pending = true;
