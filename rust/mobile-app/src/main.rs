@@ -3214,11 +3214,11 @@ impl App {
     }
 
     fn download_selected_notice_attachment(&mut self, cx: &mut Cx) {
-        let Some(attachment) = self
-            .notice_detail
-            .as_ref()
-            .and_then(|detail| detail.attachments.get(self.selected_notice_attachment_index))
-        else {
+        let Some(attachment) = self.notice_detail.as_ref().and_then(|detail| {
+            detail
+                .attachments
+                .get(self.selected_notice_attachment_index)
+        }) else {
             self.ui
                 .widget(id!(notice_attachment_status))
                 .set_text(cx, "Este aviso não possui anexos para baixar.");
