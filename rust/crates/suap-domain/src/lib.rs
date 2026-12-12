@@ -272,6 +272,16 @@ pub struct AcademicEvent {
     pub end_date: String,
 }
 
+/// A date on which a student can register attendance at the IFAL cafeteria.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct MealOption {
+    pub id: String,
+    pub name: String,
+    pub date: String,
+    pub checked: bool,
+    pub disabled: bool,
+}
+
 /// Merges a refreshed bulletin with locally stored subject state.
 ///
 /// An empty response is treated as an invalid/unknown refresh and keeps the

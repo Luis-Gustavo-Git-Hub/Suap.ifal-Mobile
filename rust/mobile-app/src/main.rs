@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use suap_application::sync::SyncModule;
 use suap_domain::{
-    AcademicEvent, BulletinMetrics, DiaryEntry, EvaluationEntry, Notice, NoticeDetail,
+    AcademicEvent, BulletinMetrics, DiaryEntry, EvaluationEntry, MealOption, Notice, NoticeDetail,
     ScheduleEntry, Subject, SubjectClassEntry, SubjectMaterial, TeacherContact,
 };
 use suap_integrations::academic_calendar::{academic_calendar_path, parse_academic_calendar};
@@ -18,6 +18,7 @@ use suap_integrations::auth::{AuthMethod, AuthPage, AuthRequest, LoginFlow};
 use suap_integrations::evaluations::parse_evaluations;
 use suap_integrations::notices::{parse_notice_detail, parse_notices};
 use suap_integrations::schedule::parse_schedule;
+use suap_integrations::sigaa::{meal_confirmation_succeeded, parse_meal_options};
 use suap_integrations::student_profile::StudentProfile;
 use suap_storage::{CacheScope, SqliteSubjectStore};
 
@@ -927,6 +928,36 @@ live_design! {
                                     text: "Entrar no SIGAA oficial"
                                 }
                             }
+                            <SurfaceCard> {
+                                <Label> { text: "Refeitório" draw_text: { color: #x142f4f text_style: { font_size: 13 } } }
+                                <Label> {
+                                    text: "Carregue as datas do SIGAA, escolha os dias e confirme para enviar."
+                                    draw_text: { color: #x5d6b7a text_style: { font_size: 9 } }
+                                }
+                                sigaa_meal_status = <Label> {
+                                    text: "As marcações ainda não foram carregadas."
+                                    draw_text: { color: #x5d6b7a text_style: { font_size: 9 } }
+                                }
+                                sigaa_meals_load_button = <QuickAction> { text: "Carregar datas do refeitório" }
+                                sigaa_meal_option_0 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_1 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_2 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_3 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_4 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_5 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_6 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_7 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_8 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_9 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_10 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_11 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_12 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_13 = <QuickAction> { visible: false text: "" }
+                                sigaa_meals_confirm_button = <PrimaryAction> {
+                                    visible: false
+                                    text: "Confirmar marcações no SIGAA"
+                                }
+                            }
                         }
 
                         <View> {
@@ -1064,6 +1095,8 @@ const SIGAA_WEBVIEW_REQUEST_ID: u64 = 0x5349_4741_0001;
 const SIGAA_CREDENTIAL_SAVE_REQUEST_ID: u64 = 0x5349_4741_0002;
 const SIGAA_CREDENTIAL_STATUS_REQUEST_ID: u64 = 0x5349_4741_0003;
 const SIGAA_CREDENTIAL_LOGIN_LOAD_REQUEST_ID: u64 = 0x5349_4741_0004;
+const SIGAA_MEAL_CREDENTIAL_LOAD_REQUEST_ID: u64 = 0x5349_4741_0005;
+const SIGAA_MEALS_REQUEST_ID: u64 = 0x5349_4741_0006;
 const SUAP_ORIGIN: &str = "https://suap.ifal.edu.br";
 
 enum CacheCommand {
@@ -2658,6 +2691,16 @@ pub struct App {
     sigaa_credential_save_pending: bool,
     #[rust]
     sigaa_login_credential_load_pending: bool,
+    #[rust]
+    sigaa_meal_options: Vec<MealOption>,
+    #[rust]
+    sigaa_meal_options_current: bool,
+    #[rust]
+    sigaa_meal_credential_load_pending: bool,
+    #[rust]
+    sigaa_meal_request_pending: bool,
+    #[rust]
+    sigaa_meal_confirm_pending: bool,
     #[rust]
     cache_sender: Option<Sender<CacheCommand>>,
     #[rust]
@@ -4525,6 +4568,287 @@ impl App {
                 return;
             }
             self.start_official_sigaa_webview(cx, Some((username.to_owned(), password.to_owned())));
+        } else if request_id == LiveId(SIGAA_MEAL_CREDENTIAL_LOAD_REQUEST_ID) {
+            self.sigaa_meal_credential_load_pending = false;
+            if response.status_code != 200 {
+                self.sigaa_meal_confirm_pending = false;
+                self.sigaa_meal_options_current = false;
+                self.render_sigaa_meal_options(cx);
+                self.ui.widget(id!(sigaa_meal_status)).set_text(
+                    cx,
+                    "Não foi possível ler as credenciais SIGAA protegidas. Revise-as no Perfil.",
+                );
+                return;
+            }
+            let credentials = response.get_string_body().unwrap_or_default();
+            self.start_sigaa_meal_request(cx, credentials);
+        }
+    }
+
+    fn request_sigaa_meal_credentials(&mut self, cx: &mut Cx, confirm: bool) {
+        if self.sigaa_meal_request_pending || self.sigaa_meal_credential_load_pending {
+            return;
+        }
+        if self.sigaa_credential_status_pending {
+            self.ui.widget(id!(sigaa_meal_status)).set_text(
+                cx,
+                "Aguarde a verificação das credenciais SIGAA salvas no Perfil.",
+            );
+            return;
+        }
+        if !self.sigaa_credentials_saved {
+            self.ui.widget(id!(sigaa_meal_status)).set_text(
+                cx,
+                "Salve as credenciais SIGAA no Perfil antes de carregar o refeitório.",
+            );
+            return;
+        }
+        if confirm && (self.sigaa_meal_options.is_empty() || !self.sigaa_meal_options_current) {
+            self.ui
+                .widget(id!(sigaa_meal_status))
+                .set_text(cx, "Atualize as datas antes de confirmar.");
+            return;
+        }
+        self.sigaa_meal_confirm_pending = confirm;
+        self.sigaa_meal_credential_load_pending = true;
+        self.ui.widget(id!(sigaa_meal_status)).set_text(
+            cx,
+            if confirm {
+                "Preparando a confirmação protegida…"
+            } else {
+                "Conectando ao SIGAA para carregar as datas…"
+            },
+        );
+        let request = HttpRequest::new(
+            "sigaa-native://credentials/load".to_owned(),
+            HttpMethod::GET,
+        );
+        cx.http_request(LiveId(SIGAA_MEAL_CREDENTIAL_LOAD_REQUEST_ID), request);
+    }
+
+    fn start_sigaa_meal_request(&mut self, cx: &mut Cx, credentials: String) {
+        let Some((username, password)) = credentials.split_once('\0') else {
+            self.sigaa_meal_confirm_pending = false;
+            self.sigaa_meal_options_current = false;
+            self.render_sigaa_meal_options(cx);
+            self.ui.widget(id!(sigaa_meal_status)).set_text(
+                cx,
+                "As credenciais SIGAA salvas estão inválidas. Salve-as novamente no Perfil.",
+            );
+            return;
+        };
+        if username.trim().is_empty() || password.is_empty() || password.contains('\0') {
+            self.sigaa_meal_confirm_pending = false;
+            self.sigaa_meal_options_current = false;
+            self.render_sigaa_meal_options(cx);
+            self.ui.widget(id!(sigaa_meal_status)).set_text(
+                cx,
+                "As credenciais SIGAA salvas estão inválidas. Salve-as novamente no Perfil.",
+            );
+            return;
+        }
+        if self.sigaa_meal_confirm_pending
+            && self.sigaa_meal_options.iter().any(|option| {
+                !option
+                    .id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"_:-.".contains(&byte))
+            })
+        {
+            self.sigaa_meal_confirm_pending = false;
+            self.sigaa_meal_options_current = false;
+            self.render_sigaa_meal_options(cx);
+            self.ui.widget(id!(sigaa_meal_status)).set_text(
+                cx,
+                "O SIGAA retornou um identificador de data inválido. Atualize as opções.",
+            );
+            return;
+        }
+
+        let mut body = credentials.into_bytes();
+        let url = if self.sigaa_meal_confirm_pending {
+            body.push(0);
+            for option in &self.sigaa_meal_options {
+                body.extend_from_slice(option.id.as_bytes());
+                body.push(b'\t');
+                body.extend_from_slice(if option.checked {
+                    b"true".as_slice()
+                } else {
+                    b"false".as_slice()
+                });
+                body.push(b'\n');
+            }
+            "sigaa-native://confirm-meals"
+        } else {
+            "sigaa-native://open-meals"
+        };
+        if body.len() > 12_000 {
+            self.sigaa_meal_confirm_pending = false;
+            self.sigaa_meal_options_current = false;
+            self.render_sigaa_meal_options(cx);
+            self.ui.widget(id!(sigaa_meal_status)).set_text(
+                cx,
+                "A resposta do SIGAA excede o limite seguro. Atualize as opções.",
+            );
+            return;
+        }
+        let mut request = HttpRequest::new(url.to_owned(), HttpMethod::GET);
+        request.set_body(body);
+        self.sigaa_meal_request_pending = true;
+        self.ui.widget(id!(sigaa_meal_status)).set_text(
+            cx,
+            if self.sigaa_meal_confirm_pending {
+                "Enviando as datas escolhidas ao SIGAA…"
+            } else {
+                "Lendo as opções oficiais do refeitório…"
+            },
+        );
+        cx.http_request(LiveId(SIGAA_MEALS_REQUEST_ID), request);
+    }
+
+    fn render_sigaa_meal_options(&mut self, cx: &mut Cx) {
+        let buttons = [
+            id!(sigaa_meal_option_0),
+            id!(sigaa_meal_option_1),
+            id!(sigaa_meal_option_2),
+            id!(sigaa_meal_option_3),
+            id!(sigaa_meal_option_4),
+            id!(sigaa_meal_option_5),
+            id!(sigaa_meal_option_6),
+            id!(sigaa_meal_option_7),
+            id!(sigaa_meal_option_8),
+            id!(sigaa_meal_option_9),
+            id!(sigaa_meal_option_10),
+            id!(sigaa_meal_option_11),
+            id!(sigaa_meal_option_12),
+            id!(sigaa_meal_option_13),
+        ];
+        for (index, button_id) in buttons.into_iter().enumerate() {
+            let button = self.ui.widget(button_id);
+            if let Some(option) = self.sigaa_meal_options.get(index) {
+                let state = if option.checked { "✓" } else { "○" };
+                let availability = if option.disabled {
+                    " · indisponível"
+                } else {
+                    ""
+                };
+                button.set_text(cx, &format!("{state}  {}{availability}", option.date));
+                button.set_visible(cx, true);
+            } else {
+                button.set_visible(cx, false);
+                button.set_text(cx, "");
+            }
+        }
+        self.ui
+            .widget(id!(sigaa_meals_confirm_button))
+            .set_visible(
+                cx,
+                !self.sigaa_meal_options.is_empty() && self.sigaa_meal_options_current,
+            );
+    }
+
+    fn handle_sigaa_meals_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
+        self.sigaa_meal_request_pending = false;
+        let confirming = self.sigaa_meal_confirm_pending;
+        self.sigaa_meal_confirm_pending = false;
+        let html = response.get_string_body().unwrap_or_default();
+        if confirming {
+            if response.status_code == 200 && meal_confirmation_succeeded(&html) {
+                self.sigaa_meal_options.clear();
+                self.sigaa_meal_options_current = false;
+                self.render_sigaa_meal_options(cx);
+                self.ui.widget(id!(sigaa_meal_status)).set_text(
+                    cx,
+                    "O SIGAA confirmou as marcações. Você já pode atualizar as datas novamente.",
+                );
+            } else if response.status_code == 401 {
+                self.sigaa_meal_options_current = false;
+                self.render_sigaa_meal_options(cx);
+                self.ui.widget(id!(sigaa_meal_status)).set_text(
+                    cx,
+                    "O SIGAA recusou as credenciais. Revise-as no Perfil antes de tentar de novo.",
+                );
+            } else if response.status_code == 499 {
+                self.sigaa_meal_options_current = false;
+                self.render_sigaa_meal_options(cx);
+                self.ui.widget(id!(sigaa_meal_status)).set_text(
+                    cx,
+                    "A operação foi cancelada. Nenhuma confirmação foi registrada pelo app.",
+                );
+            } else {
+                self.sigaa_meal_options_current = false;
+                self.render_sigaa_meal_options(cx);
+                self.ui.widget(id!(sigaa_meal_status)).set_text(
+                    cx,
+                    "O SIGAA não mostrou uma confirmação explícita. Confira o portal antes de reenviar.",
+                );
+            }
+            return;
+        }
+        if response.status_code == 401 {
+            self.sigaa_meal_options_current = false;
+            self.render_sigaa_meal_options(cx);
+            self.ui.widget(id!(sigaa_meal_status)).set_text(
+                cx,
+                "O SIGAA recusou as credenciais salvas. Revise-as no Perfil.",
+            );
+            return;
+        }
+        if response.status_code == 499 {
+            self.sigaa_meal_options_current = false;
+            self.render_sigaa_meal_options(cx);
+            self.ui
+                .widget(id!(sigaa_meal_status))
+                .set_text(cx, "Conexão SIGAA cancelada.");
+            return;
+        }
+        if response.status_code != 200 {
+            self.sigaa_meal_options_current = false;
+            self.render_sigaa_meal_options(cx);
+            self.ui.widget(id!(sigaa_meal_status)).set_text(
+                cx,
+                "O SIGAA não retornou as datas. Atualize novamente antes de confirmar.",
+            );
+            return;
+        }
+        match parse_meal_options(&html) {
+            Ok(options) if options.len() <= 14 => {
+                self.sigaa_meal_options = options;
+                self.sigaa_meal_options_current = true;
+                self.render_sigaa_meal_options(cx);
+                self.ui.widget(id!(sigaa_meal_status)).set_text(
+                    cx,
+                    if self.sigaa_meal_options.is_empty() {
+                        "Não há datas disponíveis para marcar no momento."
+                    } else {
+                        "Toque nas datas para alterar a seleção. O envio só ocorre após confirmar."
+                    },
+                );
+            }
+            Ok(_) => {
+                self.sigaa_meal_options_current = false;
+                self.render_sigaa_meal_options(cx);
+                self.ui.widget(id!(sigaa_meal_status)).set_text(
+                    cx,
+                    "O SIGAA retornou mais de 14 datas; atualize o app antes de confirmar opções incompletas.",
+                );
+            }
+            Err(suap_integrations::sigaa::SigaaMealParseError::LoginRequired) => {
+                self.sigaa_meal_options_current = false;
+                self.render_sigaa_meal_options(cx);
+                self.ui.widget(id!(sigaa_meal_status)).set_text(
+                    cx,
+                    "A sessão do SIGAA expirou ou o login foi recusado. Revise as credenciais.",
+                );
+            }
+            Err(_) => {
+                self.sigaa_meal_options_current = false;
+                self.render_sigaa_meal_options(cx);
+                self.ui.widget(id!(sigaa_meal_status)).set_text(
+                    cx,
+                    "Não reconheci a página do refeitório. As opções anteriores foram mantidas.",
+                );
+            }
         }
     }
 
@@ -5077,8 +5401,11 @@ impl App {
                 } else if request_id == LiveId(SIGAA_CREDENTIAL_SAVE_REQUEST_ID)
                     || request_id == LiveId(SIGAA_CREDENTIAL_STATUS_REQUEST_ID)
                     || request_id == LiveId(SIGAA_CREDENTIAL_LOGIN_LOAD_REQUEST_ID)
+                    || request_id == LiveId(SIGAA_MEAL_CREDENTIAL_LOAD_REQUEST_ID)
                 {
                     self.handle_sigaa_credential_response(cx, request_id, response);
+                } else if request_id == LiveId(SIGAA_MEALS_REQUEST_ID) {
+                    self.handle_sigaa_meals_response(cx, response);
                 } else if self.is_current_suap_request(request_id, SUAP_WEBVIEW_REQUEST_ID) {
                     if response.status_code == 200 {
                         if self.login_username.is_empty() {
@@ -5225,6 +5552,24 @@ impl App {
                     // The app remains usable with its in-memory demonstration if local storage is unavailable.
                 } else if self.is_current_suap_request(request_id, SUAP_WEBVIEW_REQUEST_ID) {
                     self.set_profile_status(cx, "Não foi possível abrir a autenticação oficial.");
+                } else if request_id == LiveId(SIGAA_MEALS_REQUEST_ID) {
+                    self.sigaa_meal_request_pending = false;
+                    self.sigaa_meal_confirm_pending = false;
+                    self.sigaa_meal_options_current = false;
+                    self.render_sigaa_meal_options(cx);
+                    self.ui.widget(id!(sigaa_meal_status)).set_text(
+                        cx,
+                        "Falha de conexão com o SIGAA. As opções anteriores foram mantidas.",
+                    );
+                } else if request_id == LiveId(SIGAA_MEAL_CREDENTIAL_LOAD_REQUEST_ID) {
+                    self.sigaa_meal_credential_load_pending = false;
+                    self.sigaa_meal_confirm_pending = false;
+                    self.sigaa_meal_options_current = false;
+                    self.render_sigaa_meal_options(cx);
+                    self.ui.widget(id!(sigaa_meal_status)).set_text(
+                        cx,
+                        "Não foi possível ler as credenciais SIGAA protegidas.",
+                    );
                 } else if request_id == LiveId(SIGAA_WEBVIEW_REQUEST_ID) {
                     self.sigaa_login_pending = false;
                     self.sigaa_session_authenticated = false;
@@ -5879,6 +6224,43 @@ impl MatchEvent for App {
             .clicked(actions)
         {
             self.save_sigaa_credentials(cx);
+        }
+        let meal_option_buttons = [
+            id!(sigaa_meal_option_0),
+            id!(sigaa_meal_option_1),
+            id!(sigaa_meal_option_2),
+            id!(sigaa_meal_option_3),
+            id!(sigaa_meal_option_4),
+            id!(sigaa_meal_option_5),
+            id!(sigaa_meal_option_6),
+            id!(sigaa_meal_option_7),
+            id!(sigaa_meal_option_8),
+            id!(sigaa_meal_option_9),
+            id!(sigaa_meal_option_10),
+            id!(sigaa_meal_option_11),
+            id!(sigaa_meal_option_12),
+            id!(sigaa_meal_option_13),
+        ];
+        if let Some(index) = meal_option_buttons
+            .into_iter()
+            .position(|button_id| self.ui.button(button_id).clicked(actions))
+        {
+            if let Some(option) = self.sigaa_meal_options.get_mut(index) {
+                if !option.disabled {
+                    option.checked = !option.checked;
+                    self.render_sigaa_meal_options(cx);
+                }
+            }
+        }
+        if self.ui.button(id!(sigaa_meals_load_button)).clicked(actions) {
+            self.request_sigaa_meal_credentials(cx, false);
+        }
+        if self
+            .ui
+            .button(id!(sigaa_meals_confirm_button))
+            .clicked(actions)
+        {
+            self.request_sigaa_meal_credentials(cx, true);
         }
         if self.ui.button(id!(profile_privacy_button)).clicked(actions) {
             self.profile_censored = !self.profile_censored;

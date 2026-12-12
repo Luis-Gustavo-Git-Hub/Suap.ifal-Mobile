@@ -198,7 +198,7 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertIn("org.json.JSONObject.quote(sigaaLoginUsername)", patched)
         self.assertIn("org.json.JSONObject.quote(sigaaLoginPassword)", patched)
         self.assertIn("sigaaLoginSubmitStarted", patched)
-        self.assertIn("int responseCode = authenticated ? 200 : credentialsRejected ? 401 : 499", patched)
+        self.assertIn("mealsFlow && requestedStatus != 0", patched)
         self.assertIn("sigaaLoginPassword = null", patched)
 
     def test_android_scroll_bridge_does_not_depend_on_a_stale_page_hit_rectangle(self):
@@ -350,14 +350,39 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertIn('"sigaa.ifal.edu.br".equalsIgnoreCase(uri.getHost())', patched)
         self.assertIn("/sigaa/portais/discente/discente.jsf", patched)
         self.assertIn("CookieManager.getInstance().flush();", patched)
-        self.assertIn("completeSigaaLogin(sigaaLoginAuthenticated)", patched)
+        self.assertIn("sigaaLoginAuthenticated && !sigaaMealFlow", patched)
         self.assertIn("completeSigaaLogin(false)", patched)
-        self.assertIn("authenticated ? 200 : 499", patched)
+        self.assertIn("mealsFlow && requestedStatus != 0", patched)
         self.assertIn("sigaaLoginWebView = null", patched)
         rust_source = (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8")
         self.assertIn('HttpRequest::new("sigaa-native://open-login"', rust_source)
         self.assertIn("SIGAA_WEBVIEW_REQUEST_ID", rust_source)
         self.assertIn("Sessão SIGAA reconhecida neste dispositivo.", rust_source)
+
+    def test_sigaa_meal_flow_keeps_explicit_user_confirmation_and_native_parsing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            activity = root / "tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java"
+            activity.parent.mkdir(parents=True)
+            activity.write_text(ACTIVITY_STUB, encoding="utf-8")
+
+            PATCH.patch_activity(root)
+            patched = activity.read_text(encoding="utf-8")
+
+        self.assertIn('"sigaa-native://open-meals".equals(url)', patched)
+        self.assertIn('"sigaa-native://confirm-meals".equals(url)', patched)
+        self.assertIn("runSigaaMealAutomation(view, title)", patched)
+        self.assertIn("button.click();return JSON.stringify({action:'submitted'})", patched)
+        self.assertIn("document.getElementById(updates[i].id)", patched)
+        self.assertIn("completeSigaaLogin(true, response.optString(\"html\", \"\"), 200)", patched)
+        self.assertIn("completeSigaaLogin(true, \"\", 504)", patched)
+        self.assertIn('"sigaa-native://open-meals"', (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8"))
+
+        rust_source = (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8")
+        self.assertIn("parse_meal_options(&html)", rust_source)
+        self.assertIn("meal_confirmation_succeeded(&html)", rust_source)
+        self.assertIn("Confirmar marcações no SIGAA", rust_source)
+        self.assertIn("self.request_sigaa_meal_credentials(cx, true)", rust_source)
 
     def test_sigaa_authenticated_requests_keep_redirects_and_cookies_on_sigaa_origin(self):
         with tempfile.TemporaryDirectory() as temporary:

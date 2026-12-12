@@ -78,7 +78,12 @@ def patch_activity(root):
         "    private String sigaaLoginUsername;\n"
         "    private String sigaaLoginPassword;\n"
         "    private long sigaaLoginRequestId;\n"
-        "    private long sigaaLoginMetadataId;\n",
+        "    private long sigaaLoginMetadataId;\n"
+        "    private boolean sigaaMealFlow;\n"
+        "    private boolean sigaaMealConfirm;\n"
+        "    private boolean sigaaMealSubmitStarted;\n"
+        "    private boolean sigaaMealRequestFinished;\n"
+        "    private String sigaaMealUpdatesJson;\n",
         "native SUAP WebView state",
     )
     source = replace_once(
@@ -119,6 +124,14 @@ def patch_activity(root):
         }
         if (url != null && url.startsWith("sigaa-native://credentials/")) {
             handleSigaaCredentialsRequest(id, metadataId, url, body);
+            return;
+        }
+        if ("sigaa-native://open-meals".equals(url)) {
+            openSigaaMealsWebView(id, metadataId, body, false);
+            return;
+        }
+        if ("sigaa-native://confirm-meals".equals(url)) {
+            openSigaaMealsWebView(id, metadataId, body, true);
             return;
         }
         if ("suap-native://documents/download".equals(url)) {
@@ -768,12 +781,22 @@ def patch_activity(root):
     }
 
     private void openSigaaLoginWebView(long id, long metadataId, byte[] requestBody) {
+        openSigaaWebView(id, metadataId, requestBody, false, false);
+    }
+
+    private void openSigaaMealsWebView(long id, long metadataId, byte[] requestBody, boolean confirmMeals) {
+        openSigaaWebView(id, metadataId, requestBody, true, confirmMeals);
+    }
+
+    private void openSigaaWebView(
+        long id, long metadataId, byte[] requestBody, boolean mealsFlow, boolean confirmMeals) {
         byte[] copiedBody = requestBody == null ? new byte[0] : requestBody.clone();
         if (requestBody != null) {
             Arrays.fill(requestBody, (byte) 0);
         }
         String username = null;
         String password = null;
+        String mealUpdates = "[]";
         if (copiedBody.length > 0) {
             int separator = -1;
             for (int index = 0; index < copiedBody.length; index++) {
@@ -788,13 +811,64 @@ def patch_activity(root):
                     id, metadataId, 400, "", new byte[0]));
                 return;
             }
+            int secondSeparator = -1;
+            if (mealsFlow) {
+                for (int index = separator + 1; index < copiedBody.length; index++) {
+                    if (copiedBody[index] == 0) {
+                        secondSeparator = index;
+                        break;
+                    }
+                }
+            }
+            int passwordEnd = secondSeparator > separator ? secondSeparator : copiedBody.length;
             username = new String(copiedBody, 0, separator, StandardCharsets.UTF_8);
-            password = new String(
-                copiedBody, separator + 1, copiedBody.length - separator - 1, StandardCharsets.UTF_8);
+            password = new String(copiedBody, separator + 1, passwordEnd - separator - 1, StandardCharsets.UTF_8);
+            if (confirmMeals && secondSeparator <= separator) {
+                Arrays.fill(copiedBody, (byte) 0);
+                runOnUiThread(() -> MakepadNative.onHttpResponse(
+                    id, metadataId, 400, "", new byte[0]));
+                return;
+            }
+            if (confirmMeals && secondSeparator > separator) {
+                String updates = new String(
+                    copiedBody, secondSeparator + 1, copiedBody.length - secondSeparator - 1, StandardCharsets.UTF_8);
+                org.json.JSONArray parsedUpdates = new org.json.JSONArray();
+                for (String line : updates.split("\\n")) {
+                    if (line.isEmpty()) {
+                        continue;
+                    }
+                    int tab = line.indexOf('\t');
+                    if (tab <= 0 || tab == line.length() - 1) {
+                        Arrays.fill(copiedBody, (byte) 0);
+                        MakepadNative.onHttpResponse(id, metadataId, 400, "", new byte[0]);
+                        return;
+                    }
+                    String optionId = line.substring(0, tab);
+                    String checked = line.substring(tab + 1);
+                    if (!optionId.matches("[A-Za-z0-9_:.\\-]{1,128}")
+                        || !("true".equals(checked) || "false".equals(checked))) {
+                        Arrays.fill(copiedBody, (byte) 0);
+                        MakepadNative.onHttpResponse(id, metadataId, 400, "", new byte[0]);
+                        return;
+                    }
+                    try {
+                        org.json.JSONObject item = new org.json.JSONObject();
+                        item.put("id", optionId);
+                        item.put("checked", Boolean.parseBoolean(checked));
+                        parsedUpdates.put(item);
+                    } catch (org.json.JSONException error) {
+                        Arrays.fill(copiedBody, (byte) 0);
+                        MakepadNative.onHttpResponse(id, metadataId, 400, "", new byte[0]);
+                        return;
+                    }
+                }
+                mealUpdates = parsedUpdates.toString();
+            }
             Arrays.fill(copiedBody, (byte) 0);
         }
         final String loginUsername = username;
         final String loginPassword = password;
+        final String requestedMealUpdates = mealUpdates;
         runOnUiThread(() -> {
             if (activityRoot == null || suapLoginWebView != null || sigaaLoginWebView != null) {
                 Arrays.fill(copiedBody, (byte) 0);
@@ -809,6 +883,11 @@ def patch_activity(root):
             sigaaLoginSubmitStarted = false;
             sigaaLoginUsername = loginUsername;
             sigaaLoginPassword = loginPassword;
+            sigaaMealFlow = mealsFlow;
+            sigaaMealConfirm = confirmMeals;
+            sigaaMealSubmitStarted = false;
+            sigaaMealRequestFinished = false;
+            sigaaMealUpdatesJson = requestedMealUpdates;
 
             LinearLayout overlay = new LinearLayout(this);
             overlay.setOrientation(LinearLayout.VERTICAL);
@@ -820,7 +899,7 @@ def patch_activity(root):
             toolbar.setPadding(suapDp(16), 0, suapDp(12), 0);
             toolbar.setBackgroundColor(Color.rgb(0, 91, 150));
             TextView title = new TextView(this);
-            title.setText("Entrar no SIGAA oficial");
+            title.setText(mealsFlow ? "Refeitório SIGAA" : "Entrar no SIGAA oficial");
             title.setTextColor(Color.WHITE);
             title.setTextSize(16);
             title.setGravity(Gravity.CENTER_VERTICAL);
@@ -829,7 +908,8 @@ def patch_activity(root):
             close.setText("Fechar");
             close.setTextColor(Color.WHITE);
             close.setBackgroundColor(Color.rgb(8, 127, 114));
-            close.setOnClickListener(ignored -> completeSigaaLogin(sigaaLoginAuthenticated));
+            close.setOnClickListener(ignored -> completeSigaaLogin(
+                sigaaLoginAuthenticated && !sigaaMealFlow));
             toolbar.addView(close, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -895,6 +975,14 @@ def patch_activity(root):
                         if ("true".equals(loginFormResult) && sigaaLoginSubmitStarted) {
                             sigaaLoginRejected = true;
                             title.setText("SIGAA não aceitou as credenciais salvas");
+                            if (sigaaMealFlow) {
+                                completeSigaaLogin(false, "", 401);
+                            }
+                            return;
+                        }
+                        if (sigaaMealFlow) {
+                            sigaaLoginAuthenticated = true;
+                            runSigaaMealAutomation(view, title);
                             return;
                         }
                         String checkAuthenticated = "(function(){return !!document.body"
@@ -919,6 +1007,75 @@ def patch_activity(root):
             activityRoot.addView(overlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             webView.loadUrl("https://sigaa.ifal.edu.br/sigaa/verTelaLogin.do");
+            if (mealsFlow) {
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                    if (sigaaLoginWebView == webView && sigaaMealFlow && !sigaaMealRequestFinished) {
+                        completeSigaaLogin(true, "", 504);
+                    }
+                }, 45000);
+            }
+        });
+    }
+
+    private void runSigaaMealAutomation(WebView view, TextView title) {
+        if (sigaaMealRequestFinished || sigaaLoginWebView != view) {
+            return;
+        }
+        String updates = org.json.JSONObject.quote(sigaaMealUpdatesJson == null ? "[]" : sigaaMealUpdatesJson);
+        String confirmRequested = sigaaMealConfirm ? "true" : "false";
+        String submitStarted = sigaaMealSubmitStarted ? "true" : "false";
+        String script = "(function(){"
+            + "var portal='/sigaa/portais/discente/discente.jsf';"
+            + "var table=document.querySelector('table.formulario');"
+            + "var buttons=document.querySelectorAll('input[type=submit],button[type=submit]');var button=null;"
+            + "for(var b=0;b<buttons.length;b++){var label=(buttons[b].value||buttons[b].innerText||buttons[b].textContent||'').trim();"
+            + "if(label.toLowerCase()==='confirmar'){button=buttons[b];break;}}"
+            + "if(table&&button&&table.closest('form')===button.closest('form')){"
+            + "if(" + confirmRequested + "&&!" + submitStarted + "){"
+            + "var updates=JSON.parse(" + updates + ");"
+            + "for(var i=0;i<updates.length;i++){var cb=document.getElementById(updates[i].id);"
+            + "if(!cb)return JSON.stringify({action:'missing',html:document.documentElement.outerHTML});"
+            + "if(!cb.disabled){cb.checked=updates[i].checked;}}"
+            + "button.click();return JSON.stringify({action:'submitted'});"
+            + "}return JSON.stringify({action:'done',html:document.documentElement.outerHTML});"
+            + "}"
+            + "if(location.pathname.indexOf(portal)<0){location.href='https://sigaa.ifal.edu.br'+portal;"
+            + "return JSON.stringify({action:'portal'});}"
+            + "var form=document.getElementById('menu:form_menu_discente')||document.forms['menu:form_menu_discente'];"
+            + "if(form){var action=null;var scripts=document.getElementsByTagName('script');"
+            + "for(var i=0;i<scripts.length;i++){var m=scripts[i].innerHTML.match(/'([^']+#\\{\\s*comparecimentoRefeitorioMBean\\.iniciar\\s*\\})/);"
+            + "if(m){action=m[1];break;}}"
+            + "if(action&&form.elements['jscook_action']){form.elements['jscook_action'].value=action;form.submit();"
+            + "return JSON.stringify({action:'menu'});}}"
+            + "return JSON.stringify({action:'missing',html:document.documentElement.outerHTML});"
+            + "})()";
+        view.evaluateJavascript(script, result -> {
+            if (sigaaLoginWebView != view || result == null) {
+                return;
+            }
+            try {
+                Object decoded = new org.json.JSONTokener(result).nextValue();
+                if (!(decoded instanceof String)) {
+                    return;
+                }
+                org.json.JSONObject response = new org.json.JSONObject((String) decoded);
+                String action = response.optString("action", "missing");
+                if ("submitted".equals(action)) {
+                    sigaaMealSubmitStarted = true;
+                    title.setText("Confirmando no SIGAA…");
+                } else if ("done".equals(action)) {
+                    sigaaMealRequestFinished = true;
+                    title.setText(sigaaMealConfirm ? "Confirmação recebida" : "Datas carregadas");
+                    completeSigaaLogin(true, response.optString("html", ""), 200);
+                } else if ("missing".equals(action)) {
+                    sigaaMealRequestFinished = true;
+                    title.setText("Não foi possível abrir o refeitório");
+                    completeSigaaLogin(true, response.optString("html", ""), 422);
+                }
+            } catch (Exception ignored) {
+                sigaaMealRequestFinished = true;
+                completeSigaaLogin(true, "", 422);
+            }
         });
     }
 
@@ -939,6 +1096,10 @@ def patch_activity(root):
     }
 
     private void completeSigaaLogin(boolean authenticated) {
+        completeSigaaLogin(authenticated, null, 0);
+    }
+
+    private void completeSigaaLogin(boolean authenticated, String html, int requestedStatus) {
         WebView webView = sigaaLoginWebView;
         if (webView == null) {
             return;
@@ -947,6 +1108,7 @@ def patch_activity(root):
         long metadataId = sigaaLoginMetadataId;
         View overlay = sigaaLoginOverlay;
         boolean credentialsRejected = sigaaLoginRejected;
+        boolean mealsFlow = sigaaMealFlow;
         sigaaLoginWebView = null;
         sigaaLoginOverlay = null;
         authenticated = authenticated && sigaaLoginAuthenticated;
@@ -956,6 +1118,11 @@ def patch_activity(root):
         sigaaLoginSubmitStarted = false;
         sigaaLoginUsername = null;
         sigaaLoginPassword = null;
+        sigaaMealFlow = false;
+        sigaaMealConfirm = false;
+        sigaaMealSubmitStarted = false;
+        sigaaMealRequestFinished = false;
+        sigaaMealUpdatesJson = null;
         sigaaLoginRequestId = 0;
         sigaaLoginMetadataId = 0;
         CookieManager.getInstance().flush();
@@ -966,10 +1133,11 @@ def patch_activity(root):
         webView.onPause();
         webView.setWebViewClient(null);
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(webView::destroy, 500);
-        byte[] responseBody = authenticated
-            ? "authenticated".getBytes(java.nio.charset.StandardCharsets.UTF_8)
-            : new byte[0];
-        int responseCode = authenticated ? 200 : credentialsRejected ? 401 : 499;
+        byte[] responseBody = html != null
+            ? html.getBytes(java.nio.charset.StandardCharsets.UTF_8)
+            : authenticated ? "authenticated".getBytes(java.nio.charset.StandardCharsets.UTF_8) : new byte[0];
+        int responseCode = mealsFlow && requestedStatus != 0
+            ? requestedStatus : authenticated ? 200 : credentialsRejected ? 401 : 499;
         MakepadNative.onHttpResponse(requestId, metadataId, responseCode, "", responseBody);
         Arrays.fill(responseBody, (byte) 0);
     }
