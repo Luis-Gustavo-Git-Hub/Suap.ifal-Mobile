@@ -36,9 +36,9 @@ pub fn parse_subject_classes(html: &str) -> Result<Vec<SubjectClassEntry>, Class
             .position(|header| header.contains("conteudo") || header == "aula");
         if let (Some(date), Some(content)) = (date, content) {
             let stage = headers.iter().position(|header| header.contains("etapa"));
-            let class_count = headers.iter().position(|header| {
-                header.contains("aulas") || header.contains("número de aula")
-            });
+            let class_count = headers
+                .iter()
+                .position(|header| header.contains("aulas") || header.contains("número de aula"));
             let absences = headers.iter().position(|header| header.contains("falta"));
             let teacher = headers
                 .iter()
@@ -119,13 +119,16 @@ mod tests {
 
     #[test]
     fn accepts_a_recognized_empty_class_history() {
-        let html = "<table><thead><tr><th>Data</th><th>Conteúdo</th></tr></thead><tbody></tbody></table>";
+        let html =
+            "<table><thead><tr><th>Data</th><th>Conteúdo</th></tr></thead><tbody></tbody></table>";
         assert!(parse_subject_classes(html).unwrap().is_empty());
     }
 
     #[test]
     fn rejects_login_and_unrelated_pages() {
         assert!(parse_subject_classes("<h1>Login SUAP</h1>").is_err());
-        assert!(parse_subject_classes("<table><thead><tr><th>Nome</th></tr></thead></table>").is_err());
+        assert!(
+            parse_subject_classes("<table><thead><tr><th>Nome</th></tr></thead></table>").is_err()
+        );
     }
 }

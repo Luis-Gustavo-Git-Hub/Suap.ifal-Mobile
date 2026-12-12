@@ -413,7 +413,11 @@ fn subject_class_history_survives_reopen_and_is_account_scoped() {
     {
         let store = SqliteSubjectStore::open(&path).unwrap();
         store
-            .save_subject_classes(&account_a, "/edu/disciplina/101/", std::slice::from_ref(&entry))
+            .save_subject_classes(
+                &account_a,
+                "/edu/disciplina/101/",
+                std::slice::from_ref(&entry),
+            )
             .unwrap();
     }
     let store = SqliteSubjectStore::open(&path).unwrap();
