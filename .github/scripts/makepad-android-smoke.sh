@@ -475,11 +475,10 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   sleep 1
   assert_app_foreground "after dismissing the Profile keyboard" || exit 1
 
-  # Keep the SIGAA action visible in the Profile and verify its separate
-  # credential form below. The 16 KB x86_64 emulator has crashed in Android's
-  # ART/JIT while starting a second WebView in the same app process, so this
-  # smoke opens only the SUAP WebView. SIGAA's host/session routing remains
-  # covered by the adapter and Rust tests.
+  # Open SIGAA only after the SUAP WebView's delayed teardown completed. There
+  # are no saved SIGAA credentials yet, so this opens its official login page
+  # without filling or submitting a form. This catches regressions when the
+  # app starts a second WebView in the same process.
   sigaa_action_found=false
   sigaa_action_error=""
   sigaa_profile_screen="$workspace/artifacts/suap-makepad-profile-sigaa.png"
@@ -504,6 +503,19 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
     echo "The official SIGAA action remained outside the visible Profile area after twelve swipes." >&2
     exit 1
   fi
+  read -r sigaa_login_x sigaa_login_y <<< "$sigaa_action_controls"
+  adb_input tap "$sigaa_login_x" "$sigaa_login_y"
+  sleep 2
+  sigaa_webview_screen="$workspace/artifacts/suap-makepad-sigaa-login-webview.png"
+  capture_screen "$sigaa_webview_screen"
+  python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+    --check-sigaa-login-webview "$sigaa_webview_screen"
+  refresh_diagnostics 'SUAP_AUTH: stage=sigaa_webview_open mode=login credentials=absent'
+  sigaa_close_x=$((screen_width * 88 / 100))
+  adb_input tap "$sigaa_close_x" "$close_y"
+  sleep 1
+  assert_app_foreground "after closing SIGAA login WebView" || exit 1
+  refresh_diagnostics 'SUAP_AUTH: stage=sigaa_webview_destroyed'
 
   # Save synthetic SIGAA credentials locally and verify the UI changes without
   # submitting them to the official portal. This exercises the SIGAA-specific

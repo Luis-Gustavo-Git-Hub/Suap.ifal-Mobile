@@ -1205,6 +1205,12 @@ def patch_activity(root):
             case "webview_login_cancelled":
             case "webview_login_unconfirmed":
             case "webview_open_failed":
+            case "sigaa_webview_open":
+            case "sigaa_webview_page_started":
+            case "sigaa_webview_page_finished":
+            case "sigaa_webview_complete":
+            case "sigaa_webview_destroy_begin":
+            case "sigaa_webview_destroyed":
                 return true;
             default:
                 return false;
@@ -1414,6 +1420,9 @@ def patch_activity(root):
             sigaaMealSubmitStarted = false;
             sigaaMealRequestFinished = false;
             sigaaMealUpdatesJson = requestedMealUpdates;
+            appendDiagnostic("SUAP_AUTH: stage=sigaa_webview_open mode="
+                + (mealsFlow ? "meals" : "login") + " credentials="
+                + (sigaaLoginCredentialsProvided ? "present" : "absent"));
 
             LinearLayout overlay = new LinearLayout(this);
             overlay.setOrientation(LinearLayout.VERTICAL);
@@ -1457,6 +1466,14 @@ def patch_activity(root):
             cookieManager.setAcceptThirdPartyCookies(webView, false);
             webView.setWebViewClient(new WebViewClient() {
                 @Override
+                public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                    super.onPageStarted(view, url, favicon);
+                    if (sigaaLoginWebView == view) {
+                        appendDiagnostic("SUAP_AUTH: stage=sigaa_webview_page_started route="
+                            + safeSigaaRoute(url));
+                    }
+                }
+                @Override
                 public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                     return !isAllowedSigaaWebViewUrl(request.getUrl().toString());
                 }
@@ -1469,6 +1486,10 @@ def patch_activity(root):
                     super.onPageFinished(view, url);
                     if (!isOfficialSigaaPage(url)) {
                         return;
+                    }
+                    if (sigaaLoginWebView == view) {
+                        appendDiagnostic("SUAP_AUTH: stage=sigaa_webview_page_finished route="
+                            + safeSigaaRoute(url));
                     }
                     String detectLoginForm = "(function(){return !!document.querySelector('input[name=\\\"user.login\\\"]')"
                         + " && !!document.querySelector('input[name=\\\"user.senha\\\"]');})()";
@@ -1625,6 +1646,21 @@ def patch_activity(root):
         return isAllowedSigaaWebViewUrl(value);
     }
 
+    private String safeSigaaRoute(String value) {
+        if (!isOfficialSigaaPage(value)) {
+            return "challenge";
+        }
+        Uri uri = Uri.parse(value);
+        String path = uri.getPath() == null ? "/" : uri.getPath();
+        if ("/sigaa/verTelaLogin.do".equals(path)) {
+            return "/sigaa/verTelaLogin.do";
+        }
+        if ("/sigaa/portais/discente/discente.jsf".equals(path)) {
+            return "/sigaa/portais/discente/discente.jsf";
+        }
+        return "/sigaa/outra-rota";
+    }
+
     private void completeSigaaLogin(boolean authenticated) {
         completeSigaaLogin(authenticated, null, 0);
     }
@@ -1664,17 +1700,22 @@ def patch_activity(root):
         webView.setWebViewClient(null);
         webView.loadUrl("about:blank");
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            appendDiagnostic("SUAP_AUTH: stage=sigaa_webview_destroy_begin");
             if (webView.getParent() instanceof ViewGroup) {
                 ((ViewGroup) webView.getParent()).removeView(webView);
             }
             webView.removeAllViews();
             webView.destroy();
+            appendDiagnostic("SUAP_AUTH: stage=sigaa_webview_destroyed");
         }, 1000);
         byte[] responseBody = html != null
             ? html.getBytes(java.nio.charset.StandardCharsets.UTF_8)
             : authenticated ? "authenticated".getBytes(java.nio.charset.StandardCharsets.UTF_8) : new byte[0];
         int responseCode = mealsFlow && requestedStatus != 0
             ? requestedStatus : authenticated ? 200 : credentialsRejected ? 401 : 499;
+        appendDiagnostic("SUAP_AUTH: stage=sigaa_webview_complete result="
+            + (authenticated ? "authenticated" : credentialsRejected ? "rejected" : "cancelled")
+            + " status=" + responseCode);
         MakepadNative.onHttpResponse(requestId, metadataId, responseCode, "", responseBody);
         Arrays.fill(responseBody, (byte) 0);
     }

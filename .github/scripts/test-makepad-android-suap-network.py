@@ -629,6 +629,21 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertIn('webView.loadUrl("about:blank")', patched)
         self.assertIn('webView.getParent() instanceof ViewGroup', patched)
         self.assertIn("webView.removeAllViews();", patched)
+        self.assertIn("safeSigaaRoute(url)", patched)
+        self.assertIn("stage=sigaa_webview_open mode=", patched)
+        self.assertIn("stage=sigaa_webview_destroyed", patched)
+        allowed_stages = patched.split("private boolean isAllowedSuapDiagnosticStage", 1)[1].split(
+            "private boolean isSuapDiagnosticRequest", 1
+        )[0]
+        for stage in (
+            "sigaa_webview_open",
+            "sigaa_webview_page_started",
+            "sigaa_webview_page_finished",
+            "sigaa_webview_complete",
+            "sigaa_webview_destroy_begin",
+            "sigaa_webview_destroyed",
+        ):
+            self.assertIn(f'case "{stage}":', allowed_stages)
         rust_source = (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8")
         self.assertIn('HttpRequest::new("sigaa-native://open-login"', rust_source)
         self.assertIn("SIGAA_WEBVIEW_REQUEST_ID", rust_source)
@@ -688,23 +703,30 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertIn("Ok(options) if options.len() <= 31", rust_source)
         self.assertIn("mais de 31 datas", rust_source)
 
-    def test_android_smoke_uses_one_webview_and_still_checks_sigaa_profile_actions(self):
+    def test_android_smoke_opens_sigaa_after_suap_teardown_without_saved_credentials(self):
         smoke = (ROOT / ".github/scripts/makepad-android-smoke.sh").read_text(
             encoding="utf-8"
         )
         close_webview = smoke.index('after closing SUAP login WebView')
         dismiss_keyboard = smoke.index('adb_input keyevent 4', close_webview)
-        sigaa_controls = smoke.index('Keep the SIGAA action visible', dismiss_keyboard)
+        sigaa_controls = smoke.index('Open SIGAA only after the SUAP WebView', dismiss_keyboard)
         self.assertLess(dismiss_keyboard, sigaa_controls)
         self.assertIn(
             'assert_app_foreground "after dismissing the Profile keyboard"',
             smoke[dismiss_keyboard:sigaa_controls],
         )
         sigaa_action = smoke.index('--find-profile-sigaa-login')
+        sigaa_webview = smoke.index('--check-sigaa-login-webview')
+        sigaa_webview_closed = smoke.index('after closing SIGAA login WebView')
         sigaa_credentials = smoke.index('Save synthetic SIGAA credentials')
-        self.assertLess(sigaa_action, sigaa_credentials)
-        self.assertNotIn('suap-makepad-sigaa-login-webview.png', smoke)
-        self.assertNotIn('after closing SIGAA login WebView', smoke)
+        self.assertLess(sigaa_action, sigaa_webview)
+        self.assertLess(sigaa_webview, sigaa_webview_closed)
+        self.assertLess(sigaa_webview_closed, sigaa_credentials)
+        self.assertIn('credentials=absent', smoke[sigaa_action:sigaa_webview_closed])
+        self.assertIn(
+            "stage=sigaa_webview_destroyed",
+            smoke[sigaa_webview_closed:sigaa_credentials],
+        )
 
     def test_android_smoke_rechecks_sigaa_save_button_after_keyboard_dismissal(self):
         smoke = (ROOT / ".github/scripts/makepad-android-smoke.sh").read_text(

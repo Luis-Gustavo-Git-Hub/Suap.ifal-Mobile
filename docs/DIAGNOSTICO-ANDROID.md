@@ -4,7 +4,7 @@ O app cria um arquivo novo a cada inicialização para ajudar a investigar telas
 
 No Android 10 ou mais recente, abra **Meus Arquivos → Armazenamento interno → Documentos → SUAP**. O nome começa com `suap-mobile-diagnostics-`. Cada execução registra a versão do Android, Activity/superfície, EGL e renderizador, limitada a 512 KB.
 
-Também registra o fluxo de login sem segredos: estado do Perfil e do Keystore, rolagem, GET da página de login, método, status, rota pedida e rota final, tempo da resposta, token CSRF encontrado ou ausente, POST, resultado classificado, fallback manual para verificação, leitura do perfil e parsing do boletim. Falhas de transporte indicam método, categoria segura do erro e tempo. Rotas usam rótulos genéricos.
+Também registra o fluxo de login sem segredos: estado do Perfil e do Keystore, rolagem, GET da página de login, método, status, rota pedida e rota final, tempo da resposta, token CSRF encontrado ou ausente, POST, resultado classificado, fallback manual para verificação, leitura do perfil e parsing do boletim. A WebView SIGAA registra abertura, rotas oficiais sanitizadas, conclusão e destruição, sem URL completa ou dados da conta. Falhas de transporte indicam método, categoria segura do erro e tempo. Rotas usam rótulos genéricos.
 
 O arquivo não inclui matrícula, senha, CSRF, cookies, cabeçalhos, HTML, parâmetros de URL nem dados acadêmicos. O arquivo permanece no dispositivo e não é enviado automaticamente. Para erro de shader, grava a mensagem do driver sem código-fonte. Se Documentos não estiver disponível, consulte a pasta privada indicada no documento.
 
