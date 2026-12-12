@@ -151,6 +151,25 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertIn(r"url.contains(['\r', '\n', '\0'])", helper)
         self.assertIn("payload.push(0)", helper)
 
+    def test_bulletin_pdf_export_is_written_and_opened_from_downloads(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            activity = root / "tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java"
+            activity.parent.mkdir(parents=True)
+            activity.write_text(ACTIVITY_STUB, encoding="utf-8")
+
+            PATCH.patch_activity(root)
+            patched = activity.read_text(encoding="utf-8")
+
+        self.assertIn('"suap-native://documents/export-bulletin".equals(url)', patched)
+        self.assertIn("new android.graphics.pdf.PdfDocument()", patched)
+        self.assertIn("bodyPaint.breakText", patched)
+        self.assertIn('"application/pdf"', patched)
+        self.assertIn('Environment.DIRECTORY_DOWNLOADS + "/SUAP"', patched)
+        self.assertIn("openDownloadedFile(exportedPdf, \"application/pdf\")", patched)
+        self.assertIn("document.close()", patched)
+        self.assertNotIn("Log.", patched[patched.index("handleSuapBulletinExportRequest"):])
+
     def test_webview_stays_open_until_login_is_explicitly_completed(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

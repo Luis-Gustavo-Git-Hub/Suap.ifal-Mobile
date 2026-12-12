@@ -369,6 +369,15 @@ live_design! {
                                 draw_text: { color: #x5d6b7a text_style: { font_size: 11 } }
                             }
                         }
+                        bulletin_export_status = <Label> {
+                            text: ""
+                            draw_text: { color: #x5d6b7a text_style: { font_size: 10 } }
+                        }
+                        bulletin_export_button = <QuickAction> {
+                            text: "Exportar boletim em PDF"
+                            width: Fill
+                            height: 42
+                        }
                         <Label> { text: "Disciplinas" draw_text: { color: #x142f4f text_style: { font_size: 16 } } }
                         <SurfaceCard> {
                             <View> {
@@ -648,6 +657,29 @@ live_design! {
                             align: { y: 0.5 }
                             <Label> { text: "Calendário acadêmico" draw_text: { color: #x142f4f text_style: { font_size: 16 } } }
                             academic_calendar_refresh_button = <QuickAction> { text: "Atualizar" width: 88 height: 40 }
+                        }
+                        <View> {
+                            width: Fill
+                            height: Fit
+                            flow: Right
+                            spacing: 8
+                            calendar_month_previous_button = <QuickAction> { text: "‹" width: 44 height: 40 }
+                            calendar_month_title = <Label> {
+                                text: "Calendário"
+                                width: Fill
+                                draw_text: { color: #x142f4f text_style: { font_size: 13 } }
+                            }
+                            calendar_month_next_button = <QuickAction> { text: "›" width: 44 height: 40 }
+                        }
+                        <SurfaceCard> {
+                            calendar_month_content = <Label> {
+                                text: "Seg  Ter  Qua  Qui  Sex  Sáb  Dom"
+                                draw_text: { color: #x142f4f text_style: { font_size: 11 } }
+                            }
+                            <Label> {
+                                text: "* dia com avaliação ou evento"
+                                draw_text: { color: #x5d6b7a text_style: { font_size: 9 } }
+                            }
                         }
                         <SurfaceCard> {
                             academic_agenda_live_content = <Label> {
@@ -978,6 +1010,7 @@ const SUAP_NOTICE_DETAIL_REQUEST_ID: u64 = 0x5355_4150_000d;
 const SUAP_SUBJECT_MATERIALS_REQUEST_ID: u64 = 0x5355_4150_000e;
 const SUAP_SUBJECT_CLASSES_REQUEST_ID: u64 = 0x5355_4150_000f;
 const SUAP_DOCUMENT_DOWNLOAD_REQUEST_ID: u64 = 0x5355_4150_0010;
+const SUAP_BULLETIN_EXPORT_REQUEST_ID: u64 = 0x5355_4150_0011;
 const SUAP_ORIGIN: &str = "https://suap.ifal.edu.br";
 
 enum CacheCommand {
@@ -1243,7 +1276,16 @@ fn current_utc_year() -> i32 {
     utc_year_from_days(days_since_epoch)
 }
 
+fn current_utc_month() -> u8 {
+    let days_since_epoch = now_unix_ms().div_euclid(86_400_000);
+    utc_date_from_days(days_since_epoch).1
+}
+
 fn utc_year_from_days(days_since_epoch: i64) -> i32 {
+    utc_date_from_days(days_since_epoch).0
+}
+
+fn utc_date_from_days(days_since_epoch: i64) -> (i32, u8, u8) {
     let z = days_since_epoch + 719_468;
     let era = z.div_euclid(146_097);
     let day_of_era = z - era * 146_097;
@@ -1256,7 +1298,120 @@ fn utc_year_from_days(days_since_epoch: i64) -> i32 {
     let month_prime = (5 * day_of_year + 2) / 153;
     let month = month_prime + if month_prime < 10 { 3 } else { -9 };
     year += i64::from(month <= 2);
-    year as i32
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    (year as i32, month as u8, day as u8)
+}
+
+fn calendar_month_name(month: u8) -> &'static str {
+    [
+        "janeiro",
+        "fevereiro",
+        "março",
+        "abril",
+        "maio",
+        "junho",
+        "julho",
+        "agosto",
+        "setembro",
+        "outubro",
+        "novembro",
+        "dezembro",
+    ]
+    .get(month.saturating_sub(1) as usize)
+    .copied()
+    .unwrap_or("janeiro")
+}
+
+fn days_in_month(year: i32, month: u8) -> u8 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if year.rem_euclid(400) == 0 || (year.rem_euclid(4) == 0 && year.rem_euclid(100) != 0) => {
+            29
+        }
+        2 => 28,
+        _ => 0,
+    }
+}
+
+fn days_from_civil(year: i32, month: u8, day: u8) -> i64 {
+    let adjusted_year = year - i32::from(month <= 2);
+    let era = adjusted_year.div_euclid(400);
+    let year_of_era = adjusted_year - era * 400;
+    let shifted_month = i32::from(month) + if month > 2 { -3 } else { 9 };
+    let day_of_year = (153 * shifted_month + 2) / 5 + i32::from(day) - 1;
+    let day_of_era =
+        year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    i64::from(era) * 146_097 + i64::from(day_of_era) - 719_468
+}
+
+fn step_calendar_month(year: i32, month: u8, direction: i8) -> (i32, u8) {
+    let current = if (1..=12).contains(&month) {
+        i32::from(month) - 1
+    } else {
+        0
+    };
+    let shifted = current + i32::from(direction.signum());
+    if shifted < 0 {
+        (year - 1, 12)
+    } else if shifted > 11 {
+        (year + 1, 1)
+    } else {
+        (year, (shifted + 1) as u8)
+    }
+}
+
+fn academic_calendar_month_content(
+    year: i32,
+    month: u8,
+    evaluations: &[EvaluationEntry],
+    events: &[AcademicEvent],
+) -> String {
+    let day_count = days_in_month(year, month);
+    if day_count == 0 {
+        return "Calendário indisponível.".to_owned();
+    }
+    let month_name = calendar_month_name(month);
+    let mut marked_days = [false; 32];
+    for evaluation in evaluations {
+        let key = calendar_date_key(&evaluation.date);
+        for day in 1..=day_count {
+            if key == format!("{year:04}-{month:02}-{day:02}") {
+                marked_days[usize::from(day)] = true;
+            }
+        }
+    }
+    for event in events {
+        let start = calendar_date_key(&event.start_date);
+        let end = if event.end_date.is_empty() {
+            start.clone()
+        } else {
+            calendar_date_key(&event.end_date)
+        };
+        for day in 1..=day_count {
+            let key = format!("{year:04}-{month:02}-{day:02}");
+            if start <= key && key <= end {
+                marked_days[usize::from(day)] = true;
+            }
+        }
+    }
+    let first_weekday = (days_from_civil(year, month, 1) + 3).rem_euclid(7) as usize;
+    let mut lines = vec![format!("{} {}", month_name.to_uppercase(), year)];
+    lines.push("Seg  Ter  Qua  Qui  Sex  Sáb  Dom".to_owned());
+    let mut cells = vec!["   ".to_owned(); first_weekday];
+    for day in 1..=day_count {
+        let marker = if marked_days[usize::from(day)] { "*" } else { " " };
+        cells.push(format!("{day:>2}{marker}"));
+        if cells.len() == 7 {
+            lines.push(cells.join("  "));
+            cells.clear();
+        }
+    }
+    if !cells.is_empty() {
+        cells.resize(7, "   ".to_owned());
+        lines.push(cells.join("  "));
+    }
+    lines.join("\n")
 }
 
 fn manual_refresh_is_allowed(last: Option<Instant>, now: Instant) -> bool {
@@ -1621,6 +1776,49 @@ fn bulletin_statistics_details_content(
     lines.join("\n")
 }
 
+fn bulletin_export_content(subjects: &[Subject], metrics: &BulletinMetrics) -> String {
+    let statistics = suap_domain::calculate_statistics(
+        subjects,
+        metrics.global_frequency.as_deref(),
+        metrics.global_absences.as_deref(),
+        metrics.total_classes.as_deref(),
+        metrics.passed_classes.as_deref(),
+    );
+    let (year, month, day) = utc_date_from_days(now_unix_ms().div_euclid(86_400_000));
+    let mut lines = vec![
+        "SUAP IFAL — Boletim acadêmico".to_owned(),
+        format!("Gerado em {day:02}/{month:02}/{year:04}"),
+        bulletin_statistics_content(&statistics),
+        bulletin_statistics_details_content(&statistics, metrics),
+        String::new(),
+        "Notas por disciplina".to_owned(),
+    ];
+    for subject in subjects {
+        lines.push(subject.name.clone());
+        for (index, note) in subject.grades.iter().enumerate() {
+            lines.push(format!(
+                "Etapa {}: {}",
+                index + 1,
+                note.as_deref().unwrap_or("—")
+            ));
+        }
+        if let Some(recovery) = subject.final_recovery.as_deref() {
+            lines.push(format!("Recuperação final: {recovery}"));
+        }
+        lines.push(format!(
+            "Faltas: {} · Situação: {}",
+            subject.absences.as_deref().unwrap_or("—"),
+            if subject.status.is_empty() {
+                "não informada"
+            } else {
+                subject.status.as_str()
+            }
+        ));
+        lines.push(String::new());
+    }
+    lines.join("\n")
+}
+
 fn notice_detail_content(detail: &NoticeDetail) -> String {
     if detail.attachments.is_empty() {
         return detail.content.clone();
@@ -1786,13 +1984,16 @@ fn scoped_request_id(base: u64, generation: u64) -> LiveId {
 #[cfg(test)]
 mod mobile_content_tests {
     use super::{
-        academic_events_content, bulletin_statistics_content, bulletin_statistics_details_content,
-        calendar_agenda_content, evaluations_content, is_valid_teacher_email,
+        academic_calendar_month_content, academic_events_content, bulletin_export_content,
+        bulletin_statistics_content,
+        bulletin_statistics_details_content, calendar_agenda_content, days_from_civil,
+        days_in_month, evaluations_content, is_valid_teacher_email,
         latest_openable_notice, notice_detail_content, notices_content, remaining_subjects_content,
         schedule_content, scoped_request_id, step_material_index, step_openable_notice,
         suap_document_download_payload, subject_classes_content, subject_classes_request_url,
         subject_materials_content, subject_materials_request_url, teacher_contacts_content,
-        toggle_subject_favorite, utc_year_from_days, BulletinMetrics,
+        step_calendar_month, toggle_subject_favorite, utc_date_from_days, utc_year_from_days,
+        BulletinMetrics,
     };
     use suap_domain::{
         AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeAttachment, NoticeDetail,
@@ -1900,27 +2101,21 @@ mod mobile_content_tests {
             suap_document_download_payload("http://suap.ifal.edu.br/aula.pdf", "aula.pdf")
                 .is_none()
         );
-        assert!(
-            suap_document_download_payload(
-                "https://suap.ifal.edu.br.evil.test/aula.pdf",
-                "aula.pdf"
-            )
-            .is_none()
-        );
-        assert!(
-            suap_document_download_payload(
-                "https://suap.ifal.edu.br/accounts/login/",
-                "aula.pdf"
-            )
-            .is_none()
-        );
-        assert!(
-            suap_document_download_payload(
-                "https://suap.ifal.edu.br/aula.pdf\nX-Header: 1",
-                "aula.pdf"
-            )
-            .is_none()
-        );
+        assert!(suap_document_download_payload(
+            "https://suap.ifal.edu.br.evil.test/aula.pdf",
+            "aula.pdf"
+        )
+        .is_none());
+        assert!(suap_document_download_payload(
+            "https://suap.ifal.edu.br/accounts/login/",
+            "aula.pdf"
+        )
+        .is_none());
+        assert!(suap_document_download_payload(
+            "https://suap.ifal.edu.br/aula.pdf\nX-Header: 1",
+            "aula.pdf"
+        )
+        .is_none());
     }
 
     #[test]
@@ -2107,6 +2302,29 @@ mod mobile_content_tests {
     }
 
     #[test]
+    fn bulletin_pdf_export_contains_academic_data_without_account_secrets() {
+        let content = bulletin_export_content(
+            &[Subject {
+                name: "Matemática".into(),
+                grades: [Some("8,5".into()), Some("7".into()), None, None],
+                absences: Some("2".into()),
+                status: "Cursando".into(),
+                ..Subject::default()
+            }],
+            &BulletinMetrics {
+                global_frequency: Some("94,5".into()),
+                ..BulletinMetrics::default()
+            },
+        );
+        assert!(content.contains("SUAP IFAL — Boletim acadêmico"));
+        assert!(content.contains("Matemática"));
+        assert!(content.contains("Etapa 1: 8,5"));
+        assert!(content.contains("94,5%"));
+        assert!(!content.contains("senha"));
+        assert!(!content.contains("matrícula"));
+    }
+
+    #[test]
     fn account_generation_makes_stale_network_responses_distinguishable() {
         assert_ne!(scoped_request_id(0x10001, 1), scoped_request_id(0x10001, 2));
         assert_ne!(scoped_request_id(0x10001, 1), scoped_request_id(0x10002, 1));
@@ -2117,6 +2335,33 @@ mod mobile_content_tests {
         assert_eq!(utc_year_from_days(0), 1970);
         assert_eq!(utc_year_from_days(20_089), 2025);
         assert_eq!(utc_year_from_days(20_454), 2026);
+        assert_eq!(utc_date_from_days(0), (1970, 1, 1));
+        assert_eq!(days_from_civil(1970, 1, 1), 0);
+        assert_eq!(days_in_month(2024, 2), 29);
+        assert_eq!(days_in_month(2025, 2), 28);
+        assert_eq!(step_calendar_month(2026, 1, -1), (2025, 12));
+        assert_eq!(step_calendar_month(2026, 12, 1), (2027, 1));
+    }
+
+    #[test]
+    fn academic_month_marks_evaluations_and_multi_day_events() {
+        let month = academic_calendar_month_content(
+            2026,
+            12,
+            &[EvaluationEntry {
+                date: "15/12/2026".into(),
+                ..EvaluationEntry::default()
+            }],
+            &[AcademicEvent {
+                start_date: "2026-12-30".into(),
+                end_date: "2026-12-31".into(),
+                ..AcademicEvent::default()
+            }],
+        );
+        assert!(month.contains("DEZEMBRO 2026"));
+        assert!(month.contains("15*"));
+        assert!(month.contains("30*"));
+        assert!(month.contains("31*"));
     }
 
     #[test]
@@ -2346,6 +2591,12 @@ pub struct App {
     #[rust]
     subject_download_request_id: u64,
     #[rust]
+    bulletin_export_pending: bool,
+    #[rust]
+    bulletin_export_serial: u64,
+    #[rust]
+    bulletin_export_request_id: u64,
+    #[rust]
     subject_classes_request_pending: bool,
     #[rust]
     subject_classes_network_loaded: bool,
@@ -2383,6 +2634,10 @@ pub struct App {
     evaluations_request_pending: bool,
     #[rust]
     calendar_request_pending: bool,
+    #[rust]
+    calendar_display_year: i32,
+    #[rust]
+    calendar_display_month: u8,
     #[rust]
     calendar_discovery_pending: bool,
     #[rust]
@@ -2588,6 +2843,8 @@ impl App {
         self.subject_materials_request_id = 0;
         self.subject_download_request_pending = false;
         self.subject_download_request_id = 0;
+        self.bulletin_export_pending = false;
+        self.bulletin_export_request_id = 0;
         self.subject_classes_request_pending = false;
         self.subject_classes_request_id = 0;
         self.evaluations_request_pending = false;
@@ -3392,10 +3649,44 @@ impl App {
     }
 
     fn render_academic_agenda(&mut self, cx: &mut Cx) {
+        if self.calendar_display_year < 1 || !(1..=12).contains(&self.calendar_display_month) {
+            self.calendar_display_year = current_utc_year();
+            self.calendar_display_month = current_utc_month();
+        }
+        self.ui.widget(id!(calendar_month_title)).set_text(
+            cx,
+            &format!(
+                "{} {}",
+                calendar_month_name(self.calendar_display_month),
+                self.calendar_display_year
+            ),
+        );
+        let month = academic_calendar_month_content(
+            self.calendar_display_year,
+            self.calendar_display_month,
+            &self.evaluations,
+            &self.academic_events,
+        );
+        self.ui
+            .widget(id!(calendar_month_content))
+            .set_text(cx, &month);
         let content = calendar_agenda_content(&self.evaluations, &self.academic_events);
         self.ui
             .widget(id!(academic_agenda_live_content))
             .set_text(cx, &content);
+    }
+
+    fn step_calendar_month(&mut self, cx: &mut Cx, direction: i8) {
+        if self.calendar_display_year < 1 || !(1..=12).contains(&self.calendar_display_month) {
+            self.calendar_display_year = current_utc_year();
+            self.calendar_display_month = current_utc_month();
+        }
+        (self.calendar_display_year, self.calendar_display_month) = step_calendar_month(
+            self.calendar_display_year,
+            self.calendar_display_month,
+            direction,
+        );
+        self.render_academic_agenda(cx);
     }
 
     fn handle_cache_event(&mut self, cx: &mut Cx, event: CacheEvent) {
@@ -4369,6 +4660,8 @@ impl App {
                     self.handle_notices_response(cx, response);
                 } else if self.is_current_suap_request(request_id, SUAP_NOTICE_DETAIL_REQUEST_ID) {
                     self.handle_notice_detail_response(cx, response);
+                } else if request_id == LiveId(self.bulletin_export_request_id) {
+                    self.handle_bulletin_export_response(cx, response);
                 } else if request_id == LiveId(self.subject_download_request_id) {
                     self.handle_subject_download_response(cx, response);
                 } else if request_id == LiveId(self.subject_materials_request_id) {
@@ -4464,6 +4757,11 @@ impl App {
                         cx,
                         "Não foi possível carregar o aviso. O resumo permanece disponível.",
                     );
+                } else if request_id == LiveId(self.bulletin_export_request_id) {
+                    self.bulletin_export_pending = false;
+                    self.ui
+                        .widget(id!(bulletin_export_status))
+                        .set_text(cx, "Falha de conexão. Tente exportar o PDF novamente.");
                 } else if request_id == LiveId(self.subject_download_request_id) {
                     self.subject_download_request_pending = false;
                     self.ui
@@ -4700,6 +4998,56 @@ impl App {
         );
     }
 
+    fn export_bulletin_pdf(&mut self, cx: &mut Cx) {
+        if self.demo_mode || self.subject_entries.is_empty() {
+            self.ui
+                .widget(id!(bulletin_export_status))
+                .set_text(cx, "Carregue um boletim real antes de exportar.");
+            return;
+        }
+        if self.bulletin_export_pending {
+            return;
+        }
+        let content = bulletin_export_content(&self.subject_entries, &self.bulletin_metrics);
+        if content.len() > 60_000 {
+            self.ui
+                .widget(id!(bulletin_export_status))
+                .set_text(cx, "O boletim é grande demais para exportar.");
+            return;
+        }
+        let mut request = HttpRequest::new(
+            "suap-native://documents/export-bulletin".to_owned(),
+            HttpMethod::GET,
+        );
+        request.set_body(content.into_bytes());
+        self.bulletin_export_pending = true;
+        self.bulletin_export_serial = self.bulletin_export_serial.wrapping_add(1);
+        let request_id = scoped_request_id(
+            SUAP_BULLETIN_EXPORT_REQUEST_ID,
+            self.account_generation
+                .wrapping_add(self.bulletin_export_serial),
+        );
+        self.bulletin_export_request_id = request_id.0;
+        self.ui
+            .widget(id!(bulletin_export_status))
+            .set_text(cx, "Preparando o PDF…");
+        cx.http_request(request_id, request);
+    }
+
+    fn handle_bulletin_export_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
+        self.bulletin_export_pending = false;
+        let status = if response.status_code == 200 {
+            response
+                .get_string_body()
+                .unwrap_or_else(|| "PDF salvo em Downloads/SUAP.".to_owned())
+        } else {
+            "Não foi possível criar o PDF. Tente novamente.".to_owned()
+        };
+        self.ui
+            .widget(id!(bulletin_export_status))
+            .set_text(cx, &status);
+    }
+
     fn toggle_favorite(&mut self, cx: &mut Cx, index: usize) {
         let Some((subject_id, is_favorite)) =
             toggle_subject_favorite(&mut self.subject_entries, index)
@@ -4815,6 +5163,7 @@ impl MatchEvent for App {
             .set_visible(cx, true);
         self.profile_censored = true;
         self.refresh_profile(cx);
+        self.render_academic_agenda(cx);
         self.request_credential_status(cx);
         self.request_cache_directory(cx);
         cx.redraw_all();
@@ -4878,6 +5227,14 @@ impl MatchEvent for App {
             .ui
             .button(id!(academic_calendar_refresh_button))
             .clicked(actions);
+        let previous_calendar_month_clicked = self
+            .ui
+            .button(id!(calendar_month_previous_button))
+            .clicked(actions);
+        let next_calendar_month_clicked = self
+            .ui
+            .button(id!(calendar_month_next_button))
+            .clicked(actions);
         let favorite_first_clicked = self
             .ui
             .button(id!(subject_1_favorite_button))
@@ -4889,6 +5246,10 @@ impl MatchEvent for App {
         let favorite_third_clicked = self
             .ui
             .button(id!(subject_3_favorite_button))
+            .clicked(actions);
+        let export_bulletin_clicked = self
+            .ui
+            .button(id!(bulletin_export_button))
             .clicked(actions);
         if refresh_schedule_clicked {
             self.manual_refresh(cx, Some(SyncModule::Schedule));
@@ -4942,6 +5303,12 @@ impl MatchEvent for App {
         if refresh_academic_calendar_clicked {
             self.manual_refresh_academic_calendar(cx);
         }
+        if previous_calendar_month_clicked {
+            self.step_calendar_month(cx, -1);
+        }
+        if next_calendar_month_clicked {
+            self.step_calendar_month(cx, 1);
+        }
         if favorite_first_clicked {
             self.toggle_favorite(cx, 0);
         }
@@ -4950,6 +5317,9 @@ impl MatchEvent for App {
         }
         if favorite_third_clicked {
             self.toggle_favorite(cx, 2);
+        }
+        if export_bulletin_clicked {
+            self.export_bulletin_pdf(cx);
         }
         if let Some(username) = self
             .ui

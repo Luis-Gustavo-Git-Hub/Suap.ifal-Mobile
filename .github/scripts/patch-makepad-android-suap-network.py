@@ -109,6 +109,10 @@ def patch_activity(root):
             handleSuapDocumentDownloadRequest(id, metadataId, body);
             return;
         }
+        if ("suap-native://documents/export-bulletin".equals(url)) {
+            handleSuapBulletinExportRequest(id, metadataId, body);
+            return;
+        }
         if ("suap-native://open-login".equals(url)) {
             openSuapLoginWebView(id, metadataId);
             return;
@@ -280,6 +284,107 @@ def patch_activity(root):
         } catch (Exception ignored) {
             // The file remains available in Downloads/SUAP if no PDF viewer is installed.
         }
+    }
+
+    private void handleSuapBulletinExportRequest(long id, long metadataId, byte[] requestBody) {
+        byte[] copiedBody = requestBody == null ? new byte[0] : requestBody.clone();
+        if (requestBody != null) {
+            Arrays.fill(requestBody, (byte) 0);
+        }
+        CompletableFuture.supplyAsync(() -> {
+            android.graphics.pdf.PdfDocument document = new android.graphics.pdf.PdfDocument();
+            byte[] pdfBytes = null;
+            Uri savedUri = null;
+            try {
+                if (copiedBody.length == 0 || copiedBody.length > 60000) {
+                    return android.util.Pair.create(400, "Boletim vazio ou grande demais".getBytes(StandardCharsets.UTF_8));
+                }
+                String report = new String(copiedBody, StandardCharsets.UTF_8);
+                android.graphics.Paint titlePaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                titlePaint.setColor(Color.rgb(0, 91, 150));
+                titlePaint.setTextSize(18);
+                titlePaint.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+                android.graphics.Paint bodyPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                bodyPaint.setColor(Color.rgb(20, 47, 79));
+                bodyPaint.setTextSize(10);
+                int pageNumber = 1;
+                PdfDocument.Page page = document.startPage(
+                    new PdfDocument.PageInfo.Builder(595, 842, pageNumber).create());
+                android.graphics.Canvas canvas = page.getCanvas();
+                canvas.drawText("Boletim acadêmico · SUAP IFAL", 40, 42, titlePaint);
+                float y = 72;
+                for (String line : report.split("\\r?\\n", -1)) {
+                    if (line.isEmpty()) {
+                        y += 8;
+                        continue;
+                    }
+                    int offset = 0;
+                    while (offset < line.length()) {
+                        int count = bodyPaint.breakText(line, offset, line.length(), true, 515, null);
+                        if (count <= 0) {
+                            count = 1;
+                        }
+                        if (y > 790) {
+                            document.finishPage(page);
+                            pageNumber += 1;
+                            page = document.startPage(
+                                new PdfDocument.PageInfo.Builder(595, 842, pageNumber).create());
+                            canvas = page.getCanvas();
+                            y = 48;
+                        }
+                        canvas.drawText(line.substring(offset, offset + count), 40, y, bodyPaint);
+                        y += 16;
+                        offset += count;
+                    }
+                }
+                document.finishPage(page);
+                java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+                document.writeTo(output);
+                pdfBytes = output.toByteArray();
+                Arrays.fill(output.toByteArray(), (byte) 0);
+                if (pdfBytes.length == 0 || pdfBytes.length > 10485760) {
+                    return android.util.Pair.create(413, "PDF inválido ou grande demais".getBytes(StandardCharsets.UTF_8));
+                }
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME,
+                    "Boletim-SUAP-" + System.currentTimeMillis() + ".pdf");
+                values.put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf");
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/SUAP");
+                values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                savedUri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (savedUri == null) {
+                    throw new IOException("Downloads storage unavailable");
+                }
+                try (OutputStream file = getContentResolver().openOutputStream(savedUri)) {
+                    if (file == null) {
+                        throw new IOException("Downloads stream unavailable");
+                    }
+                    file.write(pdfBytes);
+                    file.flush();
+                }
+                ContentValues completed = new ContentValues();
+                completed.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                getContentResolver().update(savedUri, completed, null, null);
+                Uri exportedPdf = savedUri;
+                runOnUiThread(() -> openDownloadedFile(exportedPdf, "application/pdf"));
+                return android.util.Pair.create(
+                    200, "PDF salvo em Downloads/SUAP".getBytes(StandardCharsets.UTF_8));
+            } catch (Exception ignored) {
+                if (savedUri != null) {
+                    getContentResolver().delete(savedUri, null, null);
+                }
+                return android.util.Pair.create(500, "Falha ao exportar o boletim".getBytes(StandardCharsets.UTF_8));
+            } finally {
+                document.close();
+                Arrays.fill(copiedBody, (byte) 0);
+                if (pdfBytes != null) {
+                    Arrays.fill(pdfBytes, (byte) 0);
+                }
+            }
+        }).thenAccept(result -> runOnUiThread(() -> {
+            MakepadNative.onHttpResponse(id, metadataId, result.first, "", result.second);
+            Arrays.fill(result.second, (byte) 0);
+        }));
     }
 
     private static final String suapCredentialsKeyAlias = "suap_mobile_credentials_v1";
