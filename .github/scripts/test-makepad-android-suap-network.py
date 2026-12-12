@@ -13,6 +13,11 @@ SPEC = importlib.util.spec_from_file_location("suap_network_patch", PATCH_PATH)
 PATCH = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PATCH)
 
+TOOLING_PATH = ROOT / ".github/scripts/patch-makepad-android-tooling.py"
+TOOLING_SPEC = importlib.util.spec_from_file_location("makepad_android_tooling_patch", TOOLING_PATH)
+TOOLING = importlib.util.module_from_spec(TOOLING_SPEC)
+TOOLING_SPEC.loader.exec_module(TOOLING)
+
 VALIDATOR_PATH = ROOT / ".github/scripts/validate-makepad-screenshots.py"
 VALIDATOR_SPEC = importlib.util.spec_from_file_location("makepad_screenshot_checks", VALIDATOR_PATH)
 VALIDATOR = importlib.util.module_from_spec(VALIDATOR_SPEC)
@@ -70,6 +75,19 @@ class MakepadNetwork {
 
 
 class AndroidAdapterPatchTests(unittest.TestCase):
+    def test_d8_receives_each_makepad_activity_anonymous_class(self):
+        android_compile = (
+            '            (compiled_java_classes_dir.join("MakepadActivity$1.class").to_str().unwrap()),\n'
+            '            (compiled_java_classes_dir.join("MakepadActivity$2.class").to_str().unwrap()),\n'
+            '            (compiled_java_classes_dir.join("MakepadNative.class").to_str().unwrap()),'
+        )
+
+        patched = TOOLING.patch_activity_d8_input(android_compile)
+        self.assertIn('MakepadActivity$2.class', patched)
+        self.assertIn('MakepadActivity$3.class', patched)
+        self.assertIn('MakepadActivity$4.class', patched)
+        self.assertLess(patched.index('MakepadActivity$3.class'), patched.index('MakepadActivity$4.class'))
+
     def test_profile_control_finder_targets_inputs_and_save_button(self):
         width, height, channels = 120, 240, 3
         pixels = bytearray([244, 246, 248] * width * height)
