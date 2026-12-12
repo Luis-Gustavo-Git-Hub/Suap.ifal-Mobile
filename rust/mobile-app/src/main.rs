@@ -908,7 +908,10 @@ live_design! {
                             }
                             <SurfaceCard> {
                                 <Label> { text: "SIGAA" draw_text: { color: #x142f4f text_style: { font_size: 11 } } }
-                                <Label> { text: "Conexão ainda não migrada" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
+                                profile_sigaa_status = <Label> { text: "Sessão não conectada" draw_text: { color: #x5d6b7a text_style: { font_size: 9 } } }
+                                profile_sigaa_login_button = <QuickAction> {
+                                    text: "Entrar no SIGAA oficial"
+                                }
                             }
                         }
 
@@ -1043,6 +1046,7 @@ const SUAP_SUBJECT_MATERIALS_REQUEST_ID: u64 = 0x5355_4150_000e;
 const SUAP_SUBJECT_CLASSES_REQUEST_ID: u64 = 0x5355_4150_000f;
 const SUAP_DOCUMENT_DOWNLOAD_REQUEST_ID: u64 = 0x5355_4150_0010;
 const SUAP_BULLETIN_EXPORT_REQUEST_ID: u64 = 0x5355_4150_0011;
+const SIGAA_WEBVIEW_REQUEST_ID: u64 = 0x5349_4741_0001;
 const SUAP_ORIGIN: &str = "https://suap.ifal.edu.br";
 
 enum CacheCommand {
@@ -2621,6 +2625,10 @@ pub struct App {
     student_profile: Option<StudentProfile>,
     #[rust]
     profile_login_trigger: ProfileLoginTrigger,
+    #[rust]
+    sigaa_session_authenticated: bool,
+    #[rust]
+    sigaa_login_pending: bool,
     #[rust]
     cache_sender: Option<Sender<CacheCommand>>,
     #[rust]
@@ -4429,6 +4437,19 @@ impl App {
         );
     }
 
+    fn open_official_sigaa_login(&mut self, cx: &mut Cx) {
+        if self.sigaa_login_pending {
+            return;
+        }
+        self.sigaa_login_pending = true;
+        self.sigaa_session_authenticated = false;
+        self.ui
+            .widget(id!(profile_sigaa_status))
+            .set_text(cx, "Abrindo sessão segura do SIGAA…");
+        let request = HttpRequest::new("sigaa-native://open-login".to_owned(), HttpMethod::GET);
+        cx.http_request(LiveId(SIGAA_WEBVIEW_REQUEST_ID), request);
+    }
+
     fn request_bulletin(&mut self, cx: &mut Cx) {
         if !self.profile_session_confirmed
             || self.login_username.is_empty()
@@ -4856,6 +4877,25 @@ impl App {
                     } else {
                         self.set_profile_status(cx, "A autenticação oficial foi cancelada.");
                     }
+                } else if request_id == LiveId(SIGAA_WEBVIEW_REQUEST_ID) {
+                    self.sigaa_login_pending = false;
+                    self.sigaa_session_authenticated = response.status_code == 200;
+                    self.ui.widget(id!(profile_sigaa_status)).set_text(
+                        cx,
+                        if self.sigaa_session_authenticated {
+                            "Sessão SIGAA reconhecida neste dispositivo."
+                        } else {
+                            "Conexão cancelada; nenhuma sessão foi confirmada."
+                        },
+                    );
+                    self.ui.widget(id!(profile_sigaa_login_button)).set_text(
+                        cx,
+                        if self.sigaa_session_authenticated {
+                            "Abrir sessão do SIGAA"
+                        } else {
+                            "Entrar no SIGAA oficial"
+                        },
+                    );
                 }
                 if self.is_current_suap_request(request_id, SUAP_BULLETIN_REQUEST_ID) {
                     self.request_academic_modules(cx);
@@ -4963,6 +5003,12 @@ impl App {
                     // The app remains usable with its in-memory demonstration if local storage is unavailable.
                 } else if self.is_current_suap_request(request_id, SUAP_WEBVIEW_REQUEST_ID) {
                     self.set_profile_status(cx, "Não foi possível abrir a autenticação oficial.");
+                } else if request_id == LiveId(SIGAA_WEBVIEW_REQUEST_ID) {
+                    self.sigaa_login_pending = false;
+                    self.sigaa_session_authenticated = false;
+                    self.ui
+                        .widget(id!(profile_sigaa_status))
+                        .set_text(cx, "Não foi possível abrir o SIGAA. Tente novamente.");
                 } else if request_id == LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID)
                     || request_id == LiveId(SUAP_CREDENTIAL_STATUS_REQUEST_ID)
                     || request_id == LiveId(SUAP_CREDENTIAL_LOAD_REQUEST_ID)
@@ -5542,6 +5588,13 @@ impl MatchEvent for App {
             .clicked(actions)
         {
             self.open_official_login(cx);
+        }
+        if self
+            .ui
+            .button(id!(profile_sigaa_login_button))
+            .clicked(actions)
+        {
+            self.open_official_sigaa_login(cx);
         }
         if self.ui.button(id!(profile_privacy_button)).clicked(actions) {
             self.profile_censored = !self.profile_censored;

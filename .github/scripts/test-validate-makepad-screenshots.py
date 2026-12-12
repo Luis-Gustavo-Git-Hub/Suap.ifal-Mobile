@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Unit tests for the image-based Makepad emulator smoke checks."""
+
+import importlib.util
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).with_name("validate-makepad-screenshots.py")
+SPEC = importlib.util.spec_from_file_location("validate_makepad_screenshots", SCRIPT)
+VALIDATOR = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(VALIDATOR)
+
+
+class ScreenshotValidatorTests(unittest.TestCase):
+    def test_sigaa_action_finder_selects_the_lowest_visible_quick_action(self):
+        width, height, channels = 200, 400, 3
+        pixels = bytearray([255] * (width * height * channels))
+        for start_y in (100, 250):
+            for y in range(start_y, start_y + 20):
+                for x in range(50, 150):
+                    index = (y * width + x) * channels
+                    pixels[index : index + channels] = bytes((234, 242, 247))
+
+        self.assertEqual(
+            VALIDATOR.find_profile_sigaa_login_button_from_pixels(
+                width, height, channels, pixels
+            ),
+            (100, 259),
+        )
+
+        buttons = VALIDATOR.find_profile_quick_action_bands(
+            width, height, channels, pixels
+        )
+        self.assertEqual(len(buttons), 2)
+
+    def test_sigaa_action_finder_rejects_screens_without_quick_actions(self):
+        width, height, channels = 200, 400, 3
+        pixels = bytearray([255] * (width * height * channels))
+        self.assertEqual(
+            VALIDATOR.find_profile_quick_action_bands(width, height, channels, pixels),
+            [],
+        )
+        with self.assertRaisesRegex(ValueError, "both official SUAP and SIGAA"):
+            VALIDATOR.find_profile_sigaa_login_button_from_pixels(
+                width, height, channels, pixels
+            )
+
+    def test_sigaa_action_finder_does_not_mistake_a_single_suap_button(self):
+        width, height, channels = 200, 400, 3
+        pixels = bytearray([255] * (width * height * channels))
+        for y in range(250, 270):
+            for x in range(50, 150):
+                index = (y * width + x) * channels
+                pixels[index : index + channels] = bytes((234, 242, 247))
+        with self.assertRaisesRegex(ValueError, "both official SUAP and SIGAA"):
+            VALIDATOR.find_profile_sigaa_login_button_from_pixels(
+                width, height, channels, pixels
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

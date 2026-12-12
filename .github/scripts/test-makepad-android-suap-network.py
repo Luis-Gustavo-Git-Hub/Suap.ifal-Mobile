@@ -40,6 +40,34 @@ class MakepadActivity {
 }
 """
 
+NETWORK_STUB = """import android.os.AsyncTask;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.concurrent.ExecutionException;
+import java.util.Map;
+import java.util.List;
+class MakepadNetwork {
+    public CompletableFuture<HttpResponse> performHttpRequest(String url, String method, String headers, byte[] body) {
+        return null;
+    }
+    private byte[] readBytesFromStream(InputStream inputStream) throws IOException {
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        return outputStream.toByteArray();
+    }
+    private String getHeadersAsString(Map<String, List<String>> headers) {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
+            String key = entry.getKey();
+            List<String> values = entry.getValue();
+            for (String value : values) {
+                sb.append(key).append(": ").append(value).append("\\r\\n");
+            }
+        }
+        return sb.toString();
+    }
+}
+"""
+
 
 class AndroidAdapterPatchTests(unittest.TestCase):
     def test_profile_control_finder_targets_inputs_and_save_button(self):
@@ -227,6 +255,48 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertIn('title.setText("Sessão SUAP reconhecida")', patched)
         self.assertIn('close.setText("Concluir")', patched)
         self.assertNotIn("completeSuapLogin(true);", patched)
+
+    def test_sigaa_login_uses_an_isolated_official_origin_and_session_result(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            activity = root / "tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java"
+            activity.parent.mkdir(parents=True)
+            activity.write_text(ACTIVITY_STUB, encoding="utf-8")
+
+            PATCH.patch_activity(root)
+            patched = activity.read_text(encoding="utf-8")
+
+        self.assertIn('"sigaa-native://open-login".equals(url)', patched)
+        self.assertIn('"sigaa.ifal.edu.br".equalsIgnoreCase(uri.getHost())', patched)
+        self.assertIn("/sigaa/portais/discente/discente.jsf", patched)
+        self.assertIn("CookieManager.getInstance().flush();", patched)
+        self.assertIn("completeSigaaLogin(sigaaLoginAuthenticated)", patched)
+        self.assertIn("completeSigaaLogin(false)", patched)
+        self.assertIn("authenticated ? 200 : 499", patched)
+        self.assertIn("sigaaLoginWebView = null", patched)
+        rust_source = (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8")
+        self.assertIn('HttpRequest::new("sigaa-native://open-login"', rust_source)
+        self.assertIn("SIGAA_WEBVIEW_REQUEST_ID", rust_source)
+        self.assertIn("Sessão SIGAA reconhecida neste dispositivo.", rust_source)
+
+    def test_sigaa_authenticated_requests_keep_redirects_and_cookies_on_sigaa_origin(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            network = root / "tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadNetwork.java"
+            network.parent.mkdir(parents=True)
+            network.write_text(NETWORK_STUB, encoding="utf-8")
+
+            PATCH.patch_network(root)
+            patched = network.read_text(encoding="utf-8")
+
+        self.assertIn('hasRequestHeader(headers, "X-SIGAA-Request")', patched)
+        self.assertIn('"sigaa.ifal.edu.br", "SIGAA"', patched)
+        self.assertIn('isOfficialServiceUrl(redirectedUrl, host)', patched)
+        self.assertIn('"X-SIGAA-Final-Path: "', patched)
+        self.assertIn('"X-SIGAA-Request".equalsIgnoreCase(key)', patched)
+        self.assertIn('getCookie(currentUrl.toString())', patched)
+        self.assertIn('setCookie(url, cookie', patched)
+        self.assertIn('isOfficialServiceUrl(url, "sigaa.ifal.edu.br")', patched)
 
 
 if __name__ == "__main__":

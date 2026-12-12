@@ -68,7 +68,12 @@ def patch_activity(root):
         "    private View suapLoginOverlay;\n"
         "    private boolean suapLoginAuthenticated;\n"
         "    private long suapLoginRequestId;\n"
-        "    private long suapLoginMetadataId;\n",
+        "    private long suapLoginMetadataId;\n"
+        "    private WebView sigaaLoginWebView;\n"
+        "    private View sigaaLoginOverlay;\n"
+        "    private boolean sigaaLoginAuthenticated;\n"
+        "    private long sigaaLoginRequestId;\n"
+        "    private long sigaaLoginMetadataId;\n",
         "native SUAP WebView state",
     )
     source = replace_once(
@@ -117,6 +122,10 @@ def patch_activity(root):
         }
         if ("suap-native://open-login".equals(url)) {
             openSuapLoginWebView(id, metadataId);
+            return;
+        }
+        if ("sigaa-native://open-login".equals(url)) {
+            openSigaaLoginWebView(id, metadataId);
             return;
         }
         try {
@@ -682,6 +691,135 @@ def patch_activity(root):
         }
     }
 
+    private void openSigaaLoginWebView(long id, long metadataId) {
+        runOnUiThread(() -> {
+            if (activityRoot == null || suapLoginWebView != null || sigaaLoginWebView != null) {
+                MakepadNative.onHttpRequestError(id, metadataId, "SIGAA login view is unavailable.");
+                return;
+            }
+            sigaaLoginRequestId = id;
+            sigaaLoginMetadataId = metadataId;
+            sigaaLoginAuthenticated = false;
+
+            LinearLayout overlay = new LinearLayout(this);
+            overlay.setOrientation(LinearLayout.VERTICAL);
+            overlay.setBackgroundColor(Color.WHITE);
+            overlay.setElevation(suapDp(8));
+            LinearLayout toolbar = new LinearLayout(this);
+            toolbar.setOrientation(LinearLayout.HORIZONTAL);
+            toolbar.setGravity(Gravity.CENTER_VERTICAL);
+            toolbar.setPadding(suapDp(16), 0, suapDp(12), 0);
+            toolbar.setBackgroundColor(Color.rgb(0, 91, 150));
+            TextView title = new TextView(this);
+            title.setText("Entrar no SIGAA oficial");
+            title.setTextColor(Color.WHITE);
+            title.setTextSize(16);
+            title.setGravity(Gravity.CENTER_VERTICAL);
+            toolbar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+            Button close = new Button(this);
+            close.setText("Fechar");
+            close.setTextColor(Color.WHITE);
+            close.setBackgroundColor(Color.rgb(8, 127, 114));
+            close.setOnClickListener(ignored -> completeSigaaLogin(sigaaLoginAuthenticated));
+            toolbar.addView(close, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            WebView webView = new WebView(this);
+            sigaaLoginWebView = webView;
+            webView.setBackgroundColor(Color.WHITE);
+            WebSettings settings = webView.getSettings();
+            settings.setJavaScriptEnabled(true);
+            settings.setDomStorageEnabled(true);
+            settings.setAllowFileAccess(false);
+            settings.setAllowContentAccess(false);
+            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+            CookieManager cookieManager = CookieManager.getInstance();
+            cookieManager.setAcceptCookie(true);
+            cookieManager.setAcceptThirdPartyCookies(webView, false);
+            webView.setWebViewClient(new WebViewClient() {
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                    return !isAllowedSigaaWebViewUrl(request.getUrl().toString());
+                }
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                    return !isAllowedSigaaWebViewUrl(url);
+                }
+                @Override
+                public void onPageFinished(WebView view, String url) {
+                    super.onPageFinished(view, url);
+                    if (!isOfficialSigaaPage(url)) {
+                        return;
+                    }
+                    String checkAuthenticated = "(function(){return !!document.body"
+                        + " && location.pathname.indexOf('/sigaa/portais/discente/discente.jsf') >= 0"
+                        + " && !document.querySelector('input[name=\\\"user.login\\\"],input[name=\\\"user.senha\\\"],input[type=password]')"
+                        + " && !!document.body.innerText.trim();})()";
+                    view.evaluateJavascript(checkAuthenticated, result -> {
+                        if ("true".equals(result) && sigaaLoginWebView == view) {
+                            sigaaLoginAuthenticated = true;
+                            title.setText("Sessão SIGAA reconhecida");
+                            close.setText("Concluir");
+                        }
+                    });
+                }
+            });
+            overlay.addView(toolbar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, suapDp(56)));
+            overlay.addView(webView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+            sigaaLoginOverlay = overlay;
+            activityRoot.addView(overlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            webView.loadUrl("https://sigaa.ifal.edu.br/sigaa/verTelaLogin.do");
+        });
+    }
+
+    private boolean isAllowedSigaaWebViewUrl(String value) {
+        try {
+            Uri uri = Uri.parse(value);
+            return "https".equalsIgnoreCase(uri.getScheme())
+                && "sigaa.ifal.edu.br".equalsIgnoreCase(uri.getHost())
+                && (uri.getPort() == -1 || uri.getPort() == 443)
+                && uri.getUserInfo() == null;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private boolean isOfficialSigaaPage(String value) {
+        return isAllowedSigaaWebViewUrl(value);
+    }
+
+    private void completeSigaaLogin(boolean authenticated) {
+        WebView webView = sigaaLoginWebView;
+        if (webView == null) {
+            return;
+        }
+        long requestId = sigaaLoginRequestId;
+        long metadataId = sigaaLoginMetadataId;
+        View overlay = sigaaLoginOverlay;
+        sigaaLoginWebView = null;
+        sigaaLoginOverlay = null;
+        authenticated = authenticated && sigaaLoginAuthenticated;
+        sigaaLoginAuthenticated = false;
+        sigaaLoginRequestId = 0;
+        sigaaLoginMetadataId = 0;
+        CookieManager.getInstance().flush();
+        if (activityRoot != null && overlay != null) {
+            activityRoot.removeView(overlay);
+        }
+        webView.stopLoading();
+        webView.onPause();
+        webView.setWebViewClient(null);
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(webView::destroy, 500);
+        byte[] responseBody = authenticated
+            ? "authenticated".getBytes(java.nio.charset.StandardCharsets.UTF_8)
+            : new byte[0];
+        MakepadNative.onHttpResponse(requestId, metadataId, authenticated ? 200 : 499, "", responseBody);
+        Arrays.fill(responseBody, (byte) 0);
+    }
+
     private int suapDp(float value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
@@ -746,6 +884,36 @@ def patch_activity(root):
     )
     source = replace_once(
         source,
+        "    public void onBackPressed() {\n"
+        "        if (suapLoginWebView != null) {\n"
+        "            if (suapLoginWebView.canGoBack()) {\n"
+        "                suapLoginWebView.goBack();\n"
+        "            } else {\n"
+        "                completeSuapLogin(false);\n"
+        "            }\n"
+        "            return;\n"
+        "        }",
+        "    public void onBackPressed() {\n"
+        "        if (sigaaLoginWebView != null) {\n"
+        "            if (sigaaLoginWebView.canGoBack()) {\n"
+        "                sigaaLoginWebView.goBack();\n"
+        "            } else {\n"
+        "                completeSigaaLogin(false);\n"
+        "            }\n"
+        "            return;\n"
+        "        }\n"
+        "        if (suapLoginWebView != null) {\n"
+        "            if (suapLoginWebView.canGoBack()) {\n"
+        "                suapLoginWebView.goBack();\n"
+        "            } else {\n"
+        "                completeSuapLogin(false);\n"
+        "            }\n"
+        "            return;\n"
+        "        }",
+        "SIGAA WebView back navigation",
+    )
+    source = replace_once(
+        source,
         "    protected void onDestroy() {\n"
         "        super.onDestroy();\n"
         "        MakepadNative.activityOnDestroy();\n"
@@ -758,6 +926,21 @@ def patch_activity(root):
         "        MakepadNative.activityOnDestroy();\n"
         "    }",
         "SUAP WebView activity cleanup",
+    )
+    source = replace_once(
+        source,
+        "    protected void onDestroy() {\n"
+        "        if (suapLoginWebView != null) {\n"
+        "            completeSuapLogin(false);\n"
+        "        }",
+        "    protected void onDestroy() {\n"
+        "        if (sigaaLoginWebView != null) {\n"
+        "            completeSigaaLogin(false);\n"
+        "        }\n"
+        "        if (suapLoginWebView != null) {\n"
+        "            completeSuapLogin(false);\n"
+        "        }",
+        "SIGAA WebView activity cleanup",
     )
     path.write_text(source, encoding="utf-8")
 
@@ -785,6 +968,9 @@ def patch_network(root):
             try {
                 if (hasRequestHeader(headers, "X-SUAP-Request")) {
                     return performSuapRequest(url, method, headers, body);
+                }
+                if (hasRequestHeader(headers, "X-SIGAA-Request")) {
+                    return performSigaaRequest(url, method, headers, body);
                 }
                 return performStandardRequest(url, method, headers, body);
             } catch (Exception error) {
@@ -824,13 +1010,26 @@ def patch_network(root):
 
     private HttpResponse performSuapRequest(String initialUrl, String initialMethod, String headers, byte[] initialBody)
         throws IOException, InterruptedException {
+        return performAuthenticatedRequest(
+            initialUrl, initialMethod, headers, initialBody, "suap.ifal.edu.br", "SUAP");
+    }
+
+    private HttpResponse performSigaaRequest(String initialUrl, String initialMethod, String headers, byte[] initialBody)
+        throws IOException, InterruptedException {
+        return performAuthenticatedRequest(
+            initialUrl, initialMethod, headers, initialBody, "sigaa.ifal.edu.br", "SIGAA");
+    }
+
+    private HttpResponse performAuthenticatedRequest(
+        String initialUrl, String initialMethod, String headers, byte[] initialBody, String host, String service)
+        throws IOException, InterruptedException {
         URL currentUrl = new URL(initialUrl);
         String currentMethod = initialMethod;
         byte[] currentBody = initialBody;
 
         for (int redirectCount = 0; redirectCount <= 5; redirectCount++) {
-            if (!isOfficialSuapUrl(currentUrl)) {
-                throw new IOException("Authenticated SUAP requests require the official HTTPS origin.");
+            if (!isOfficialServiceUrl(currentUrl, host)) {
+                throw new IOException("Authenticated " + service + " requests require the official HTTPS origin.");
             }
 
             HttpURLConnection connection = null;
@@ -849,17 +1048,17 @@ def patch_network(root):
                 writeRequestBody(connection, currentMethod, currentBody);
 
                 int statusCode = connection.getResponseCode();
-                storeResponseCookies(currentUrl.toString(), connection);
+                storeResponseCookies(currentUrl.toString(), connection, service);
 
                 if (isRedirect(statusCode)) {
                     String location = connection.getHeaderField("Location");
                     if (location != null && !location.isEmpty()) {
                         if (redirectCount == 5) {
-                            throw new IOException("Too many redirects during SUAP authentication.");
+                            throw new IOException("Too many redirects during " + service + " authentication.");
                         }
                         URL redirectedUrl = new URL(currentUrl, location);
-                        if (!isOfficialSuapUrl(redirectedUrl)) {
-                            throw new IOException("SUAP redirected an authenticated request outside its HTTPS origin.");
+                        if (!isOfficialServiceUrl(redirectedUrl, host)) {
+                            throw new IOException(service + " redirected an authenticated request outside its HTTPS origin.");
                         }
                         if ((statusCode == 301 || statusCode == 302 || statusCode == 303)
                             && "POST".equalsIgnoreCase(currentMethod)) {
@@ -879,7 +1078,9 @@ def patch_network(root):
                 if (finalPath == null || finalPath.isEmpty()) {
                     finalPath = "/";
                 }
-                responseHeaders += "X-SUAP-Final-Path: " + finalPath + "\r\n";
+                String finalPathHeader = "SIGAA".equals(service)
+                    ? "X-SIGAA-Final-Path: " : "X-SUAP-Final-Path: ";
+                responseHeaders += finalPathHeader + finalPath + "\r\n";
                 return new HttpResponse(statusCode, responseHeaders, responseBody);
             } finally {
                 if (connection != null) {
@@ -887,7 +1088,7 @@ def patch_network(root):
                 }
             }
         }
-        throw new IOException("Too many redirects during SUAP authentication.");
+        throw new IOException("Too many redirects during " + service + " authentication.");
     }
 
     private void applyRequestHeaders(HttpURLConnection connection, String headers, boolean suapRequest) {
@@ -900,6 +1101,7 @@ def patch_network(root):
             String value = headerPair.substring(separator + 1).trim();
             if (suapRequest && (
                 "X-SUAP-Request".equalsIgnoreCase(key)
+                || "X-SIGAA-Request".equalsIgnoreCase(key)
                 || "Cookie".equalsIgnoreCase(key)
             )) {
                 continue;
@@ -929,8 +1131,16 @@ def patch_network(root):
     }
 
     private boolean isOfficialSuapUrl(URL url) {
+        return isOfficialServiceUrl(url, "suap.ifal.edu.br");
+    }
+
+    private boolean isOfficialSigaaUrl(URL url) {
+        return isOfficialServiceUrl(url, "sigaa.ifal.edu.br");
+    }
+
+    private boolean isOfficialServiceUrl(URL url, String officialHost) {
         return "https".equalsIgnoreCase(url.getProtocol())
-            && "suap.ifal.edu.br".equalsIgnoreCase(url.getHost())
+            && officialHost.equalsIgnoreCase(url.getHost())
             && (url.getPort() == -1 || url.getPort() == 443)
             && url.getUserInfo() == null;
     }
@@ -940,7 +1150,7 @@ def patch_network(root):
             || statusCode == 307 || statusCode == 308;
     }
 
-    private void storeResponseCookies(String url, HttpURLConnection connection)
+    private void storeResponseCookies(String url, HttpURLConnection connection, String service)
         throws IOException, InterruptedException {
         Map<String, List<String>> responseHeaders = connection.getHeaderFields();
         CookieManager cookieManager = CookieManager.getInstance();
@@ -953,7 +1163,7 @@ def patch_network(root):
                 CountDownLatch saved = new CountDownLatch(1);
                 cookieManager.setCookie(url, cookie, ignored -> saved.countDown());
                 if (!saved.await(5, TimeUnit.SECONDS)) {
-                    throw new IOException("Timed out while saving an official SUAP cookie.");
+                    throw new IOException("Timed out while saving an official " + service + " cookie.");
                 }
             }
         }

@@ -88,7 +88,7 @@ def visual_summary(path):
     return hashlib.sha256(pixels).hexdigest(), today_card
 
 
-def check_login_webview(path):
+def check_login_webview(path, service="SUAP"):
     width, height, channels, pixels = read_png(path)
     x_start = width // 10
     x_end = width * 9 // 10
@@ -105,7 +105,7 @@ def check_login_webview(path):
         raise ValueError(
             f"{path}: official login WebView toolbar was not visible ({blue_pixels} blue pixels)"
         )
-    print("Official SUAP login WebView opened and rendered its toolbar.")
+    print(f"Official {service} login WebView opened and rendered its toolbar.")
 
 
 def check_profile_entry(before_path, after_path):
@@ -195,7 +195,7 @@ def find_profile_credential_controls(path):
     return find_profile_credential_controls_from_pixels(*read_png(path))
 
 
-def find_profile_official_login_button_from_pixels(width, height, channels, pixels):
+def find_profile_quick_action_bands(width, height, channels, pixels):
     x_start = width // 20
     x_end = width * 19 // 20
     first_y = height // 10
@@ -214,7 +214,7 @@ def find_profile_official_login_button_from_pixels(width, height, channels, pixe
 
     active = [y for y, count in row_counts.items() if count >= width * 0.45]
     if not active:
-        raise ValueError("the official SUAP action was not found in the Profile screenshot")
+        return []
     groups = []
     start = previous = active[0]
     for y in active[1:]:
@@ -230,6 +230,11 @@ def find_profile_official_login_button_from_pixels(width, height, channels, pixe
         for group in groups
         if minimum_height <= group[1] - group[0] + 1 <= maximum_height
     ]
+    return buttons
+
+
+def find_profile_official_login_button_from_pixels(width, height, channels, pixels):
+    buttons = find_profile_quick_action_bands(width, height, channels, pixels)
     if not buttons:
         raise ValueError("the official SUAP action band was not found in the Profile screenshot")
     button = max(buttons, key=lambda group: (group[1] - group[0] + 1) * group[2])
@@ -238,6 +243,20 @@ def find_profile_official_login_button_from_pixels(width, height, channels, pixe
 
 def find_profile_official_login_button(path):
     return find_profile_official_login_button_from_pixels(*read_png(path))
+
+
+def find_profile_sigaa_login_button_from_pixels(width, height, channels, pixels):
+    buttons = find_profile_quick_action_bands(width, height, channels, pixels)
+    if len(buttons) < 2:
+        raise ValueError(
+            "both official SUAP and SIGAA action bands must be visible to identify SIGAA safely"
+        )
+    button = max(buttons, key=lambda group: (group[0] + group[1]) // 2)
+    return width // 2, (button[0] + button[1]) // 2
+
+
+def find_profile_sigaa_login_button(path):
+    return find_profile_sigaa_login_button_from_pixels(*read_png(path))
 
 
 def check_profile_credentials_saved(before_path, after_path):
@@ -339,6 +358,9 @@ def main(paths):
     if len(paths) == 2 and paths[0] == "--check-login-webview":
         check_login_webview(paths[1])
         return
+    if len(paths) == 2 and paths[0] == "--check-sigaa-login-webview":
+        check_login_webview(paths[1], "SIGAA")
+        return
     if len(paths) == 3 and paths[0] == "--check-profile-entry":
         check_profile_entry(paths[1], paths[2])
         return
@@ -347,6 +369,9 @@ def main(paths):
         return
     if len(paths) == 2 and paths[0] == "--find-profile-official-login":
         print(" ".join(str(value) for value in find_profile_official_login_button(paths[1])))
+        return
+    if len(paths) == 2 and paths[0] == "--find-profile-sigaa-login":
+        print(" ".join(str(value) for value in find_profile_sigaa_login_button(paths[1])))
         return
     if len(paths) == 3 and paths[0] == "--check-profile-credentials-saved":
         check_profile_credentials_saved(paths[1], paths[2])

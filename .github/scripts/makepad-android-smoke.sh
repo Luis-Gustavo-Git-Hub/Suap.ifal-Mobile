@@ -408,6 +408,42 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   sleep 1
   assert_app_foreground "after closing SUAP login WebView" || exit 1
 
+  # The separate SIGAA session must open only from its own Profile action.
+  # This runs before saving synthetic SUAP credentials so scrolling cannot
+  # trigger a request with test-only values.
+  sigaa_action_found=false
+  sigaa_action_error=""
+  sigaa_profile_screen="$workspace/artifacts/suap-makepad-profile-sigaa.png"
+  for attempt in $(seq 1 5); do
+    capture_screen "$sigaa_profile_screen"
+    if sigaa_action_controls="$(python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+      --find-profile-sigaa-login "$sigaa_profile_screen" 2>&1)"; then
+      sigaa_action_found=true
+      break
+    fi
+    sigaa_action_error="$sigaa_action_controls"
+    if [ "$attempt" -lt 5 ]; then
+      adb_input swipe "$scroll_x" "$scroll_start_y" "$scroll_x" "$scroll_end_y" 600
+      sleep 1
+      assert_app_foreground "while scrolling to the SIGAA Profile action" || exit 1
+    fi
+  done
+  if [ "$sigaa_action_found" != true ]; then
+    echo "$sigaa_action_error" >&2
+    echo "The official SIGAA action remained outside the visible Profile area after five swipes." >&2
+    exit 1
+  fi
+  read -r sigaa_login_x sigaa_login_y <<< "$sigaa_action_controls"
+  adb_input tap "$sigaa_login_x" "$sigaa_login_y"
+  sleep 2
+  sigaa_login_screen="$workspace/artifacts/suap-makepad-sigaa-login-webview.png"
+  capture_screen "$sigaa_login_screen"
+  python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+    --check-sigaa-login-webview "$sigaa_login_screen"
+  adb_input tap "$close_x" "$close_y"
+  sleep 1
+  assert_app_foreground "after closing SIGAA login WebView" || exit 1
+
   # Return to the form before entering the synthetic local-storage values.
   credential_controls_found=false
   credential_control_error=""

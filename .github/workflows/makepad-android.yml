@@ -35,6 +35,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Test Android SUAP adapter patch
         run: python3 .github/scripts/test-makepad-android-suap-network.py
+      - name: Test screenshot-based Android smoke checks
+        run: python3 .github/scripts/test-validate-makepad-screenshots.py
       - name: Test Android emulator install recovery
         run: python3 .github/scripts/test-adb-install-retry.py
       - name: Test Makepad launcher resolution
@@ -152,6 +154,8 @@ jobs:
             artifacts/suap-makepad-profile-credentials-saved.png
             artifacts/suap-makepad-profile-credentials-restored.png
             artifacts/suap-makepad-login-webview.png
+            artifacts/suap-makepad-profile-sigaa.png
+            artifacts/suap-makepad-sigaa-login-webview.png
             artifacts/suap-makepad-profile-private.png
             artifacts/suap-makepad-profile-scrolled.png
             artifacts/suap-makepad-smoke-notes.txt
