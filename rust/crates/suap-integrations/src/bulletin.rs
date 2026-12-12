@@ -192,8 +192,8 @@ pub fn parse_bulletin_metrics(html: &str) -> BulletinMetrics {
                     .filter(|_| footer_cells.len() >= 4)
             })
             .and_then(|value| digits_only(&value));
-    let global_absences = footer_cell("tfoot td[headers='th_total_faltas']")
-        .and_then(|value| digits_only(&value));
+    let global_absences =
+        footer_cell("tfoot td[headers='th_total_faltas']").and_then(|value| digits_only(&value));
     let global_frequency = footer_cell("tfoot td[headers='th_frequencia']")
         .or_else(|| footer_cells.iter().find(|cell| cell.contains('%')).cloned())
         .and_then(|value| decimal_number(&value));
