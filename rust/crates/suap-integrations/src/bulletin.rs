@@ -156,7 +156,14 @@ fn apply_current_stage_class_averages(subjects: &mut [Subject], document: &Html)
         .next()
         .and_then(|link| link.value().attr("href"))
         .and_then(|href| href.split("etapa=").nth(1))
-        .and_then(|value| value.chars().take_while(char::is_ascii_digit).collect::<String>().parse::<usize>().ok())
+        .and_then(|value| {
+            value
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect::<String>()
+                .parse::<usize>()
+                .ok()
+        })
         .filter(|stage| (1..=4).contains(stage))
         .unwrap_or(1)
         - 1;
@@ -200,7 +207,11 @@ fn apply_current_stage_class_averages(subjects: &mut [Subject], document: &Html)
             let Some((index, _)) = matching else {
                 continue;
             };
-            let Some(average) = values.get(index).copied().flatten().filter(|value| *value > 0.0)
+            let Some(average) = values
+                .get(index)
+                .copied()
+                .flatten()
+                .filter(|value| *value > 0.0)
             else {
                 continue;
             };
@@ -308,9 +319,7 @@ fn unescape_js_unicode(value: &str) -> String {
             && characters.get(index + 1) == Some(&'u')
             && index + 6 <= characters.len()
         {
-            let hex = characters[index + 2..index + 6]
-                .iter()
-                .collect::<String>();
+            let hex = characters[index + 2..index + 6].iter().collect::<String>();
             if let Ok(code_point) = u32::from_str_radix(&hex, 16) {
                 if let Some(character) = char::from_u32(code_point) {
                     output.push(character);
