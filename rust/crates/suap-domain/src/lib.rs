@@ -209,6 +209,17 @@ pub struct EvaluationEntry {
     pub time_or_detail: String,
 }
 
+/// Evento institucional exibido no calendário acadêmico do SUAP.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct AcademicEvent {
+    pub id: String,
+    pub date_info: String,
+    pub description: String,
+    /// Datas em formato ISO 8601 (`AAAA-MM-DD`) para ordenação local.
+    pub start_date: String,
+    pub end_date: String,
+}
+
 /// Merges a refreshed bulletin with locally stored subject state.
 ///
 /// An empty response is treated as an invalid/unknown refresh and keeps the

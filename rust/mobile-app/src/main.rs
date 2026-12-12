@@ -9,7 +9,8 @@ use std::cell::Cell;
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use suap_application::sync::SyncModule;
-use suap_domain::{DiaryEntry, EvaluationEntry, Notice, ScheduleEntry, Subject};
+use suap_domain::{AcademicEvent, DiaryEntry, EvaluationEntry, Notice, ScheduleEntry, Subject};
+use suap_integrations::academic_calendar::{academic_calendar_path, parse_academic_calendar};
 use suap_integrations::auth::{AuthMethod, AuthPage, AuthRequest, LoginFlow};
 use suap_integrations::evaluations::parse_evaluations;
 use suap_integrations::notices::parse_notices;
@@ -470,6 +471,20 @@ live_design! {
                                 draw_text: { color: #x142f4f text_style: { font_size: 12 } }
                             }
                         }
+                        <View> {
+                            width: Fill
+                            height: Fit
+                            flow: Right
+                            align: { y: 0.5 }
+                            <Label> { text: "Calendário acadêmico" draw_text: { color: #x142f4f text_style: { font_size: 16 } } }
+                            academic_calendar_refresh_button = <QuickAction> { text: "Atualizar" width: 88 height: 40 }
+                        }
+                        <SurfaceCard> {
+                            academic_calendar_live_content = <Label> {
+                                text: "Nenhum evento do calendário acadêmico foi carregado."
+                                draw_text: { color: #x142f4f text_style: { font_size: 12 } }
+                            }
+                        }
                     }
 
                     profile_page = <ScrollYView> {
@@ -788,6 +803,7 @@ const SUAP_SCHEDULE_REQUEST_ID: u64 = 0x5355_4150_0008;
 const SUAP_NOTICES_REQUEST_ID: u64 = 0x5355_4150_0009;
 const SUAP_STORAGE_PATH_REQUEST_ID: u64 = 0x5355_4150_000a;
 const SUAP_EVALUATIONS_REQUEST_ID: u64 = 0x5355_4150_000b;
+const SUAP_ACADEMIC_CALENDAR_REQUEST_ID: u64 = 0x5355_4150_000c;
 const SUAP_ORIGIN: &str = "https://suap.ifal.edu.br";
 
 enum CacheCommand {
@@ -799,6 +815,8 @@ enum CacheCommand {
     SaveNotices(CacheScope, Vec<Notice>, i64),
     LoadEvaluations(CacheScope),
     SaveEvaluations(CacheScope, Vec<EvaluationEntry>, i64),
+    LoadAcademicEvents(CacheScope),
+    SaveAcademicEvents(CacheScope, Vec<AcademicEvent>, i64),
 }
 
 enum CacheEvent {
@@ -822,6 +840,11 @@ enum CacheEvent {
     EvaluationsLoaded {
         scope: CacheScope,
         evaluations: Vec<EvaluationEntry>,
+        has_cache: bool,
+    },
+    AcademicEventsLoaded {
+        scope: CacheScope,
+        events: Vec<AcademicEvent>,
         has_cache: bool,
     },
     Saved {
@@ -904,6 +927,22 @@ fn start_cache_worker(path: String, events: ToUISender<CacheEvent>) -> Sender<Ca
                     module: "evaluations",
                     success: store.sync_evaluations(&scope, &evaluations, at_ms).is_ok(),
                 },
+                CacheCommand::LoadAcademicEvents(scope) => {
+                    let has_cache = store
+                        .last_module_synced_at_ms(&scope, "academic_calendar")
+                        .ok()
+                        .flatten()
+                        .is_some();
+                    CacheEvent::AcademicEventsLoaded {
+                        events: store.load_academic_events(&scope).unwrap_or_default(),
+                        scope,
+                        has_cache,
+                    }
+                }
+                CacheCommand::SaveAcademicEvents(scope, events, at_ms) => CacheEvent::Saved {
+                    module: "academic_calendar",
+                    success: store.sync_academic_events(&scope, &events, at_ms).is_ok(),
+                },
             };
             let _ = events.send(event);
         }
@@ -917,6 +956,27 @@ fn now_unix_ms() -> i64 {
         .unwrap_or_default()
         .as_millis()
         .min(i64::MAX as u128) as i64
+}
+
+fn current_utc_year() -> i32 {
+    let days_since_epoch = now_unix_ms().div_euclid(86_400_000);
+    utc_year_from_days(days_since_epoch)
+}
+
+fn utc_year_from_days(days_since_epoch: i64) -> i32 {
+    let z = days_since_epoch + 719_468;
+    let era = z.div_euclid(146_097);
+    let day_of_era = z - era * 146_097;
+    let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524
+        - day_of_era / 146_096)
+        / 365;
+    let mut year = year_of_era + era * 400;
+    let day_of_year = day_of_era
+        - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let month = month_prime + if month_prime < 10 { 3 } else { -9 };
+    year += i64::from(month <= 2);
+    year as i32
 }
 
 fn manual_refresh_is_allowed(last: Option<Instant>, now: Instant) -> bool {
@@ -1007,14 +1067,28 @@ fn evaluations_content(evaluations: &[EvaluationEntry]) -> String {
         .join("\n\n")
 }
 
+fn academic_events_content(events: &[AcademicEvent]) -> String {
+    if events.is_empty() {
+        return "Nenhum evento encontrado no calendário acadêmico do SUAP.".to_owned();
+    }
+    events
+        .iter()
+        .map(|event| format!("{}\n{}", event.date_info, event.description))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
 fn scoped_request_id(base: u64, generation: u64) -> LiveId {
     LiveId(base.wrapping_add(generation.wrapping_mul(1 << 16)))
 }
 
 #[cfg(test)]
 mod mobile_content_tests {
-    use super::{evaluations_content, notices_content, schedule_content, scoped_request_id};
-    use suap_domain::{DiaryEntry, EvaluationEntry, Notice, ScheduleEntry};
+    use super::{
+        academic_events_content, evaluations_content, notices_content, schedule_content,
+        scoped_request_id, utc_year_from_days,
+    };
+    use suap_domain::{AcademicEvent, DiaryEntry, EvaluationEntry, Notice, ScheduleEntry};
 
     #[test]
     fn schedule_shows_empty_state_instead_of_sample_data() {
@@ -1067,6 +1141,13 @@ mod mobile_content_tests {
     }
 
     #[test]
+    fn calendar_default_year_uses_utc_epoch_dates() {
+        assert_eq!(utc_year_from_days(0), 1970);
+        assert_eq!(utc_year_from_days(20_089), 2025);
+        assert_eq!(utc_year_from_days(20_454), 2026);
+    }
+
+    #[test]
     fn evaluation_content_has_explicit_empty_and_populated_states() {
         assert_eq!(
             evaluations_content(&[]),
@@ -1081,6 +1162,22 @@ mod mobile_content_tests {
         let rendered = evaluations_content(&[exam]);
         assert!(rendered.contains("15/12/2026  ·  Matemática I"));
         assert!(rendered.contains("Prova final"));
+    }
+
+    #[test]
+    fn academic_calendar_content_has_explicit_empty_and_populated_states() {
+        assert_eq!(
+            academic_events_content(&[]),
+            "Nenhum evento encontrado no calendário acadêmico do SUAP."
+        );
+        let event = AcademicEvent {
+            date_info: "09/02/2026".into(),
+            description: "Início do semestre letivo".into(),
+            ..AcademicEvent::default()
+        };
+        let rendered = academic_events_content(&[event]);
+        assert!(rendered.contains("09/02/2026"));
+        assert!(rendered.contains("Início do semestre letivo"));
     }
 }
 
@@ -1192,11 +1289,19 @@ pub struct App {
     #[rust]
     evaluations: Vec<EvaluationEntry>,
     #[rust]
+    academic_events: Vec<AcademicEvent>,
+    #[rust]
     schedule_request_pending: bool,
     #[rust]
     notices_request_pending: bool,
     #[rust]
     evaluations_request_pending: bool,
+    #[rust]
+    calendar_request_pending: bool,
+    #[rust]
+    calendar_discovery_pending: bool,
+    #[rust]
+    calendar_page_path: String,
     #[rust]
     academic_sync_pending: bool,
     #[rust]
@@ -1378,7 +1483,8 @@ impl App {
             let _ = sender.send(CacheCommand::LoadSubjects(scope.clone()));
             let _ = sender.send(CacheCommand::LoadSchedule(scope.clone()));
             let _ = sender.send(CacheCommand::LoadNotices(scope.clone()));
-            let _ = sender.send(CacheCommand::LoadEvaluations(scope));
+            let _ = sender.send(CacheCommand::LoadEvaluations(scope.clone()));
+            let _ = sender.send(CacheCommand::LoadAcademicEvents(scope));
         }
     }
 
@@ -1391,6 +1497,8 @@ impl App {
         self.schedule_request_pending = false;
         self.notices_request_pending = false;
         self.evaluations_request_pending = false;
+        self.calendar_request_pending = false;
+        self.calendar_discovery_pending = false;
         self.academic_sync_pending = false;
     }
 
@@ -1408,10 +1516,12 @@ impl App {
             self.schedule_diaries.clear();
             self.notices.clear();
             self.evaluations.clear();
+            self.academic_events.clear();
             self.apply_subjects(cx, &[]);
             self.render_schedule(cx);
             self.render_notices(cx);
             self.render_evaluations(cx);
+            self.render_academic_events(cx);
             self.ui.widget(id!(home_demo_badge)).set_visible(cx, false);
             self.ui
                 .widget(id!(bulletin_demo_badge))
@@ -1467,6 +1577,16 @@ impl App {
         }
     }
 
+    fn save_academic_events_to_cache(&self) {
+        if let (Some(sender), Some(scope)) = (&self.cache_sender, &self.cache_scope) {
+            let _ = sender.send(CacheCommand::SaveAcademicEvents(
+                scope.clone(),
+                self.academic_events.clone(),
+                now_unix_ms(),
+            ));
+        }
+    }
+
     fn render_schedule(&mut self, cx: &mut Cx) {
         let content = schedule_content(&self.schedule_entries, &self.schedule_diaries);
         self.ui
@@ -1507,6 +1627,13 @@ impl App {
         let content = evaluations_content(&self.evaluations);
         self.ui
             .widget(id!(evaluations_live_content))
+            .set_text(cx, &content);
+    }
+
+    fn render_academic_events(&mut self, cx: &mut Cx) {
+        let content = academic_events_content(&self.academic_events);
+        self.ui
+            .widget(id!(academic_calendar_live_content))
             .set_text(cx, &content);
     }
 
@@ -1611,6 +1738,14 @@ impl App {
                     self.render_evaluations(cx);
                 }
             }
+            CacheEvent::AcademicEventsLoaded {
+                scope,
+                events,
+                has_cache,
+            } if self.cache_scope.as_ref() == Some(&scope) => {
+                self.academic_events = if has_cache { events } else { Vec::new() };
+                self.render_academic_events(cx);
+            }
             CacheEvent::Saved { module, success } if success && module == "bulletin" => {
                 self.set_profile_status(cx, "Boletim salvo para consulta offline.");
             }
@@ -1618,7 +1753,8 @@ impl App {
             | CacheEvent::SubjectsLoaded { .. }
             | CacheEvent::ScheduleLoaded { .. }
             | CacheEvent::NoticesLoaded { .. }
-            | CacheEvent::EvaluationsLoaded { .. } => {}
+            | CacheEvent::EvaluationsLoaded { .. }
+            | CacheEvent::AcademicEventsLoaded { .. } => {}
         }
     }
 
@@ -2068,11 +2204,54 @@ impl App {
         );
     }
 
+    fn request_academic_calendar(&mut self, cx: &mut Cx) {
+        if !self.profile_authenticated || !self.profile_session_confirmed {
+            self.academic_sync_pending = false;
+            return;
+        }
+        if self.calendar_request_pending {
+            return;
+        }
+        self.calendar_request_pending = true;
+        self.calendar_discovery_pending = true;
+        self.request_academic_calendar_url(cx, "/");
+    }
+
+    fn request_academic_calendar_url(&mut self, cx: &mut Cx, path: &str) {
+        let safe_path = if path.starts_with('/') && !path.starts_with("//") {
+            path
+        } else {
+            "/edu/calendarioacademico/"
+        };
+        self.calendar_page_path = safe_path.to_owned();
+        let mut request = HttpRequest::new(format!("{SUAP_ORIGIN}{safe_path}"), HttpMethod::GET);
+        request.set_header("X-SUAP-Request".to_owned(), "1".to_owned());
+        request.set_header(
+            "User-Agent".to_owned(),
+            "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36".to_owned(),
+        );
+        cx.http_request(
+            scoped_request_id(SUAP_ACADEMIC_CALENDAR_REQUEST_ID, self.account_generation),
+            request,
+        );
+    }
+
+    fn retry_academic_calendar_fallback(&mut self, cx: &mut Cx) -> bool {
+        let fallback_path = "/edu/calendarioacademico/";
+        if self.calendar_page_path == fallback_path {
+            return false;
+        }
+        self.calendar_discovery_pending = false;
+        self.request_academic_calendar_url(cx, fallback_path);
+        true
+    }
+
     fn advance_academic_sync(&mut self, cx: &mut Cx) {
         if !self.academic_sync_pending
             || self.schedule_request_pending
             || self.notices_request_pending
             || self.evaluations_request_pending
+            || self.calendar_request_pending
         {
             return;
         }
@@ -2126,6 +2305,24 @@ impl App {
         self.last_manual_refresh = Some(Instant::now());
         self.request_evaluations(cx);
         self.set_profile_status(cx, "Atualizando o calendário de avaliações…");
+    }
+
+    fn manual_refresh_academic_calendar(&mut self, cx: &mut Cx) {
+        if !self.profile_authenticated || !self.profile_session_confirmed {
+            self.set_profile_status(cx, "Conecte ao SUAP no Perfil antes de atualizar.");
+            return;
+        }
+        if self.calendar_request_pending || self.academic_sync_pending {
+            self.set_profile_status(cx, "O calendário já está sendo atualizado.");
+            return;
+        }
+        if !manual_refresh_is_allowed(self.last_manual_refresh, Instant::now()) {
+            self.set_profile_status(cx, "Aguarde um minuto antes de atualizar novamente.");
+            return;
+        }
+        self.last_manual_refresh = Some(Instant::now());
+        self.request_academic_calendar(cx);
+        self.set_profile_status(cx, "Atualizando o calendário acadêmico…");
     }
 
     fn handle_schedule_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
@@ -2197,7 +2394,6 @@ impl App {
 
     fn handle_evaluations_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
         self.evaluations_request_pending = false;
-        self.academic_sync_pending = false;
         if !(200..300).contains(&response.status_code) {
             self.set_profile_status(
                 cx,
@@ -2232,6 +2428,62 @@ impl App {
         }
     }
 
+    fn handle_academic_calendar_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
+        if !(200..300).contains(&response.status_code) {
+            if !self.calendar_discovery_pending && self.retry_academic_calendar_fallback(cx) {
+                return;
+            }
+            self.calendar_request_pending = false;
+            self.calendar_discovery_pending = false;
+            self.academic_sync_pending = false;
+            self.set_profile_status(cx, "Calendário acadêmico indisponível. O cache foi mantido.");
+            return;
+        }
+        let final_url = suap_response_url(response, "/");
+        if !suap_integrations::auth::is_official_suap_url(&final_url)
+            || final_url.contains("/accounts/login")
+        {
+            self.profile_authenticated = false;
+            self.profile_session_confirmed = false;
+            self.calendar_request_pending = false;
+            self.calendar_discovery_pending = false;
+            self.academic_sync_pending = false;
+            self.set_profile_status(
+                cx,
+                "Sua sessão expirou. O calendário acadêmico salvo continua disponível.",
+            );
+            return;
+        }
+        let html = response.get_string_body().unwrap_or_default();
+        if self.calendar_discovery_pending {
+            self.calendar_discovery_pending = false;
+            let path = academic_calendar_path(&html)
+                .unwrap_or_else(|| "/edu/calendarioacademico/".to_owned());
+            self.request_academic_calendar_url(cx, &path);
+            return;
+        }
+        self.calendar_request_pending = false;
+        match parse_academic_calendar(&html, current_utc_year()) {
+            Ok(events) => {
+                self.academic_events = events;
+                self.render_academic_events(cx);
+                self.save_academic_events_to_cache();
+                self.academic_sync_pending = false;
+                self.set_profile_status(cx, "Calendário acadêmico atualizado do SUAP.");
+            }
+            Err(_) => {
+                if self.retry_academic_calendar_fallback(cx) {
+                    return;
+                }
+                self.academic_sync_pending = false;
+                self.set_profile_status(
+                    cx,
+                    "O formato do calendário mudou. O último cache foi mantido.",
+                );
+            }
+        }
+    }
+
     fn handle_network_response(&mut self, cx: &mut Cx, item: &NetworkResponseItem) {
         let request_id = item.request_id;
         match &item.response {
@@ -2249,6 +2501,10 @@ impl App {
                     self.handle_notices_response(cx, response);
                 } else if self.is_current_suap_request(request_id, SUAP_EVALUATIONS_REQUEST_ID) {
                     self.handle_evaluations_response(cx, response);
+                } else if self
+                    .is_current_suap_request(request_id, SUAP_ACADEMIC_CALENDAR_REQUEST_ID)
+                {
+                    self.handle_academic_calendar_response(cx, response);
                 } else if self.is_current_suap_request(request_id, SUAP_PROFILE_REQUEST_ID) {
                     self.handle_profile_response(cx, response);
                 } else if request_id == LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID)
@@ -2287,7 +2543,9 @@ impl App {
                     self.advance_academic_sync(cx);
                 } else if self.is_current_suap_request(request_id, SUAP_EVALUATIONS_REQUEST_ID) {
                     self.evaluations_request_pending = false;
-                    self.academic_sync_pending = false;
+                    if self.academic_sync_pending {
+                        self.request_academic_calendar(cx);
+                    }
                 }
             }
             NetworkResponse::HttpRequestError(_) => {
@@ -2326,10 +2584,22 @@ impl App {
                     );
                 } else if self.is_current_suap_request(request_id, SUAP_EVALUATIONS_REQUEST_ID) {
                     self.evaluations_request_pending = false;
-                    self.academic_sync_pending = false;
                     self.set_profile_status(
                         cx,
                         "Não foi possível atualizar as avaliações. O cache foi mantido.",
+                    );
+                } else if self
+                    .is_current_suap_request(request_id, SUAP_ACADEMIC_CALENDAR_REQUEST_ID)
+                {
+                    if self.retry_academic_calendar_fallback(cx) {
+                        return;
+                    }
+                    self.calendar_request_pending = false;
+                    self.calendar_discovery_pending = false;
+                    self.academic_sync_pending = false;
+                    self.set_profile_status(
+                        cx,
+                        "Não foi possível atualizar o calendário acadêmico. O cache foi mantido.",
                     );
                 } else if request_id == LiveId(SUAP_STORAGE_PATH_REQUEST_ID) {
                     // The app remains usable with its in-memory demonstration if local storage is unavailable.
@@ -2351,6 +2621,10 @@ impl App {
                     || self.is_current_suap_request(request_id, SUAP_NOTICES_REQUEST_ID)
                 {
                     self.advance_academic_sync(cx);
+                } else if self.is_current_suap_request(request_id, SUAP_EVALUATIONS_REQUEST_ID)
+                    && self.academic_sync_pending
+                {
+                    self.request_academic_calendar(cx);
                 }
             }
             _ => {}
@@ -2554,6 +2828,10 @@ impl MatchEvent for App {
             .ui
             .button(id!(evaluations_refresh_button))
             .clicked(actions);
+        let refresh_academic_calendar_clicked = self
+            .ui
+            .button(id!(academic_calendar_refresh_button))
+            .clicked(actions);
         if refresh_schedule_clicked {
             self.manual_refresh(cx, Some(SyncModule::Schedule));
         }
@@ -2562,6 +2840,9 @@ impl MatchEvent for App {
         }
         if refresh_evaluations_clicked {
             self.manual_refresh_evaluations(cx);
+        }
+        if refresh_academic_calendar_clicked {
+            self.manual_refresh_academic_calendar(cx);
         }
         if let Some(username) = self
             .ui

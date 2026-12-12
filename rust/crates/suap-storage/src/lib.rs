@@ -2,7 +2,9 @@
 
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::{error::Error, fmt, path::Path};
-use suap_domain::{merge_subjects, DiaryEntry, EvaluationEntry, Notice, ScheduleEntry, Subject};
+use suap_domain::{
+    merge_subjects, AcademicEvent, DiaryEntry, EvaluationEntry, Notice, ScheduleEntry, Subject,
+};
 
 const SUBJECT_COLUMNS: &str = "id, name, url, grade1, grade2, grade3, grade4, \
 class_grade1, class_grade2, class_grade3, class_grade4, final_recovery, \
@@ -155,6 +157,16 @@ impl SqliteSubjectStore {
                  title TEXT NOT NULL,
                  date TEXT NOT NULL,
                  time_or_detail TEXT NOT NULL,
+                 PRIMARY KEY (account_scope, academic_period, id)
+             );
+             CREATE TABLE IF NOT EXISTS rust_academic_event_cache (
+                 account_scope TEXT NOT NULL,
+                 academic_period TEXT NOT NULL,
+                 id TEXT NOT NULL,
+                 date_info TEXT NOT NULL,
+                 description TEXT NOT NULL,
+                 start_date TEXT NOT NULL,
+                 end_date TEXT NOT NULL,
                  PRIMARY KEY (account_scope, academic_period, id)
              );
              CREATE TABLE IF NOT EXISTS rust_module_metadata (
@@ -465,6 +477,63 @@ impl SqliteSubjectStore {
             )?;
         }
         update_module_timestamp(&transaction, scope, "evaluations", synced_at_ms)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn load_academic_events(
+        &self,
+        scope: &CacheScope,
+    ) -> Result<Vec<AcademicEvent>, StorageError> {
+        let mut statement = self.connection.prepare(
+            "SELECT id, date_info, description, start_date, end_date
+             FROM rust_academic_event_cache
+             WHERE account_scope = ?1 AND academic_period = ?2
+             ORDER BY start_date, description COLLATE NOCASE",
+        )?;
+        let events = statement
+            .query_map(params![scope.account_scope, scope.academic_period], |row| {
+                Ok(AcademicEvent {
+                    id: row.get(0)?,
+                    date_info: row.get(1)?,
+                    description: row.get(2)?,
+                    start_date: row.get(3)?,
+                    end_date: row.get(4)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(events)
+    }
+
+    /// A valid calendar replaces the previous snapshot, including a valid empty calendar.
+    pub fn sync_academic_events(
+        &mut self,
+        scope: &CacheScope,
+        events: &[AcademicEvent],
+        synced_at_ms: i64,
+    ) -> Result<(), StorageError> {
+        let transaction = self.connection.transaction()?;
+        transaction.execute(
+            "DELETE FROM rust_academic_event_cache WHERE account_scope = ?1 AND academic_period = ?2",
+            params![scope.account_scope, scope.academic_period],
+        )?;
+        for event in events {
+            transaction.execute(
+                "INSERT INTO rust_academic_event_cache (
+                     account_scope, academic_period, id, date_info, description, start_date, end_date
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    scope.account_scope,
+                    scope.academic_period,
+                    event.id,
+                    event.date_info,
+                    event.description,
+                    event.start_date,
+                    event.end_date
+                ],
+            )?;
+        }
+        update_module_timestamp(&transaction, scope, "academic_calendar", synced_at_ms)?;
         transaction.commit()?;
         Ok(())
     }

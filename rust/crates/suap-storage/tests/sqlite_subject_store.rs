@@ -1,5 +1,5 @@
 use std::sync::atomic::{AtomicU64, Ordering};
-use suap_domain::{DiaryEntry, EvaluationEntry, Notice, ScheduleEntry, Subject};
+use suap_domain::{AcademicEvent, DiaryEntry, EvaluationEntry, Notice, ScheduleEntry, Subject};
 use suap_storage::{CacheScope, SqliteSubjectStore, StorageError};
 
 fn subject(id: &str, name: &str) -> Subject {
@@ -23,6 +23,16 @@ fn schedule_lesson(id: &str, day: &str, name: &str) -> ScheduleEntry {
         subject_name: name.to_owned(),
         teacher: "Prof. Silva".to_owned(),
         room: "Sala 12".to_owned(),
+    }
+}
+
+fn academic_event(id: &str, description: &str) -> AcademicEvent {
+    AcademicEvent {
+        id: id.to_owned(),
+        date_info: "09/02/2026".to_owned(),
+        description: description.to_owned(),
+        start_date: "2026-02-09".to_owned(),
+        end_date: "2026-02-09".to_owned(),
     }
 }
 
@@ -264,6 +274,53 @@ fn evaluation_cache_survives_reopen_and_accepts_a_valid_empty_calendar() {
             .last_module_synced_at_ms(&scope, "evaluations")
             .unwrap(),
         Some(200)
+    );
+    drop(store);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn academic_calendar_cache_survives_reopen_and_isolated_by_account() {
+    static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "suap-calendar-{}-{}.sqlite",
+        std::process::id(),
+        NEXT_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let student_a = CacheScope::new("account-a", "2026.1").unwrap();
+    let student_b = CacheScope::new("account-b", "2026.1").unwrap();
+    {
+        let mut store = SqliteSubjectStore::open(&path).unwrap();
+        store
+            .sync_academic_events(
+                &student_a,
+                &[academic_event("semester-start", "Início do semestre")],
+                1_750_000_000_000,
+            )
+            .unwrap();
+    }
+    let mut store = SqliteSubjectStore::open(&path).unwrap();
+
+    assert_eq!(
+        store.load_academic_events(&student_a).unwrap()[0].description,
+        "Início do semestre"
+    );
+    assert!(store.load_academic_events(&student_b).unwrap().is_empty());
+    assert_eq!(
+        store
+            .last_module_synced_at_ms(&student_a, "academic_calendar")
+            .unwrap(),
+        Some(1_750_000_000_000)
+    );
+    store
+        .sync_academic_events(&student_a, &[], 1_750_000_000_100)
+        .unwrap();
+    assert!(store.load_academic_events(&student_a).unwrap().is_empty());
+    assert_eq!(
+        store
+            .last_module_synced_at_ms(&student_a, "academic_calendar")
+            .unwrap(),
+        Some(1_750_000_000_100)
     );
     drop(store);
     std::fs::remove_file(path).unwrap();
