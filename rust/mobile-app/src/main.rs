@@ -4568,10 +4568,8 @@ impl App {
             self.ui
                 .widget(id!(profile_sigaa_save_button))
                 .set_visible(cx, true);
-            let save_button_visible = self
-                .ui
-                .widget(id!(profile_sigaa_save_button))
-                .visible();
+            let save_button_visible =
+                self.ui.widget(id!(profile_sigaa_save_button)).visible();
             self.ui
                 .widget(id!(profile_sigaa_credentials_status))
                 .set_text(
