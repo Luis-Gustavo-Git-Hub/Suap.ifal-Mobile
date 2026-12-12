@@ -37,6 +37,23 @@ class AndroidClipboardPatchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Copy action was not found"):
             SHARESHEET.copy_action_coordinates('<hierarchy><node text="Share"/></hierarchy>')
 
+    def test_resolver_requires_and_finds_enabled_one_time_copy_confirmation(self):
+        xml = '''<hierarchy><node text="" bounds="[0,0][1080,1920]">
+<node text="Just once" resource-id="android:id/button_once" enabled="true" bounds="[631,1694][853,1836]"/>
+</node></hierarchy>'''
+        self.assertEqual(SHARESHEET.confirm_once_coordinates(xml), (742, 1765))
+
+    def test_resolver_does_not_tap_disabled_copy_confirmation(self):
+        xml = '''<hierarchy><node text="" bounds="[0,0][1080,1920]">
+<node text="Just once" resource-id="android:id/button_once" enabled="false" bounds="[631,1694][853,1836]"/>
+</node></hierarchy>'''
+        with self.assertRaisesRegex(ValueError, "confirmation is disabled"):
+            SHARESHEET.confirm_once_coordinates(xml)
+
+    def test_resolver_requires_copy_confirmation_button(self):
+        with self.assertRaisesRegex(ValueError, "confirmation was not found"):
+            SHARESHEET.confirm_once_coordinates('<hierarchy><node text="Share"/></hierarchy>')
+
     def test_profile_has_explicit_paste_actions_for_each_credential_field(self):
         main_rs = SCRIPT.parents[2] / "rust/mobile-app/src/main.rs"
         source = main_rs.read_text(encoding="utf-8")

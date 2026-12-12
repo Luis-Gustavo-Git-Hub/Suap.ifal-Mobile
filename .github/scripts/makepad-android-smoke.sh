@@ -238,7 +238,9 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   set_clipboard_from_sharesheet() {
     local value="$1"
     local hierarchy="$workspace/artifacts/suap-makepad-share-sheet.xml"
+    local selected_hierarchy="$workspace/artifacts/suap-makepad-share-sheet-selected.xml"
     local copy_coordinates
+    local confirm_coordinates
     adb_shell_retry am start -a android.intent.action.SEND -t text/plain \
       --es android.intent.extra.TEXT "$value"
     sleep 2
@@ -252,6 +254,20 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
     fi
     read -r copy_x copy_y <<< "$copy_coordinates"
     adb_input tap "$copy_x" "$copy_y"
+    # On this Android image, Copy to clipboard is an app in the Resolver.
+    # Selecting it only enables the one-time confirmation; it does not copy
+    # text until the user taps "Just once".
+    sleep 1
+    adb_shell_retry uiautomator dump /sdcard/suap-makepad-share-sheet-selected.xml >/dev/null
+    adb pull /sdcard/suap-makepad-share-sheet-selected.xml "$selected_hierarchy" >/dev/null
+    if ! confirm_coordinates="$(python3 "$workspace/.github/scripts/find-android-sharesheet-copy.py" \
+      "$selected_hierarchy" --confirm-once 2>&1)"; then
+      echo "$confirm_coordinates" >&2
+      cat "$selected_hierarchy" >&2
+      return 1
+    fi
+    read -r confirm_x confirm_y <<< "$confirm_coordinates"
+    adb_input tap "$confirm_x" "$confirm_y"
     sleep 1
     adb_shell_retry am start -W -n "$resolved_activity" >/dev/null
     sleep 1
