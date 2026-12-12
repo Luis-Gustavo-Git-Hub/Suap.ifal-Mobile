@@ -1053,6 +1053,24 @@ fn schedule_content(lessons: &[ScheduleEntry], diaries: &[DiaryEntry]) -> String
                 .join("\n")
         ));
     }
+    let mut teachers = Vec::new();
+    for teacher in lessons
+        .iter()
+        .map(|lesson| lesson.teacher.as_str())
+        .chain(diaries.iter().map(|entry| entry.teacher.as_str()))
+    {
+        let teacher = teacher.trim();
+        if !teacher.is_empty()
+            && !teachers
+                .iter()
+                .any(|known: &String| known.to_lowercase() == teacher.to_lowercase())
+        {
+            teachers.push(teacher.to_owned());
+        }
+    }
+    if !teachers.is_empty() {
+        sections.push(format!("Docentes na grade\n{}", teachers.join("\n")));
+    }
     if sections.is_empty() {
         "Nenhum horário disponível no cache.".to_owned()
     } else {
@@ -1194,6 +1212,29 @@ mod mobile_content_tests {
         assert!(rendered.contains("Segunda-feira"));
         assert!(rendered.contains("Sala 2"));
         assert!(rendered.contains("Diário\nMAT1  ·  Matemática I"));
+        assert!(rendered.contains("Docentes na grade\nProfessora Ana"));
+    }
+
+    #[test]
+    fn teacher_list_deduplicates_names_and_has_an_explicit_empty_state() {
+        assert_eq!(
+            schedule_content(&[], &[]),
+            "Nenhum horário disponível no cache."
+        );
+        let lessons = [
+            ScheduleEntry {
+                teacher: "Professora Ana".into(),
+                ..ScheduleEntry::default()
+            },
+            ScheduleEntry {
+                teacher: "professora ana".into(),
+                ..ScheduleEntry::default()
+            },
+        ];
+        let rendered = schedule_content(&lessons, &[]);
+        assert_eq!(rendered.matches("Professora Ana").count(), 2);
+        assert!(rendered.contains("professora ana"));
+        assert_eq!(rendered.matches("Docentes na grade").count(), 1);
     }
 
     #[test]
