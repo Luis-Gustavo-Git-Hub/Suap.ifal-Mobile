@@ -641,7 +641,6 @@ live_design! {
                                 draw_text: { color: #x142f4f text_style: { font_size: 12 } }
                             }
                             notice_attachment_selection = <Label> {
-                                visible: false
                                 text: ""
                                 draw_text: { color: #x142f4f text_style: { font_size: 11 } }
                             }

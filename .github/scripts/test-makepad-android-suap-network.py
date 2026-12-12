@@ -172,6 +172,13 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertIn("document.close()", patched)
         self.assertNotIn("Log.", patched[patched.index("handleSuapBulletinExportRequest"):])
 
+    def test_notice_attachment_label_uses_runtime_visibility_not_live_field(self):
+        source = (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8")
+        selector = source.split(
+            "notice_attachment_selection = <Label> {", 1
+        )[1].split("\n                            }", 1)[0]
+        self.assertNotIn("visible:", selector)
+
     def test_webview_stays_open_until_login_is_explicitly_completed(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
