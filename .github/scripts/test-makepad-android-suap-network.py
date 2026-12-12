@@ -72,6 +72,13 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertNotIn("LoginFlow::begin", save_action)
         self.assertNotIn("send_auth_request", save_action)
         self.assertNotIn("SUAP_ORIGIN", save_action)
+        save_response = source.split(
+            "request_id == LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID)", 1
+        )[1].split(
+            "else if request_id == LiveId(SUAP_CREDENTIAL_LOAD_REQUEST_ID)", 1
+        )[0]
+        self.assertNotIn("start_pending_profile_login(cx)", save_response)
+        self.assertIn("self.profile_scroll_pending = false;", save_response)
 
     def test_credentials_are_keystore_encrypted_and_local_only(self):
         with tempfile.TemporaryDirectory() as temporary:
