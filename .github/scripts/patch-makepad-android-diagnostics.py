@@ -370,8 +370,9 @@ def patch_d8_diagnostics_class(makepad_root):
         source,
         '            (compiled_java_classes_dir.join("MakepadActivity$2.class").to_str().unwrap()),\n',
         '            (compiled_java_classes_dir.join("MakepadActivity$2.class").to_str().unwrap()),\n'
+        '            (compiled_java_classes_dir.join("MakepadActivity$5.class").to_str().unwrap()),\n'
         '            (compiled_java_classes_dir.join("MakepadActivity$DiagnosticsExceptionHandler.class").to_str().unwrap()),\n',
-        "D8 diagnostics exception handler class",
+        "D8 SUAP WebChromeClient and diagnostics classes",
     )
     compile_path.write_text(source, encoding="utf-8")
 

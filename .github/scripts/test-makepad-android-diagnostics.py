@@ -111,6 +111,23 @@ class AndroidDiagnosticsPatchTests(unittest.TestCase):
             ):
                 self.assertIn(marker, source)
 
+    def test_d8_receives_webchrome_and_diagnostics_nested_classes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            compile_file = root / "tools/cargo_makepad/src/android/compile.rs"
+            compile_file.parent.mkdir(parents=True)
+            compile_file.write_text(
+                '            (compiled_java_classes_dir.join("MakepadActivity$1.class").to_str().unwrap()),\n'
+                '            (compiled_java_classes_dir.join("MakepadActivity$2.class").to_str().unwrap()),\n'
+                '            (compiled_java_classes_dir.join("MakepadActivity$3.class").to_str().unwrap()),\n'
+                '            (compiled_java_classes_dir.join("MakepadActivity$4.class").to_str().unwrap()),\n',
+                encoding="utf-8",
+            )
+            PATCH.patch_d8_diagnostics_class(root)
+            source = compile_file.read_text(encoding="utf-8")
+            self.assertIn('MakepadActivity$5.class', source)
+            self.assertIn('MakepadActivity$DiagnosticsExceptionHandler.class', source)
+
     def test_smoke_collects_shared_and_private_diagnostic_files(self):
         smoke = (ROOT / ".github/scripts/makepad-android-smoke.sh").read_text(encoding="utf-8")
         self.assertIn("/sdcard/Documents/SUAP", smoke)
