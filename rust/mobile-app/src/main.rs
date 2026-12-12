@@ -9,11 +9,13 @@ use std::cell::Cell;
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use suap_application::sync::SyncModule;
-use suap_domain::{AcademicEvent, DiaryEntry, EvaluationEntry, Notice, ScheduleEntry, Subject};
+use suap_domain::{
+    AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeDetail, ScheduleEntry, Subject,
+};
 use suap_integrations::academic_calendar::{academic_calendar_path, parse_academic_calendar};
 use suap_integrations::auth::{AuthMethod, AuthPage, AuthRequest, LoginFlow};
 use suap_integrations::evaluations::parse_evaluations;
-use suap_integrations::notices::parse_notices;
+use suap_integrations::notices::{parse_notice_detail, parse_notices};
 use suap_integrations::schedule::parse_schedule;
 use suap_integrations::student_profile::StudentProfile;
 use suap_storage::{CacheScope, SqliteSubjectStore};
@@ -482,6 +484,23 @@ live_design! {
                                 draw_text: { color: #x142f4f text_style: { font_size: 12 } }
                             }
                         }
+                        notices_open_first_button = <QuickAction> {
+                            visible: false
+                            text: "Abrir aviso mais recente"
+                            width: Fill
+                            height: 40
+                        }
+                        notices_detail_card = <SurfaceCard> {
+                            visible: false
+                            <Label> {
+                                text: "Detalhe do aviso"
+                                draw_text: { color: #x005b96 text_style: { font_size: 13 } }
+                            }
+                            notices_detail_content = <Label> {
+                                text: ""
+                                draw_text: { color: #x142f4f text_style: { font_size: 12 } }
+                            }
+                        }
                         notices_demo_footer = <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x718096 text_style: { font_size: 10 } } }
                         <View> {
                             width: Fill
@@ -830,6 +849,7 @@ const SUAP_NOTICES_REQUEST_ID: u64 = 0x5355_4150_0009;
 const SUAP_STORAGE_PATH_REQUEST_ID: u64 = 0x5355_4150_000a;
 const SUAP_EVALUATIONS_REQUEST_ID: u64 = 0x5355_4150_000b;
 const SUAP_ACADEMIC_CALENDAR_REQUEST_ID: u64 = 0x5355_4150_000c;
+const SUAP_NOTICE_DETAIL_REQUEST_ID: u64 = 0x5355_4150_000d;
 const SUAP_ORIGIN: &str = "https://suap.ifal.edu.br";
 
 enum CacheCommand {
@@ -840,6 +860,8 @@ enum CacheCommand {
     SaveSchedule(CacheScope, Vec<ScheduleEntry>, Vec<DiaryEntry>, i64),
     LoadNotices(CacheScope),
     SaveNotices(CacheScope, Vec<Notice>, i64),
+    LoadNoticeDetail(CacheScope, String),
+    SaveNoticeDetail(CacheScope, String, NoticeDetail),
     LoadEvaluations(CacheScope),
     SaveEvaluations(CacheScope, Vec<EvaluationEntry>, i64),
     LoadAcademicEvents(CacheScope),
@@ -863,6 +885,11 @@ enum CacheEvent {
         scope: CacheScope,
         notices: Vec<Notice>,
         has_cache: bool,
+    },
+    NoticeDetailLoaded {
+        scope: CacheScope,
+        notice_id: String,
+        detail: Option<NoticeDetail>,
     },
     EvaluationsLoaded {
         scope: CacheScope,
@@ -943,6 +970,19 @@ fn start_cache_worker(path: String, events: ToUISender<CacheEvent>) -> Sender<Ca
                 CacheCommand::SaveNotices(scope, notices, at_ms) => CacheEvent::Saved {
                     module: "notices",
                     success: store.sync_notices(&scope, &notices, at_ms).is_ok(),
+                },
+                CacheCommand::LoadNoticeDetail(scope, notice_id) => {
+                    CacheEvent::NoticeDetailLoaded {
+                        detail: store.load_notice_detail(&scope, &notice_id).ok().flatten(),
+                        scope,
+                        notice_id,
+                    }
+                }
+                CacheCommand::SaveNoticeDetail(scope, notice_id, detail) => CacheEvent::Saved {
+                    module: "notice_detail",
+                    success: store
+                        .save_notice_detail(&scope, &notice_id, &detail)
+                        .is_ok(),
                 },
                 CacheCommand::LoadEvaluations(scope) => {
                     let has_cache = store
@@ -1097,6 +1137,30 @@ fn notices_content(notices: &[Notice]) -> String {
         .join("\n\n")
 }
 
+fn latest_openable_notice(notices: &[Notice]) -> Option<&Notice> {
+    notices
+        .iter()
+        .find(|notice| !notice.is_read && notice.detail_url.starts_with("/admin/edu/mensagem/"))
+        .or_else(|| {
+            notices
+                .iter()
+                .find(|notice| notice.detail_url.starts_with("/admin/edu/mensagem/"))
+        })
+}
+
+fn notice_detail_content(detail: &NoticeDetail) -> String {
+    if detail.attachments.is_empty() {
+        return detail.content.clone();
+    }
+    let attachments = detail
+        .attachments
+        .iter()
+        .map(|attachment| format!("• {}", attachment.name))
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!("{}\n\nAnexos disponíveis\n{attachments}", detail.content)
+}
+
 fn evaluations_content(evaluations: &[EvaluationEntry]) -> String {
     if evaluations.is_empty() {
         return "Nenhuma avaliação encontrada no calendário do SUAP.".to_owned();
@@ -1179,10 +1243,14 @@ fn scoped_request_id(base: u64, generation: u64) -> LiveId {
 #[cfg(test)]
 mod mobile_content_tests {
     use super::{
-        academic_events_content, evaluations_content, notices_content, remaining_subjects_content,
-        schedule_content, scoped_request_id, toggle_subject_favorite, utc_year_from_days,
+        academic_events_content, evaluations_content, latest_openable_notice,
+        notice_detail_content, notices_content, remaining_subjects_content, schedule_content,
+        scoped_request_id, toggle_subject_favorite, utc_year_from_days,
     };
-    use suap_domain::{AcademicEvent, DiaryEntry, EvaluationEntry, Notice, ScheduleEntry, Subject};
+    use suap_domain::{
+        AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeAttachment, NoticeDetail,
+        ScheduleEntry, Subject,
+    };
 
     #[test]
     fn schedule_shows_empty_state_instead_of_sample_data() {
@@ -1249,6 +1317,47 @@ mod mobile_content_tests {
         let rendered = notices_content(&[unread]);
         assert!(rendered.contains("Novo  ·  12/12"));
         assert!(rendered.contains("Reunião\nCoordenação"));
+    }
+
+    #[test]
+    fn notice_detail_shows_body_and_attachment_names_without_exposing_link_urls() {
+        let rendered = notice_detail_content(&NoticeDetail {
+            content: "Compareça amanhã.".into(),
+            attachments: vec![NoticeAttachment {
+                name: "Comunicado.pdf".into(),
+                url: "https://suap.ifal.edu.br/media/secret.pdf".into(),
+            }],
+        });
+        assert!(rendered.contains("Compareça amanhã."));
+        assert!(rendered.contains("Comunicado.pdf"));
+        assert!(!rendered.contains("secret.pdf"));
+    }
+
+    #[test]
+    fn latest_openable_notice_prefers_unread_and_rejects_external_detail_urls() {
+        let read = Notice {
+            id: "read".into(),
+            detail_url: "/admin/edu/mensagem/1/".into(),
+            is_read: true,
+            ..Notice::default()
+        };
+        let malicious = Notice {
+            id: "external".into(),
+            detail_url: "https://evil.example/admin/edu/mensagem/2/".into(),
+            is_read: false,
+            ..Notice::default()
+        };
+        let unread = Notice {
+            id: "unread".into(),
+            detail_url: "/admin/edu/mensagem/3/".into(),
+            is_read: false,
+            ..Notice::default()
+        };
+
+        assert_eq!(
+            latest_openable_notice(&[read, malicious, unread]).map(|notice| notice.id.as_str()),
+            Some("unread")
+        );
     }
 
     #[test]
@@ -1436,6 +1545,12 @@ pub struct App {
     schedule_diaries: Vec<DiaryEntry>,
     #[rust]
     notices: Vec<Notice>,
+    #[rust]
+    selected_notice_id: Option<String>,
+    #[rust]
+    notice_detail: Option<NoticeDetail>,
+    #[rust]
+    notice_detail_request_pending: bool,
     #[rust]
     evaluations: Vec<EvaluationEntry>,
     #[rust]
@@ -1646,6 +1761,7 @@ impl App {
         self.bulletin_request_pending = false;
         self.schedule_request_pending = false;
         self.notices_request_pending = false;
+        self.notice_detail_request_pending = false;
         self.evaluations_request_pending = false;
         self.calendar_request_pending = false;
         self.calendar_discovery_pending = false;
@@ -1665,6 +1781,12 @@ impl App {
             self.schedule_entries.clear();
             self.schedule_diaries.clear();
             self.notices.clear();
+            self.selected_notice_id = None;
+            self.notice_detail = None;
+            self.notice_detail_request_pending = false;
+            self.ui
+                .widget(id!(notices_detail_card))
+                .set_visible(cx, false);
             self.evaluations.clear();
             self.academic_events.clear();
             self.apply_subjects(cx, &[]);
@@ -1765,12 +1887,147 @@ impl App {
             .widget(id!(notices_demo_content))
             .set_visible(cx, false);
         self.ui.widget(id!(notices_live_card)).set_visible(cx, true);
+        let can_open_notice = !self.demo_mode
+            && self
+                .notices
+                .iter()
+                .any(|notice| notice.detail_url.starts_with("/admin/edu/mensagem/"));
+        self.ui
+            .widget(id!(notices_open_first_button))
+            .set_visible(cx, can_open_notice);
         self.ui
             .widget(id!(notices_demo_badge))
             .set_visible(cx, self.demo_mode);
         self.ui
             .widget(id!(notices_demo_footer))
             .set_visible(cx, self.demo_mode);
+    }
+
+    fn render_notice_detail(&mut self, cx: &mut Cx) {
+        let Some(detail) = &self.notice_detail else {
+            return;
+        };
+        let content = notice_detail_content(detail);
+        self.ui
+            .widget(id!(notices_detail_content))
+            .set_text(cx, &content);
+        self.ui
+            .widget(id!(notices_detail_card))
+            .set_visible(cx, true);
+    }
+
+    fn open_latest_notice_detail(&mut self, cx: &mut Cx) {
+        if !self.profile_authenticated || !self.profile_session_confirmed {
+            self.set_profile_status(cx, "Conecte ao SUAP no Perfil para abrir o aviso.");
+            return;
+        }
+        if self.notice_detail_request_pending {
+            return;
+        }
+        let Some(notice) = latest_openable_notice(&self.notices) else {
+            self.set_profile_status(cx, "Este aviso não possui uma página de detalhes válida.");
+            return;
+        };
+        let notice_id = notice.id.clone();
+        self.selected_notice_id = Some(notice_id.clone());
+        self.notice_detail = None;
+        self.notice_detail_request_pending = true;
+        self.ui
+            .widget(id!(notices_detail_content))
+            .set_text(cx, "Carregando aviso…");
+        self.ui
+            .widget(id!(notices_detail_card))
+            .set_visible(cx, true);
+        if let (Some(sender), Some(scope)) = (&self.cache_sender, &self.cache_scope) {
+            let _ = sender.send(CacheCommand::LoadNoticeDetail(scope.clone(), notice_id));
+        } else {
+            self.fetch_notice_detail(cx, &notice_id);
+        }
+    }
+
+    fn fetch_notice_detail(&mut self, cx: &mut Cx, notice_id: &str) {
+        if !self.profile_authenticated || !self.profile_session_confirmed {
+            self.notice_detail_request_pending = false;
+            self.ui.widget(id!(notices_detail_content)).set_text(
+                cx,
+                "Conecte ao SUAP no Perfil para carregar o conteúdo completo.",
+            );
+            return;
+        }
+        let Some(notice) = self.notices.iter().find(|notice| notice.id == notice_id) else {
+            self.notice_detail_request_pending = false;
+            return;
+        };
+        if !notice.detail_url.starts_with("/admin/edu/mensagem/") {
+            self.notice_detail_request_pending = false;
+            self.ui.widget(id!(notices_detail_content)).set_text(
+                cx,
+                "O link deste aviso não pertence à rota oficial do SUAP.",
+            );
+            return;
+        }
+        let mut request = HttpRequest::new(
+            format!("{SUAP_ORIGIN}{}", notice.detail_url),
+            HttpMethod::GET,
+        );
+        request.set_header("X-SUAP-Request".to_owned(), "1".to_owned());
+        request.set_header(
+            "User-Agent".to_owned(),
+            "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36".to_owned(),
+        );
+        cx.http_request(
+            scoped_request_id(SUAP_NOTICE_DETAIL_REQUEST_ID, self.account_generation),
+            request,
+        );
+    }
+
+    fn save_notice_detail_to_cache(&self, notice_id: &str, detail: &NoticeDetail) {
+        if let (Some(sender), Some(scope)) = (&self.cache_sender, &self.cache_scope) {
+            let _ = sender.send(CacheCommand::SaveNoticeDetail(
+                scope.clone(),
+                notice_id.to_owned(),
+                detail.clone(),
+            ));
+        }
+    }
+
+    fn handle_notice_detail_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
+        self.notice_detail_request_pending = false;
+        if !(200..300).contains(&response.status_code) {
+            self.ui.widget(id!(notices_detail_content)).set_text(
+                cx,
+                "Aviso indisponível. Verifique a conexão e tente novamente.",
+            );
+            return;
+        }
+        let final_url = suap_response_url(response, "/");
+        if !suap_integrations::auth::is_official_suap_url(&final_url)
+            || final_url.contains("/accounts/login")
+        {
+            self.profile_authenticated = false;
+            self.profile_session_confirmed = false;
+            self.refresh_profile(cx);
+            self.ui
+                .widget(id!(notices_detail_content))
+                .set_text(cx, "Sua sessão expirou. Conecte novamente no Perfil.");
+            return;
+        }
+        let html = response.get_string_body().unwrap_or_default();
+        match parse_notice_detail(&html) {
+            Ok(detail) => {
+                self.notice_detail = Some(detail);
+                self.render_notice_detail(cx);
+                if let Some(notice_id) = self.selected_notice_id.clone() {
+                    if let Some(detail) = self.notice_detail.clone() {
+                        self.save_notice_detail_to_cache(&notice_id, &detail);
+                    }
+                }
+            }
+            Err(_) => self
+                .ui
+                .widget(id!(notices_detail_content))
+                .set_text(cx, "O SUAP não retornou um detalhe de aviso reconhecido."),
+        }
     }
 
     fn render_evaluations(&mut self, cx: &mut Cx) {
@@ -1873,6 +2130,21 @@ impl App {
                     }
                 } else {
                     self.render_notices(cx);
+                }
+            }
+            CacheEvent::NoticeDetailLoaded {
+                scope,
+                notice_id,
+                detail,
+            } if self.cache_scope.as_ref() == Some(&scope)
+                && self.selected_notice_id.as_deref() == Some(&notice_id) =>
+            {
+                if let Some(detail) = detail {
+                    self.notice_detail_request_pending = false;
+                    self.notice_detail = Some(detail);
+                    self.render_notice_detail(cx);
+                } else {
+                    self.fetch_notice_detail(cx, &notice_id);
                 }
             }
             CacheEvent::EvaluationsLoaded {
@@ -2652,6 +2924,8 @@ impl App {
                     self.handle_schedule_response(cx, response);
                 } else if self.is_current_suap_request(request_id, SUAP_NOTICES_REQUEST_ID) {
                     self.handle_notices_response(cx, response);
+                } else if self.is_current_suap_request(request_id, SUAP_NOTICE_DETAIL_REQUEST_ID) {
+                    self.handle_notice_detail_response(cx, response);
                 } else if self.is_current_suap_request(request_id, SUAP_EVALUATIONS_REQUEST_ID) {
                     self.handle_evaluations_response(cx, response);
                 } else if self
@@ -2734,6 +3008,12 @@ impl App {
                     self.set_profile_status(
                         cx,
                         "Não foi possível atualizar os avisos. O cache foi mantido.",
+                    );
+                } else if self.is_current_suap_request(request_id, SUAP_NOTICE_DETAIL_REQUEST_ID) {
+                    self.notice_detail_request_pending = false;
+                    self.ui.widget(id!(notices_detail_content)).set_text(
+                        cx,
+                        "Não foi possível carregar o aviso. O resumo permanece disponível.",
                     );
                 } else if self.is_current_suap_request(request_id, SUAP_EVALUATIONS_REQUEST_ID) {
                     self.evaluations_request_pending = false;
@@ -3040,6 +3320,10 @@ impl MatchEvent for App {
             .button(id!(schedule_refresh_button))
             .clicked(actions);
         let refresh_notices_clicked = self.ui.button(id!(notices_refresh_button)).clicked(actions);
+        let open_latest_notice_clicked = self
+            .ui
+            .button(id!(notices_open_first_button))
+            .clicked(actions);
         let refresh_evaluations_clicked = self
             .ui
             .button(id!(evaluations_refresh_button))
@@ -3065,6 +3349,9 @@ impl MatchEvent for App {
         }
         if refresh_notices_clicked {
             self.manual_refresh(cx, Some(SyncModule::Notices));
+        }
+        if open_latest_notice_clicked {
+            self.open_latest_notice_detail(cx);
         }
         if refresh_evaluations_clicked {
             self.manual_refresh_evaluations(cx);

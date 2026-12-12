@@ -199,6 +199,20 @@ pub struct Notice {
     pub detail_url: String,
 }
 
+/// File linked from a SUAP notice detail page.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct NoticeAttachment {
+    pub name: String,
+    pub url: String,
+}
+
+/// Full message body and official attachments loaded on explicit user action.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct NoticeDetail {
+    pub content: String,
+    pub attachments: Vec<NoticeAttachment>,
+}
+
 /// Avaliação acadêmica extraída do calendário oficial do SUAP.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct EvaluationEntry {

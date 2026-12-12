@@ -1,5 +1,8 @@
 use std::sync::atomic::{AtomicU64, Ordering};
-use suap_domain::{AcademicEvent, DiaryEntry, EvaluationEntry, Notice, ScheduleEntry, Subject};
+use suap_domain::{
+    AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeAttachment, NoticeDetail,
+    ScheduleEntry, Subject,
+};
 use suap_storage::{CacheScope, SqliteSubjectStore, StorageError};
 
 fn subject(id: &str, name: &str) -> Subject {
@@ -254,6 +257,43 @@ fn notice_cache_accepts_a_valid_empty_inbox_and_keeps_accounts_separate() {
             .unwrap(),
         None
     );
+}
+
+#[test]
+fn notice_details_and_attachments_survive_reopen_and_are_isolated_by_account() {
+    static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "suap-notice-detail-{}-{}.sqlite",
+        std::process::id(),
+        NEXT_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let student_a = CacheScope::new("account-a", "active").unwrap();
+    let student_b = CacheScope::new("account-b", "active").unwrap();
+    let detail = NoticeDetail {
+        content: "Compareça amanhã.".to_owned(),
+        attachments: vec![NoticeAttachment {
+            name: "Comunicado.pdf".to_owned(),
+            url: "https://suap.ifal.edu.br/media/comunicado.pdf".to_owned(),
+        }],
+    };
+    {
+        let mut store = SqliteSubjectStore::open(&path).unwrap();
+        store
+            .save_notice_detail(&student_a, "notice-1", &detail)
+            .unwrap();
+        assert_eq!(
+            store.load_notice_detail(&student_b, "notice-1").unwrap(),
+            None
+        );
+    }
+
+    let store = SqliteSubjectStore::open(&path).unwrap();
+    assert_eq!(
+        store.load_notice_detail(&student_a, "notice-1").unwrap(),
+        Some(detail)
+    );
+    drop(store);
+    std::fs::remove_file(path).unwrap();
 }
 
 #[test]

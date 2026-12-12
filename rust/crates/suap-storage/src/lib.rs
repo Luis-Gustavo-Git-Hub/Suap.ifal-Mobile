@@ -3,7 +3,8 @@
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::{error::Error, fmt, path::Path};
 use suap_domain::{
-    merge_subjects, AcademicEvent, DiaryEntry, EvaluationEntry, Notice, ScheduleEntry, Subject,
+    merge_subjects, AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeAttachment,
+    NoticeDetail, ScheduleEntry, Subject,
 };
 
 const SUBJECT_COLUMNS: &str = "id, name, url, grade1, grade2, grade3, grade4, \
@@ -148,6 +149,22 @@ impl SqliteSubjectStore {
                  is_read INTEGER NOT NULL,
                  detail_url TEXT NOT NULL,
                  PRIMARY KEY (account_scope, academic_period, id)
+             );
+             CREATE TABLE IF NOT EXISTS rust_notice_detail_cache (
+                 account_scope TEXT NOT NULL,
+                 academic_period TEXT NOT NULL,
+                 notice_id TEXT NOT NULL,
+                 content TEXT NOT NULL,
+                 PRIMARY KEY (account_scope, academic_period, notice_id)
+             );
+             CREATE TABLE IF NOT EXISTS rust_notice_attachment_cache (
+                 account_scope TEXT NOT NULL,
+                 academic_period TEXT NOT NULL,
+                 notice_id TEXT NOT NULL,
+                 position INTEGER NOT NULL,
+                 name TEXT NOT NULL,
+                 url TEXT NOT NULL,
+                 PRIMARY KEY (account_scope, academic_period, notice_id, position)
              );
              CREATE TABLE IF NOT EXISTS rust_evaluation_cache (
                  account_scope TEXT NOT NULL,
@@ -420,6 +437,84 @@ impl SqliteSubjectStore {
             )?;
         }
         update_module_timestamp(&transaction, scope, "notices", synced_at_ms)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn load_notice_detail(
+        &self,
+        scope: &CacheScope,
+        notice_id: &str,
+    ) -> Result<Option<NoticeDetail>, StorageError> {
+        let content = self
+            .connection
+            .query_row(
+                "SELECT content FROM rust_notice_detail_cache
+                 WHERE account_scope = ?1 AND academic_period = ?2 AND notice_id = ?3",
+                params![scope.account_scope, scope.academic_period, notice_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?;
+        let Some(content) = content else {
+            return Ok(None);
+        };
+
+        let mut statement = self.connection.prepare(
+            "SELECT name, url FROM rust_notice_attachment_cache
+             WHERE account_scope = ?1 AND academic_period = ?2 AND notice_id = ?3
+             ORDER BY position",
+        )?;
+        let attachments = statement
+            .query_map(
+                params![scope.account_scope, scope.academic_period, notice_id],
+                |row| {
+                    Ok(NoticeAttachment {
+                        name: row.get(0)?,
+                        url: row.get(1)?,
+                    })
+                },
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Some(NoticeDetail {
+            content,
+            attachments,
+        }))
+    }
+
+    pub fn save_notice_detail(
+        &mut self,
+        scope: &CacheScope,
+        notice_id: &str,
+        detail: &NoticeDetail,
+    ) -> Result<(), StorageError> {
+        let transaction = self.connection.transaction()?;
+        transaction.execute(
+            "INSERT INTO rust_notice_detail_cache (account_scope, academic_period, notice_id, content)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (account_scope, academic_period, notice_id) DO UPDATE
+             SET content = excluded.content",
+            params![scope.account_scope, scope.academic_period, notice_id, detail.content],
+        )?;
+        transaction.execute(
+            "DELETE FROM rust_notice_attachment_cache
+             WHERE account_scope = ?1 AND academic_period = ?2 AND notice_id = ?3",
+            params![scope.account_scope, scope.academic_period, notice_id],
+        )?;
+        for (position, attachment) in detail.attachments.iter().enumerate() {
+            transaction.execute(
+                "INSERT INTO rust_notice_attachment_cache (
+                     account_scope, academic_period, notice_id, position, name, url
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    scope.account_scope,
+                    scope.academic_period,
+                    notice_id,
+                    position as i64,
+                    attachment.name,
+                    attachment.url
+                ],
+            )?;
+        }
         transaction.commit()?;
         Ok(())
     }

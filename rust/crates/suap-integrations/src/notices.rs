@@ -1,23 +1,77 @@
 //! Parser for SUAP's incoming messages table.
 
-use scraper::{Html, Selector};
+use scraper::{Element, Html, Selector};
 use std::{error::Error, fmt};
-use suap_domain::Notice;
+use suap_domain::{Notice, NoticeAttachment, NoticeDetail};
 
 const SUAP_ORIGIN: &str = "https://suap.ifal.edu.br";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum NoticeParseError {
     MessageTableNotFound,
+    MessageDetailNotFound,
 }
 
 impl fmt::Display for NoticeParseError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("SUAP message table was not found")
+        formatter.write_str(match self {
+            Self::MessageTableNotFound => "SUAP message table was not found",
+            Self::MessageDetailNotFound => "SUAP message detail was not found",
+        })
     }
 }
 
 impl Error for NoticeParseError {}
+
+/// Parses the message body and attachments from an official SUAP detail page.
+/// Login and unrelated pages are rejected so they cannot replace cached data.
+pub fn parse_notice_detail(html: &str) -> Result<NoticeDetail, NoticeParseError> {
+    let document = Html::parse_document(html);
+    let body_selector = selector(".richtext");
+    let Some(body) = document.select(&body_selector).next() else {
+        return Err(NoticeParseError::MessageDetailNotFound);
+    };
+
+    let content = body
+        .text()
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if content.is_empty() {
+        return Err(NoticeParseError::MessageDetailNotFound);
+    }
+
+    let detail_selector = selector("aside.right dl.details-container");
+    let term_selector = selector("dt");
+    let link_selector = selector("a[href]");
+    let mut attachments = Vec::new();
+    for details in document.select(&detail_selector) {
+        for term in details.select(&term_selector) {
+            if !normalize(&term.text().collect::<String>()).contains("anexo") {
+                continue;
+            }
+            let Some(definition) = term.next_sibling_element() else {
+                continue;
+            };
+            let Some(link) = definition.select(&link_selector).next() else {
+                continue;
+            };
+            let Some(url) = link.value().attr("href").and_then(normalize_official_url) else {
+                continue;
+            };
+            let name = link.text().collect::<String>().trim().to_owned();
+            if !name.is_empty() {
+                attachments.push(NoticeAttachment { name, url });
+            }
+        }
+    }
+
+    Ok(NoticeDetail {
+        content,
+        attachments,
+    })
+}
 
 /// Parses the same sender, subject, date and read-state columns used by the
 /// legacy `SuapParser.parseAvisos`. A structurally valid empty table is valid.
@@ -110,6 +164,22 @@ fn normalize_message_url(href: &str) -> Option<String> {
     }
 }
 
+fn normalize_official_url(href: &str) -> Option<String> {
+    let value = href.trim();
+    let path = if value.starts_with('/') && !value.starts_with("//") {
+        value
+    } else if value.starts_with(&format!("{SUAP_ORIGIN}/")) {
+        value.strip_prefix(SUAP_ORIGIN)?
+    } else {
+        return None;
+    };
+    if path.contains(['\r', '\n']) {
+        None
+    } else {
+        Some(format!("{SUAP_ORIGIN}{path}"))
+    }
+}
+
 fn cell_text(cells: &[scraper::ElementRef<'_>], index: usize) -> String {
     cells
         .get(index)
@@ -173,6 +243,39 @@ mod tests {
         assert_eq!(
             parse_notices("<html><body>login</body></html>"),
             Err(NoticeParseError::MessageTableNotFound)
+        );
+    }
+
+    #[test]
+    fn parses_notice_body_and_only_official_attachment_links() {
+        let html = r#"
+            <div class="richtext"><p>Informação importante.</p><p>Compareça amanhã.</p></div>
+            <aside class="right"><dl class="details-container">
+                <dt>Anexo:</dt><dd><a href="/media/aviso.pdf">Comunicado.pdf</a></dd>
+                <dt>Link externo:</dt><dd><a href="https://evil.example/file">Site externo</a></dd>
+                <dt>Anexo:</dt><dd><a href="https://suap.ifal.edu.br.evil.example/file">Falso</a></dd>
+            </dl></aside>
+        "#;
+
+        let detail = parse_notice_detail(html).expect("official message detail");
+        assert_eq!(detail.content, "Informação importante. Compareça amanhã.");
+        assert_eq!(detail.attachments.len(), 1);
+        assert_eq!(detail.attachments[0].name, "Comunicado.pdf");
+        assert_eq!(
+            detail.attachments[0].url,
+            "https://suap.ifal.edu.br/media/aviso.pdf"
+        );
+    }
+
+    #[test]
+    fn rejects_login_and_empty_message_pages_as_details() {
+        assert_eq!(
+            parse_notice_detail("<form action='/accounts/login'>login</form>"),
+            Err(NoticeParseError::MessageDetailNotFound)
+        );
+        assert_eq!(
+            parse_notice_detail("<div class='richtext'><p> </p></div>"),
+            Err(NoticeParseError::MessageDetailNotFound)
         );
     }
 }
