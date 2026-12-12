@@ -1,4 +1,4 @@
-use suap_integrations::bulletin::{parse_subjects, BulletinParseError};
+use suap_integrations::bulletin::{parse_bulletin_metrics, parse_subjects, BulletinParseError};
 
 const BULLETIN: &str = include_str!("fixtures/boletim.html");
 
@@ -85,6 +85,32 @@ fn reports_a_bulletin_table_without_valid_subject_rows() {
         parse_subjects(html),
         Err(BulletinParseError::IncompleteSubjectRow { row: 1, cells: 1 })
     );
+}
+
+#[test]
+fn parses_attendance_and_student_class_averages_from_bulletin_footer() {
+    let html = BULLETIN.replace(
+        "</tbody>\n    </table>",
+        "</tbody>\n        <tfoot><tr><td>Total:</td><td headers='th_ch'>1440 aulas</td><td headers='th_total_aulas'>633</td><td headers='th_total_faltas'>118</td><td headers='th_frequencia'>81,4%</td></tr></tfoot>\n    </table>\n    <p>Média do aluno: 7,86</p><p>Média da turma: 6,42</p>",
+    );
+    let metrics = parse_bulletin_metrics(&html);
+    assert_eq!(metrics.total_classes.as_deref(), Some("1440"));
+    assert_eq!(metrics.passed_classes.as_deref(), Some("633"));
+    assert_eq!(metrics.global_absences.as_deref(), Some("118"));
+    assert_eq!(metrics.global_frequency.as_deref(), Some("81.4"));
+    assert_eq!(metrics.student_average.as_deref(), Some("7.86"));
+    assert_eq!(metrics.class_average.as_deref(), Some("6.42"));
+}
+
+#[test]
+fn leaves_unavailable_bulletin_metrics_absent() {
+    let metrics = parse_bulletin_metrics("<main><p>Boletim indisponível</p></main>");
+    assert_eq!(metrics.global_frequency, None);
+    assert_eq!(metrics.global_absences, None);
+    assert_eq!(metrics.total_classes, None);
+    assert_eq!(metrics.passed_classes, None);
+    assert_eq!(metrics.student_average, None);
+    assert_eq!(metrics.class_average, None);
 }
 
 #[test]

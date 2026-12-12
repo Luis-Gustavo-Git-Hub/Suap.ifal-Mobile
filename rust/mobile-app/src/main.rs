@@ -10,8 +10,8 @@ use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use suap_application::sync::SyncModule;
 use suap_domain::{
-    AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeDetail, ScheduleEntry, Subject,
-    SubjectClassEntry, SubjectMaterial, TeacherContact,
+    AcademicEvent, BulletinMetrics, DiaryEntry, EvaluationEntry, Notice, NoticeDetail,
+    ScheduleEntry, Subject, SubjectClassEntry, SubjectMaterial, TeacherContact,
 };
 use suap_integrations::academic_calendar::{academic_calendar_path, parse_academic_calendar};
 use suap_integrations::auth::{AuthMethod, AuthPage, AuthRequest, LoginFlow};
@@ -359,6 +359,13 @@ live_design! {
                             <Label> { text: "Resumo acadêmico" draw_text: { color: #x142f4f text_style: { font_size: 13 } } }
                             bulletin_statistics_summary = <Label> {
                                 text: "As estatísticas aparecem quando o boletim for carregado."
+                                draw_text: { color: #x5d6b7a text_style: { font_size: 11 } }
+                            }
+                        }
+                        <SurfaceCard> {
+                            <Label> { text: "Frequência e desempenho por etapa" draw_text: { color: #x142f4f text_style: { font_size: 13 } } }
+                            bulletin_statistics_details = <Label> {
+                                text: "As estatísticas detalhadas aparecem quando o boletim for carregado."
                                 draw_text: { color: #x5d6b7a text_style: { font_size: 11 } }
                             }
                         }
@@ -965,6 +972,8 @@ const SUAP_ORIGIN: &str = "https://suap.ifal.edu.br";
 
 enum CacheCommand {
     LoadSubjects(CacheScope),
+    LoadBulletinMetrics(CacheScope),
+    SaveBulletinMetrics(CacheScope, BulletinMetrics),
     SaveSubjects(CacheScope, Vec<Subject>, i64),
     SetFavorite(CacheScope, String, bool),
     LoadSchedule(CacheScope),
@@ -992,6 +1001,10 @@ enum CacheEvent {
         scope: CacheScope,
         subjects: Vec<Subject>,
         has_cache: bool,
+    },
+    BulletinMetricsLoaded {
+        scope: CacheScope,
+        metrics: Option<BulletinMetrics>,
     },
     ScheduleLoaded {
         scope: CacheScope,
@@ -1050,6 +1063,14 @@ fn start_cache_worker(path: String, events: ToUISender<CacheEvent>) -> Sender<Ca
 
         while let Ok(command) = receiver.recv() {
             let event = match command {
+                CacheCommand::LoadBulletinMetrics(scope) => CacheEvent::BulletinMetricsLoaded {
+                    metrics: store.load_bulletin_metrics(&scope).ok().flatten(),
+                    scope,
+                },
+                CacheCommand::SaveBulletinMetrics(scope, metrics) => CacheEvent::Saved {
+                    module: "bulletin_metrics",
+                    success: store.save_bulletin_metrics(&scope, &metrics).is_ok(),
+                },
                 CacheCommand::LoadSubjects(scope) => {
                     let has_cache = store.last_synced_at_ms(&scope).ok().flatten().is_some();
                     CacheEvent::SubjectsLoaded {
@@ -1468,12 +1489,80 @@ fn bulletin_statistics_content(statistics: &suap_domain::StatisticsSnapshot) -> 
         })
         .unwrap_or_else(|| "não informada pelo SUAP".to_owned());
     format!(
-        "Média {average} · Aprovadas {} · Em andamento {} · Atenção {} · Recuperação {}\nFrequência geral: {frequency}",
+        "Média {average} · Aprovadas {} · Em andamento {} · Atenção {} · Recuperação {}\nFrequência geral: {frequency} · Faltas: {} · Aulas dadas: {} / {}",
         statistics.approved_count,
         statistics.ongoing_count,
         statistics.at_risk_count,
-        statistics.recovery_count
+        statistics.recovery_count,
+        statistics.global_absences.map_or_else(|| "—".to_owned(), |value| value.to_string()),
+        statistics.passed_classes.map_or_else(|| "—".to_owned(), |value| value.to_string()),
+        statistics.total_classes.map_or_else(|| "—".to_owned(), |value| value.to_string())
     )
+}
+
+fn bulletin_statistics_details_content(
+    statistics: &suap_domain::StatisticsSnapshot,
+    metrics: &BulletinMetrics,
+) -> String {
+    if !statistics.has_data() {
+        return "As estatísticas detalhadas aparecem quando o boletim for carregado.".to_owned();
+    }
+    let grade = |value| suap_domain::format_grade(value).replace('.', ",");
+    let mut lines = vec![format!(
+        "Média da turma: {} · Acima da turma: {}",
+        grade(statistics.class_average),
+        statistics
+            .above_class_percent
+            .map(|value| format!("{}%", grade(Some(value))))
+            .unwrap_or_else(|| "—".to_owned())
+    )];
+    if metrics.student_average.is_some() || metrics.class_average.is_some() {
+        lines.push(format!(
+            "Indicadores do SUAP · aluno {} · turma {}",
+            metrics
+                .student_average
+                .as_deref()
+                .and_then(suap_domain::parse_grade)
+                .map(|value| grade(Some(value)))
+                .unwrap_or_else(|| "—".to_owned()),
+            metrics
+                .class_average
+                .as_deref()
+                .and_then(suap_domain::parse_grade)
+                .map(|value| grade(Some(value)))
+                .unwrap_or_else(|| "—".to_owned())
+        ));
+    }
+    for stage in &statistics.stages {
+        lines.push(format!(
+            "Etapa {} · sua média {} · turma {}",
+            stage.stage,
+            grade(stage.student_average),
+            grade(stage.class_average)
+        ));
+    }
+    for subject in &statistics.subjects {
+        let status = match subject.status {
+            suap_domain::AcademicStatus::Approved => "Aprovada",
+            suap_domain::AcademicStatus::Ongoing => "Em andamento",
+            suap_domain::AcademicStatus::AtRisk => "Atenção",
+            suap_domain::AcademicStatus::Recovery => "Recuperação",
+            suap_domain::AcademicStatus::Other => "Outro",
+        };
+        let needed = subject
+            .needed_average
+            .map(|value| format!(" · necessária {}", grade(Some(value))))
+            .unwrap_or_default();
+        lines.push(format!(
+            "{} · {} · média {} · {} falta(s){}",
+            subject.subject.name,
+            status,
+            grade(subject.average),
+            subject.absences,
+            needed
+        ));
+    }
+    lines.join("\n")
 }
 
 fn notice_detail_content(detail: &NoticeDetail) -> String {
@@ -1641,7 +1730,9 @@ fn scoped_request_id(base: u64, generation: u64) -> LiveId {
 #[cfg(test)]
 mod mobile_content_tests {
     use super::{
-        academic_events_content, bulletin_statistics_content, calendar_agenda_content,
+        academic_events_content, bulletin_statistics_content, bulletin_statistics_details_content,
+        BulletinMetrics,
+        calendar_agenda_content,
         evaluations_content, is_valid_teacher_email, latest_openable_notice, notice_detail_content,
         notices_content, remaining_subjects_content, schedule_content, scoped_request_id,
         step_openable_notice, subject_classes_content, subject_classes_request_url,
@@ -1888,6 +1979,40 @@ mod mobile_content_tests {
     }
 
     #[test]
+    fn bulletin_statistics_details_show_stages_class_and_subject_status() {
+        let statistics = suap_domain::calculate_statistics(
+            &[Subject {
+                name: "Matemática".into(),
+                grades: [Some("8".into()), Some("7".into()), None, None],
+                class_grades: [Some("6".into()), Some("7".into()), None, None],
+                absences: Some("2".into()),
+                status: "Cursando".into(),
+                ..Subject::default()
+            }],
+            Some("94,5"),
+            Some("2"),
+            Some("100"),
+            Some("40"),
+        );
+        let rendered = bulletin_statistics_details_content(
+            &statistics,
+            &BulletinMetrics {
+                student_average: Some("7.86".into()),
+                class_average: Some("6.42".into()),
+                ..BulletinMetrics::default()
+            },
+        );
+        assert!(rendered.contains("Média da turma: 6,5"));
+        assert!(rendered.contains("Etapa 1 · sua média 8 · turma 6"));
+        assert!(rendered.contains("Matemática · Em andamento · média 7,5 · 2 falta(s)"));
+        assert!(rendered.contains("necessária"));
+        assert!(rendered.contains("Indicadores do SUAP · aluno 7,9 · turma 6,4"));
+        let summary = bulletin_statistics_content(&statistics);
+        assert!(summary.contains("94,5%"));
+        assert!(summary.contains("Faltas: 2 · Aulas dadas: 40 / 100"));
+    }
+
+    #[test]
     fn account_generation_makes_stale_network_responses_distinguishable() {
         assert_ne!(scoped_request_id(0x10001, 1), scoped_request_id(0x10001, 2));
         assert_ne!(scoped_request_id(0x10001, 1), scoped_request_id(0x10002, 1));
@@ -2096,6 +2221,10 @@ pub struct App {
     account_generation: u64,
     #[rust]
     subject_entries: Vec<Subject>,
+    #[rust]
+    bulletin_metrics: BulletinMetrics,
+    #[rust]
+    bulletin_metrics_network_loaded: bool,
     #[rust]
     selected_subject_index: usize,
     #[rust]
@@ -2335,6 +2464,7 @@ impl App {
     fn load_cache_scope(&self, scope: CacheScope) {
         if let Some(sender) = &self.cache_sender {
             let _ = sender.send(CacheCommand::LoadSubjects(scope.clone()));
+            let _ = sender.send(CacheCommand::LoadBulletinMetrics(scope.clone()));
             let _ = sender.send(CacheCommand::LoadSchedule(scope.clone()));
             let _ = sender.send(CacheCommand::LoadTeacherContacts(scope.clone()));
             let _ = sender.send(CacheCommand::LoadNotices(scope.clone()));
@@ -2372,6 +2502,8 @@ impl App {
             self.profile_authenticated = false;
             self.profile_session_confirmed = false;
             self.student_profile = None;
+            self.bulletin_metrics = BulletinMetrics::default();
+            self.bulletin_metrics_network_loaded = false;
             self.schedule_entries.clear();
             self.schedule_diaries.clear();
             self.teacher_contacts.clear();
@@ -3128,6 +3260,15 @@ impl App {
                     }
                 }
             }
+            CacheEvent::BulletinMetricsLoaded { scope, metrics }
+                if self.cache_scope.as_ref() == Some(&scope)
+                    && !self.bulletin_metrics_network_loaded =>
+            {
+                if let Some(metrics) = metrics {
+                    self.bulletin_metrics = metrics;
+                }
+                self.render_bulletin_statistics(cx);
+            }
             CacheEvent::ScheduleLoaded {
                 scope,
                 lessons,
@@ -3293,6 +3434,7 @@ impl App {
             ),
             CacheEvent::Saved { .. }
             | CacheEvent::SubjectsLoaded { .. }
+            | CacheEvent::BulletinMetricsLoaded { .. }
             | CacheEvent::ScheduleLoaded { .. }
             | CacheEvent::TeacherContactsLoaded { .. }
             | CacheEvent::SubjectMaterialsLoaded { .. }
@@ -4251,6 +4393,15 @@ impl App {
         let html = response.get_string_body().unwrap_or_default();
         match suap_integrations::bulletin::parse_subjects(&html) {
             Ok(subjects) => {
+                self.bulletin_metrics =
+                    suap_integrations::bulletin::parse_bulletin_metrics(&html);
+                self.bulletin_metrics_network_loaded = true;
+                if let (Some(sender), Some(scope)) = (&self.cache_sender, &self.cache_scope) {
+                    let _ = sender.send(CacheCommand::SaveBulletinMetrics(
+                        scope.clone(),
+                        self.bulletin_metrics.clone(),
+                    ));
+                }
                 self.apply_subjects(cx, &subjects);
                 self.demo_mode = false;
                 self.ui.widget(id!(home_demo_badge)).set_visible(cx, false);
@@ -4280,10 +4431,14 @@ impl App {
             self.selected_subject_index = subjects.len() - 1;
         }
         self.render_subject_content_selection(cx);
-        let statistics = suap_domain::calculate_statistics(&subjects, None, None, None, None);
-        self.ui
-            .widget(id!(bulletin_statistics_summary))
-            .set_text(cx, &bulletin_statistics_content(&statistics));
+        self.render_bulletin_statistics(cx);
+        let statistics = suap_domain::calculate_statistics(
+            &subjects,
+            self.bulletin_metrics.global_frequency.as_deref(),
+            self.bulletin_metrics.global_absences.as_deref(),
+            self.bulletin_metrics.total_classes.as_deref(),
+            self.bulletin_metrics.passed_classes.as_deref(),
+        );
         let overall = statistics
             .overall_average
             .map(|value| suap_domain::format_grade(Some(value)))
@@ -4343,6 +4498,25 @@ impl App {
         self.ui
             .widget(id!(bulletin_remaining_subjects))
             .set_text(cx, &remaining_subjects);
+    }
+
+    fn render_bulletin_statistics(&mut self, cx: &mut Cx) {
+        let statistics = suap_domain::calculate_statistics(
+            &self.subject_entries,
+            self.bulletin_metrics.global_frequency.as_deref(),
+            self.bulletin_metrics.global_absences.as_deref(),
+            self.bulletin_metrics.total_classes.as_deref(),
+            self.bulletin_metrics.passed_classes.as_deref(),
+        );
+        self.ui
+            .widget(id!(bulletin_statistics_summary))
+            .set_text(cx, &bulletin_statistics_content(&statistics));
+        self.ui
+            .widget(id!(bulletin_statistics_details))
+            .set_text(
+                cx,
+                &bulletin_statistics_details_content(&statistics, &self.bulletin_metrics),
+            );
     }
 
     fn toggle_favorite(&mut self, cx: &mut Cx, index: usize) {

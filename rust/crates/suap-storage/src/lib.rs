@@ -3,8 +3,9 @@
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::{error::Error, fmt, path::Path};
 use suap_domain::{
-    merge_subjects, AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeAttachment,
-    NoticeDetail, ScheduleEntry, Subject, SubjectClassEntry, SubjectMaterial, TeacherContact,
+    merge_subjects, AcademicEvent, BulletinMetrics, DiaryEntry, EvaluationEntry, Notice,
+    NoticeAttachment, NoticeDetail, ScheduleEntry, Subject, SubjectClassEntry, SubjectMaterial,
+    TeacherContact,
 };
 
 const SUBJECT_COLUMNS: &str = "id, name, url, grade1, grade2, grade3, grade4, \
@@ -117,6 +118,17 @@ impl SqliteSubjectStore {
                  account_scope TEXT NOT NULL,
                  academic_period TEXT NOT NULL,
                  last_synced_at_ms INTEGER NOT NULL,
+                 PRIMARY KEY (account_scope, academic_period)
+             );
+             CREATE TABLE IF NOT EXISTS rust_bulletin_metrics_cache (
+                 account_scope TEXT NOT NULL,
+                 academic_period TEXT NOT NULL,
+                 global_frequency TEXT,
+                 global_absences TEXT,
+                 total_classes TEXT,
+                 passed_classes TEXT,
+                 student_average TEXT,
+                 class_average TEXT,
                  PRIMARY KEY (account_scope, academic_period)
              );
              CREATE TABLE IF NOT EXISTS rust_schedule_cache (
@@ -306,6 +318,64 @@ impl SqliteSubjectStore {
             ],
         )?;
         Ok(changed > 0)
+    }
+
+    pub fn load_bulletin_metrics(
+        &self,
+        scope: &CacheScope,
+    ) -> Result<Option<BulletinMetrics>, StorageError> {
+        let metrics = self
+            .connection
+            .query_row(
+                "SELECT global_frequency, global_absences, total_classes, passed_classes,
+                        student_average, class_average
+                 FROM rust_bulletin_metrics_cache
+                 WHERE account_scope = ?1 AND academic_period = ?2",
+                params![scope.account_scope, scope.academic_period],
+                |row| {
+                    Ok(BulletinMetrics {
+                        global_frequency: row.get(0)?,
+                        global_absences: row.get(1)?,
+                        total_classes: row.get(2)?,
+                        passed_classes: row.get(3)?,
+                        student_average: row.get(4)?,
+                        class_average: row.get(5)?,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(metrics)
+    }
+
+    pub fn save_bulletin_metrics(
+        &self,
+        scope: &CacheScope,
+        metrics: &BulletinMetrics,
+    ) -> Result<(), StorageError> {
+        self.connection.execute(
+            "INSERT INTO rust_bulletin_metrics_cache (
+                 account_scope, academic_period, global_frequency, global_absences,
+                 total_classes, passed_classes, student_average, class_average
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT (account_scope, academic_period) DO UPDATE SET
+                 global_frequency = excluded.global_frequency,
+                 global_absences = excluded.global_absences,
+                 total_classes = excluded.total_classes,
+                 passed_classes = excluded.passed_classes,
+                 student_average = excluded.student_average,
+                 class_average = excluded.class_average",
+            params![
+                scope.account_scope,
+                scope.academic_period,
+                metrics.global_frequency,
+                metrics.global_absences,
+                metrics.total_classes,
+                metrics.passed_classes,
+                metrics.student_average,
+                metrics.class_average
+            ],
+        )?;
+        Ok(())
     }
 
     pub fn load_schedule(&self, scope: &CacheScope) -> Result<Vec<ScheduleEntry>, StorageError> {

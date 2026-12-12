@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use suap_domain::{
-    AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeAttachment, NoticeDetail,
-    ScheduleEntry, Subject, SubjectClassEntry, SubjectMaterial, TeacherContact,
+    AcademicEvent, BulletinMetrics, DiaryEntry, EvaluationEntry, Notice, NoticeAttachment,
+    NoticeDetail, ScheduleEntry, Subject, SubjectClassEntry, SubjectMaterial, TeacherContact,
 };
 use suap_storage::{CacheScope, SqliteSubjectStore, StorageError};
 
@@ -431,6 +431,35 @@ fn subject_class_history_survives_reopen_and_is_account_scoped() {
         .load_subject_classes(&account_b, "/edu/disciplina/101/")
         .unwrap()
         .is_empty());
+    drop(store);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn bulletin_metrics_survive_reopen_and_are_account_scoped() {
+    static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "suap-bulletin-metrics-{}-{}.sqlite",
+        std::process::id(),
+        NEXT_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let account_a = CacheScope::new("account-a", "active").unwrap();
+    let account_b = CacheScope::new("account-b", "active").unwrap();
+    let metrics = BulletinMetrics {
+        global_frequency: Some("81.4".into()),
+        global_absences: Some("118".into()),
+        total_classes: Some("1440".into()),
+        passed_classes: Some("633".into()),
+        student_average: Some("7.86".into()),
+        class_average: Some("6.42".into()),
+    };
+    {
+        let store = SqliteSubjectStore::open(&path).unwrap();
+        store.save_bulletin_metrics(&account_a, &metrics).unwrap();
+    }
+    let store = SqliteSubjectStore::open(&path).unwrap();
+    assert_eq!(store.load_bulletin_metrics(&account_a).unwrap(), Some(metrics));
+    assert_eq!(store.load_bulletin_metrics(&account_b).unwrap(), None);
     drop(store);
     std::fs::remove_file(path).unwrap();
 }

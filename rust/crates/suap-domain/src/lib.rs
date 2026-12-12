@@ -165,6 +165,17 @@ pub struct Subject {
     pub is_favorite: bool,
 }
 
+/// Totais globais exibidos no rodapé do boletim do SUAP.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct BulletinMetrics {
+    pub global_frequency: Option<String>,
+    pub global_absences: Option<String>,
+    pub total_classes: Option<String>,
+    pub passed_classes: Option<String>,
+    pub student_average: Option<String>,
+    pub class_average: Option<String>,
+}
+
 /// Aula exibida na grade semanal do SUAP.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ScheduleEntry {

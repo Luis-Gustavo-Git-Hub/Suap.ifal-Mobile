@@ -2,7 +2,7 @@
 
 use scraper::{ElementRef, Html, Selector};
 use std::{error::Error, fmt};
-use suap_domain::Subject;
+use suap_domain::{BulletinMetrics, Subject};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BulletinParseError {
@@ -146,6 +146,101 @@ pub fn parse_subjects(html: &str) -> Result<Vec<Subject>, BulletinParseError> {
     } else {
         Ok(subjects)
     }
+}
+
+/// Extracts the global totals shown in the bulletin footer and average labels.
+/// Missing values remain absent so callers can calculate only supported metrics.
+pub fn parse_bulletin_metrics(html: &str) -> BulletinMetrics {
+    let document = Html::parse_document(html);
+    let footer_cell = |query: &str| {
+        document
+            .select(&selector(query))
+            .next()
+            .map(|cell| text_content(cell))
+    };
+    let footer_cells = document
+        .select(&selector("tfoot tr td"))
+        .map(text_content)
+        .collect::<Vec<_>>();
+
+    let total_classes = footer_cell("tfoot td[headers='th_ch']")
+        .or_else(|| footer_cells.get(1).cloned().filter(|_| footer_cells.len() >= 5))
+        .or_else(|| footer_cells.first().cloned().filter(|_| footer_cells.len() >= 4))
+        .and_then(|value| digits_only(&value));
+    let passed_classes = footer_cell("tfoot td[headers='th_total_aulas'], tfoot td[headers='th_ch_cumprida']")
+        .or_else(|| footer_cells.get(2).cloned().filter(|_| footer_cells.len() >= 5))
+        .or_else(|| footer_cells.get(1).cloned().filter(|_| footer_cells.len() >= 4))
+        .and_then(|value| digits_only(&value));
+    let global_absences = footer_cell("tfoot td[headers='th_total_faltas']")
+        .and_then(|value| digits_only(&value));
+    let global_frequency = footer_cell("tfoot td[headers='th_frequencia']")
+        .or_else(|| footer_cells.iter().find(|cell| cell.contains('%')).cloned())
+        .and_then(|value| decimal_number(&value));
+
+    let body_text = document
+        .root_element()
+        .text()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let normalized = normalize_label(&body_text);
+    let student_average = extract_labeled_number(&body_text, &normalized, "media do aluno")
+        .or_else(|| extract_labeled_number(&body_text, &normalized, "indice de rendimento"));
+    let class_average = extract_labeled_number(&body_text, &normalized, "media da turma");
+
+    BulletinMetrics {
+        global_frequency,
+        global_absences,
+        total_classes,
+        passed_classes,
+        student_average,
+        class_average,
+    }
+}
+
+fn digits_only(value: &str) -> Option<String> {
+    let digits = value
+        .chars()
+        .filter(char::is_ascii_digit)
+        .collect::<String>();
+    (!digits.is_empty()).then_some(digits)
+}
+
+fn decimal_number(value: &str) -> Option<String> {
+    let mut number = String::new();
+    let mut started = false;
+    let mut decimal_seen = false;
+    for character in value.chars() {
+        if character.is_ascii_digit() {
+            number.push(character);
+            started = true;
+        } else if started && matches!(character, '.' | ',') && !decimal_seen {
+            number.push(character);
+            decimal_seen = true;
+        } else if started {
+            break;
+        }
+    }
+    (!number.is_empty()).then_some(number.replace(',', "."))
+}
+
+fn normalize_label(value: &str) -> String {
+    value
+        .to_lowercase()
+        .replace(['é', 'ê'], "e")
+        .replace('í', "i")
+        .replace(['á', 'à', 'ã', 'â'], "a")
+        .replace(['ó', 'ô', 'õ'], "o")
+        .replace('ú', "u")
+}
+
+fn extract_labeled_number(body: &str, normalized: &str, label: &str) -> Option<String> {
+    let start = normalized.find(label)?.saturating_add(label.len());
+    let character_index = normalized[..start].chars().count();
+    let tail = body.chars().skip(character_index).collect::<String>();
+    decimal_number(&tail)
 }
 
 fn selector(query: &str) -> Selector {
