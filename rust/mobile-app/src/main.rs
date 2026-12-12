@@ -4595,10 +4595,9 @@ impl App {
             return;
         }
         if self.sigaa_credential_save_pending {
-            self.ui.widget(id!(sigaa_meal_status)).set_text(
-                cx,
-                "Aguarde o salvamento das credenciais SIGAA no Perfil.",
-            );
+            self.ui
+                .widget(id!(sigaa_meal_status))
+                .set_text(cx, "Aguarde o salvamento das credenciais SIGAA no Perfil.");
             return;
         }
         if self.sigaa_credential_status_pending {
