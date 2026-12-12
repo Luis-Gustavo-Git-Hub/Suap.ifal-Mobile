@@ -1545,11 +1545,13 @@ def patch_activity(root):
         // Chromium finish outstanding callbacks before destroying it.
         new android.os.Handler(android.os.Looper.getMainLooper())
             .postDelayed(() -> {
+                appendDiagnostic("SUAP_AUTH: stage=webview_destroy_begin");
                 if (webView.getParent() instanceof ViewGroup) {
                     ((ViewGroup) webView.getParent()).removeView(webView);
                 }
                 webView.removeAllViews();
                 webView.destroy();
+                appendDiagnostic("SUAP_AUTH: stage=webview_destroyed");
             }, 1000);
         int responseCode = authenticated ? 200 : rejected ? 401 : 499;
         appendDiagnostic("SUAP_AUTH: stage=webview_complete result="

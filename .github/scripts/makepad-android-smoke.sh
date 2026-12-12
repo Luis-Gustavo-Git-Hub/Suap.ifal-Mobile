@@ -169,6 +169,12 @@ capture_exit_info() {
   adb logcat -b crash -d -v threadtime > "$workspace/artifacts/android-crash-log.txt" 2>&1 || true
 }
 
+capture_diagnostics_snapshot() {
+  if [ -n "${diagnostics_path:-}" ]; then
+    adb pull "$diagnostics_path" "$workspace/artifacts/suap-mobile-diagnostics.txt" >/dev/null 2>&1 || true
+  fi
+}
+
 assert_app_foreground() {
   local step="$1"
   local foreground
@@ -176,6 +182,7 @@ assert_app_foreground() {
   if [ -z "$foreground" ]; then
     echo "The app left the foreground $step."
     echo "Recent Android process-exit information:"
+    capture_diagnostics_snapshot
     capture_exit_info
     return 1
   fi
@@ -430,6 +437,8 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   adb_input tap "$close_x" "$close_y"
   sleep 1
   assert_app_foreground "after closing SUAP login WebView" || exit 1
+  refresh_diagnostics 'SUAP_AUTH: stage=webview_destroyed'
+  echo "Automatic Documents diagnostics include the SUAP WebView teardown."
   # Returning from the native WebView can restore the previously focused
   # credential input and reopen Android's IME. Clear it before swiping to the
   # separate SIGAA controls, otherwise gestures land on keyboard keys instead

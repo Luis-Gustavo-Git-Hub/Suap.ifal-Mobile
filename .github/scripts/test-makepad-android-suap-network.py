@@ -466,6 +466,8 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertIn('((ViewGroup) webView.getParent()).removeView(webView);', suap_teardown)
         self.assertIn('webView.removeAllViews();', suap_teardown)
         self.assertIn('webView.destroy();', suap_teardown)
+        self.assertIn('stage=webview_destroy_begin', suap_teardown)
+        self.assertIn('stage=webview_destroyed', suap_teardown)
         self.assertIn('}, 1000);', suap_teardown)
 
     def test_android_smoke_captures_diagnostics_after_opening_suap_webview(self):
@@ -477,8 +479,13 @@ class AndroidAdapterPatchTests(unittest.TestCase):
             "refresh_diagnostics 'SUAP_AUTH: stage=webview_open mode=manual'"
         )
         close = script.index('adb_input tap "$close_x" "$close_y"')
+        teardown_refresh = script.index(
+            "refresh_diagnostics 'SUAP_AUTH: stage=webview_destroyed'"
+        )
         self.assertLess(opened, diagnostic_refresh)
         self.assertLess(diagnostic_refresh, close)
+        self.assertLess(close, teardown_refresh)
+        self.assertIn("capture_diagnostics_snapshot", script)
         self.assertIn('adb pull "$diagnostics_path" "$workspace/artifacts/suap-mobile-diagnostics.txt"', script)
 
     def test_sigaa_login_uses_an_isolated_official_origin_and_session_result(self):
