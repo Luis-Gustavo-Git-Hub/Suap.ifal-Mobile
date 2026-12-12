@@ -411,7 +411,7 @@ live_design! {
                                 draw_text: { color: #x142f4f text_style: { font_size: 12 } }
                             }
                         }
-                        <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x718096 text_style: { font_size: 10 } } }
+                        schedule_demo_footer = <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x718096 text_style: { font_size: 10 } } }
                     }
 
                     notices_page = <ScrollYView> {
@@ -454,7 +454,7 @@ live_design! {
                                 draw_text: { color: #x142f4f text_style: { font_size: 12 } }
                             }
                         }
-                        <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x718096 text_style: { font_size: 10 } } }
+                        notices_demo_footer = <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x718096 text_style: { font_size: 10 } } }
                     }
 
                     profile_page = <ScrollYView> {
@@ -884,6 +884,129 @@ fn manual_refresh_is_allowed(last: Option<Instant>, now: Instant) -> bool {
     last.is_none_or(|last| now.saturating_duration_since(last) >= Duration::from_secs(60))
 }
 
+fn schedule_content(lessons: &[ScheduleEntry], diaries: &[DiaryEntry]) -> String {
+    let mut sections = lessons
+        .iter()
+        .map(|lesson| {
+            let location = if lesson.room.is_empty() {
+                String::new()
+            } else {
+                format!("\n{}", lesson.room)
+            };
+            let teacher = if lesson.teacher.is_empty() {
+                String::new()
+            } else {
+                format!("\n{}", lesson.teacher)
+            };
+            format!(
+                "{}  ·  {}\n{}{}{}",
+                lesson.day_of_week, lesson.time_slot, lesson.subject_name, location, teacher
+            )
+        })
+        .collect::<Vec<_>>();
+    if !diaries.is_empty() {
+        sections.push(format!(
+            "Diário\n{}",
+            diaries
+                .iter()
+                .map(|entry| {
+                    let teacher = if entry.teacher.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" · {}", entry.teacher)
+                    };
+                    format!("{}  ·  {}{}", entry.code, entry.component, teacher)
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        ));
+    }
+    if sections.is_empty() {
+        "Nenhum horário disponível no cache.".to_owned()
+    } else {
+        sections.join("\n\n")
+    }
+}
+
+fn notices_content(notices: &[Notice]) -> String {
+    if notices.is_empty() {
+        return "Nenhum aviso recebido no SUAP.".to_owned();
+    }
+    notices
+        .iter()
+        .map(|notice| {
+            format!(
+                "{}  ·  {}\n{}\n{}",
+                if notice.is_read { "Lido" } else { "Novo" },
+                notice.date,
+                notice.subject,
+                notice.sender
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+fn scoped_request_id(base: u64, generation: u64) -> LiveId {
+    LiveId(base.wrapping_add(generation.wrapping_mul(1 << 16)))
+}
+
+#[cfg(test)]
+mod mobile_content_tests {
+    use super::{notices_content, schedule_content, scoped_request_id};
+    use suap_domain::{DiaryEntry, Notice, ScheduleEntry};
+
+    #[test]
+    fn schedule_shows_empty_state_instead_of_sample_data() {
+        assert_eq!(
+            schedule_content(&[], &[]),
+            "Nenhum horário disponível no cache."
+        );
+    }
+
+    #[test]
+    fn schedule_includes_lesson_and_diary_details() {
+        let lesson = ScheduleEntry {
+            day_of_week: "Segunda-feira".to_owned(),
+            time_slot: "08:00–09:30".to_owned(),
+            subject_name: "Matemática".to_owned(),
+            teacher: "Professora Ana".to_owned(),
+            room: "Sala 2".to_owned(),
+            ..ScheduleEntry::default()
+        };
+        let diary = DiaryEntry {
+            code: "MAT1".to_owned(),
+            component: "Matemática I".to_owned(),
+            teacher: "Professora Ana".to_owned(),
+            ..DiaryEntry::default()
+        };
+        let rendered = schedule_content(&[lesson], &[diary]);
+        assert!(rendered.contains("Segunda-feira"));
+        assert!(rendered.contains("Sala 2"));
+        assert!(rendered.contains("Diário\nMAT1  ·  Matemática I"));
+    }
+
+    #[test]
+    fn notice_content_has_read_state_and_explicit_empty_state() {
+        assert_eq!(notices_content(&[]), "Nenhum aviso recebido no SUAP.");
+        let unread = Notice {
+            subject: "Reunião".to_owned(),
+            sender: "Coordenação".to_owned(),
+            date: "12/12".to_owned(),
+            ..Notice::default()
+        };
+        let rendered = notices_content(&[unread]);
+        assert!(rendered.contains("Novo  ·  12/12"));
+        assert!(rendered.contains("Reunião\nCoordenação"));
+    }
+
+    #[test]
+    fn account_generation_makes_stale_network_responses_distinguishable() {
+        assert_ne!(scoped_request_id(0x10001, 1), scoped_request_id(0x10001, 2));
+        assert_ne!(scoped_request_id(0x10001, 1), scoped_request_id(0x10002, 1));
+    }
+}
+
 #[cfg(test)]
 mod manual_refresh_tests {
     use super::manual_refresh_is_allowed;
@@ -954,6 +1077,8 @@ pub struct App {
     #[rust]
     profile_authenticated: bool,
     #[rust]
+    profile_session_confirmed: bool,
+    #[rust]
     credentials_saved: bool,
     #[rust]
     credential_status_pending: bool,
@@ -979,6 +1104,8 @@ pub struct App {
     cache_events: ToUIReceiver<CacheEvent>,
     #[rust]
     cache_scope: Option<CacheScope>,
+    #[rust]
+    account_generation: u64,
     #[rust]
     schedule_entries: Vec<ScheduleEntry>,
     #[rust]
@@ -1171,13 +1298,39 @@ impl App {
         }
     }
 
-    fn set_cache_scope_for_registration(&mut self, registration: &str) {
+    fn set_cache_scope_for_registration(&mut self, cx: &mut Cx, registration: &str) {
         let Some(scope) = cache_scope_for_registration(registration) else {
             return;
         };
         self.demo_mode = false;
+        if self.cache_scope.as_ref() != Some(&scope) {
+            self.account_generation = self.account_generation.wrapping_add(1);
+            self.profile_authenticated = false;
+            self.profile_session_confirmed = false;
+            self.login_flow = None;
+            self.student_profile = None;
+            self.schedule_entries.clear();
+            self.schedule_diaries.clear();
+            self.notices.clear();
+            self.profile_request_pending = false;
+            self.bulletin_request_pending = false;
+            self.schedule_request_pending = false;
+            self.notices_request_pending = false;
+            self.apply_subjects(cx, &[]);
+            self.render_schedule(cx);
+            self.render_notices(cx);
+            self.ui.widget(id!(home_demo_badge)).set_visible(cx, false);
+            self.ui
+                .widget(id!(bulletin_demo_badge))
+                .set_visible(cx, false);
+            self.refresh_profile(cx);
+        }
         self.cache_scope = Some(scope.clone());
         self.load_cache_scope(scope);
+    }
+
+    fn is_current_suap_request(&self, request_id: LiveId, request_kind: u64) -> bool {
+        request_id == scoped_request_id(request_kind, self.account_generation)
     }
 
     fn save_subjects_to_cache(&self, subjects: &[Subject]) {
@@ -1212,30 +1365,7 @@ impl App {
     }
 
     fn render_schedule(&mut self, cx: &mut Cx) {
-        if self.schedule_entries.is_empty() {
-            return;
-        }
-        let content = self
-            .schedule_entries
-            .iter()
-            .map(|lesson| {
-                let location = if lesson.room.is_empty() {
-                    String::new()
-                } else {
-                    format!("\n{}", lesson.room)
-                };
-                let teacher = if lesson.teacher.is_empty() {
-                    String::new()
-                } else {
-                    format!("\n{}", lesson.teacher)
-                };
-                format!(
-                    "{}  ·  {}\n{}{}{}",
-                    lesson.day_of_week, lesson.time_slot, lesson.subject_name, location, teacher
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n\n");
+        let content = schedule_content(&self.schedule_entries, &self.schedule_diaries);
         self.ui
             .widget(id!(schedule_live_content))
             .set_text(cx, &content);
@@ -1248,26 +1378,13 @@ impl App {
         self.ui
             .widget(id!(schedule_demo_badge))
             .set_visible(cx, self.demo_mode);
+        self.ui
+            .widget(id!(schedule_demo_footer))
+            .set_visible(cx, self.demo_mode);
     }
 
     fn render_notices(&mut self, cx: &mut Cx) {
-        let content = if self.notices.is_empty() {
-            "Nenhum aviso recebido no SUAP.".to_owned()
-        } else {
-            self.notices
-                .iter()
-                .map(|notice| {
-                    format!(
-                        "{}  ·  {}\n{}\n{}",
-                        if notice.is_read { "Lido" } else { "Novo" },
-                        notice.date,
-                        notice.subject,
-                        notice.sender
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("\n\n")
-        };
+        let content = notices_content(&self.notices);
         self.ui
             .widget(id!(notices_live_content))
             .set_text(cx, &content);
@@ -1277,6 +1394,9 @@ impl App {
         self.ui.widget(id!(notices_live_card)).set_visible(cx, true);
         self.ui
             .widget(id!(notices_demo_badge))
+            .set_visible(cx, self.demo_mode);
+        self.ui
+            .widget(id!(notices_demo_footer))
             .set_visible(cx, self.demo_mode);
     }
 
@@ -1341,6 +1461,8 @@ impl App {
                             ));
                         }
                     }
+                } else {
+                    self.render_schedule(cx);
                 }
             }
             CacheEvent::NoticesLoaded {
@@ -1362,6 +1484,8 @@ impl App {
                             ));
                         }
                     }
+                } else {
+                    self.render_notices(cx);
                 }
             }
             CacheEvent::Saved { module, success } if success && module == "bulletin" => {
@@ -1434,12 +1558,14 @@ impl App {
             return;
         }
         self.login_username = username.trim().to_owned();
-        self.set_cache_scope_for_registration(&self.login_username.clone());
+        self.set_cache_scope_for_registration(cx, &self.login_username.clone());
         self.login_password.clear();
+        self.profile_session_confirmed = false;
         match LoginFlow::begin(self.login_username.clone(), password) {
             Ok((flow, request)) => {
                 self.login_flow = Some(flow);
                 self.profile_authenticated = false;
+                self.profile_session_confirmed = false;
                 self.profile_request_pending = false;
                 self.set_profile_status(cx, "Conectando ao SUAP…");
                 self.send_auth_request(cx, request);
@@ -1466,7 +1592,10 @@ impl App {
             "User-Agent".to_owned(),
             "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36".to_owned(),
         );
-        cx.http_request(LiveId(SUAP_PROFILE_REQUEST_ID), request);
+        cx.http_request(
+            scoped_request_id(SUAP_PROFILE_REQUEST_ID, self.account_generation),
+            request,
+        );
     }
 
     fn handle_profile_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
@@ -1483,6 +1612,7 @@ impl App {
             || final_url.contains("/accounts/login")
         {
             self.profile_authenticated = false;
+            self.profile_session_confirmed = false;
             self.refresh_profile(cx);
             self.set_profile_status(
                 cx,
@@ -1504,6 +1634,10 @@ impl App {
                     .filter(char::is_ascii_digit)
                     .collect::<String>();
                 if profile_registration != login_registration {
+                    self.profile_authenticated = false;
+                    self.profile_session_confirmed = false;
+                    self.student_profile = None;
+                    self.refresh_profile(cx);
                     self.set_profile_status(
                         cx,
                         "O perfil recebido não corresponde à matrícula conectada.",
@@ -1512,7 +1646,8 @@ impl App {
                 }
                 self.student_profile = Some(profile);
                 self.profile_authenticated = true;
-                self.set_cache_scope_for_registration(&self.login_username.clone());
+                self.profile_session_confirmed = true;
+                self.set_cache_scope_for_registration(cx, &self.login_username.clone());
                 self.refresh_profile(cx);
                 self.set_profile_status(cx, "Perfil carregado do SUAP.");
             }
@@ -1548,7 +1683,7 @@ impl App {
                     self.login_username.clear();
                 }
                 if self.credentials_saved {
-                    self.set_cache_scope_for_registration(&self.login_username.clone());
+                    self.set_cache_scope_for_registration(cx, &self.login_username.clone());
                 }
             }
             self.refresh_profile(cx);
@@ -1579,7 +1714,7 @@ impl App {
             if response.status_code == 200 {
                 self.credentials_saved = true;
                 self.login_username = self.login_username.trim().to_owned();
-                self.set_cache_scope_for_registration(&self.login_username.clone());
+                self.set_cache_scope_for_registration(cx, &self.login_username.clone());
                 self.login_password.clear();
                 self.ui
                     .text_input(id!(profile_password_input))
@@ -1700,16 +1835,27 @@ impl App {
             );
             request.set_body(body);
         }
-        cx.http_request(LiveId(SUAP_AUTH_REQUEST_ID), request);
+        cx.http_request(
+            scoped_request_id(SUAP_AUTH_REQUEST_ID, self.account_generation),
+            request,
+        );
     }
 
-    fn open_official_login(&self, cx: &mut Cx) {
+    fn open_official_login(&mut self, cx: &mut Cx) {
+        self.profile_authenticated = false;
+        self.profile_session_confirmed = false;
         let request = HttpRequest::new("suap-native://open-login".to_owned(), HttpMethod::GET);
-        cx.http_request(LiveId(SUAP_WEBVIEW_REQUEST_ID), request);
+        cx.http_request(
+            scoped_request_id(SUAP_WEBVIEW_REQUEST_ID, self.account_generation),
+            request,
+        );
     }
 
     fn request_bulletin(&mut self, cx: &mut Cx) {
-        if self.login_username.is_empty() || self.bulletin_request_pending {
+        if !self.profile_session_confirmed
+            || self.login_username.is_empty()
+            || self.bulletin_request_pending
+        {
             return;
         }
         let url = format!(
@@ -1723,7 +1869,10 @@ impl App {
             "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36".to_owned(),
         );
         self.bulletin_request_pending = true;
-        cx.http_request(LiveId(SUAP_BULLETIN_REQUEST_ID), request);
+        cx.http_request(
+            scoped_request_id(SUAP_BULLETIN_REQUEST_ID, self.account_generation),
+            request,
+        );
     }
 
     fn request_schedule(&mut self, cx: &mut Cx) {
@@ -1741,7 +1890,10 @@ impl App {
             "User-Agent".to_owned(),
             "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36".to_owned(),
         );
-        cx.http_request(LiveId(SUAP_SCHEDULE_REQUEST_ID), request);
+        cx.http_request(
+            scoped_request_id(SUAP_SCHEDULE_REQUEST_ID, self.account_generation),
+            request,
+        );
     }
 
     fn request_notices(&mut self, cx: &mut Cx) {
@@ -1758,11 +1910,14 @@ impl App {
             "User-Agent".to_owned(),
             "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36".to_owned(),
         );
-        cx.http_request(LiveId(SUAP_NOTICES_REQUEST_ID), request);
+        cx.http_request(
+            scoped_request_id(SUAP_NOTICES_REQUEST_ID, self.account_generation),
+            request,
+        );
     }
 
     fn request_academic_modules(&mut self, cx: &mut Cx) {
-        if !self.profile_authenticated {
+        if !self.profile_authenticated || !self.profile_session_confirmed {
             return;
         }
         self.request_schedule(cx);
@@ -1770,7 +1925,7 @@ impl App {
     }
 
     fn manual_refresh(&mut self, cx: &mut Cx, module: Option<SyncModule>) {
-        if !self.profile_authenticated {
+        if !self.profile_authenticated || !self.profile_session_confirmed {
             self.set_profile_status(cx, "Conecte ao SUAP no Perfil antes de atualizar.");
             return;
         }
@@ -1798,6 +1953,7 @@ impl App {
             || final_url.contains("/accounts/login")
         {
             self.profile_authenticated = false;
+            self.profile_session_confirmed = false;
             self.set_profile_status(
                 cx,
                 "Sua sessão expirou. Os horários salvos continuam disponíveis.",
@@ -1831,6 +1987,7 @@ impl App {
             || final_url.contains("/accounts/login")
         {
             self.profile_authenticated = false;
+            self.profile_session_confirmed = false;
             self.set_profile_status(
                 cx,
                 "Sua sessão expirou. Os avisos salvos continuam disponíveis.",
@@ -1859,22 +2016,22 @@ impl App {
                 if request_id == LiveId(SUAP_STORAGE_PATH_REQUEST_ID) {
                     let path = response.get_string_body().unwrap_or_default();
                     self.start_cache_worker(path);
-                } else if request_id == LiveId(SUAP_AUTH_REQUEST_ID) {
+                } else if self.is_current_suap_request(request_id, SUAP_AUTH_REQUEST_ID) {
                     self.handle_auth_response(cx, response);
-                } else if request_id == LiveId(SUAP_BULLETIN_REQUEST_ID) {
+                } else if self.is_current_suap_request(request_id, SUAP_BULLETIN_REQUEST_ID) {
                     self.handle_bulletin_response(cx, response);
-                } else if request_id == LiveId(SUAP_SCHEDULE_REQUEST_ID) {
+                } else if self.is_current_suap_request(request_id, SUAP_SCHEDULE_REQUEST_ID) {
                     self.handle_schedule_response(cx, response);
-                } else if request_id == LiveId(SUAP_NOTICES_REQUEST_ID) {
+                } else if self.is_current_suap_request(request_id, SUAP_NOTICES_REQUEST_ID) {
                     self.handle_notices_response(cx, response);
-                } else if request_id == LiveId(SUAP_PROFILE_REQUEST_ID) {
+                } else if self.is_current_suap_request(request_id, SUAP_PROFILE_REQUEST_ID) {
                     self.handle_profile_response(cx, response);
                 } else if request_id == LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID)
                     || request_id == LiveId(SUAP_CREDENTIAL_STATUS_REQUEST_ID)
                     || request_id == LiveId(SUAP_CREDENTIAL_LOAD_REQUEST_ID)
                 {
                     self.handle_credential_response(cx, request_id, response);
-                } else if request_id == LiveId(SUAP_WEBVIEW_REQUEST_ID) {
+                } else if self.is_current_suap_request(request_id, SUAP_WEBVIEW_REQUEST_ID) {
                     if response.status_code == 200 {
                         if self.login_username.is_empty() {
                             self.set_profile_status(
@@ -1882,23 +2039,27 @@ impl App {
                                 "Informe sua matrícula no Perfil para carregar os dados.",
                             );
                         } else {
+                            self.set_cache_scope_for_registration(cx, &self.login_username.clone());
                             self.profile_authenticated = true;
+                            self.profile_session_confirmed = false;
                             self.demo_mode = false;
                             self.refresh_profile(cx);
-                            self.request_bulletin(cx);
+                            self.request_profile_data(cx);
                         }
                     } else {
                         self.set_profile_status(cx, "A autenticação oficial foi cancelada.");
                     }
                 }
-                if request_id == LiveId(SUAP_BULLETIN_REQUEST_ID) {
-                    self.request_profile_data(cx);
-                } else if request_id == LiveId(SUAP_PROFILE_REQUEST_ID) {
+                if self.is_current_suap_request(request_id, SUAP_BULLETIN_REQUEST_ID) {
                     self.request_academic_modules(cx);
+                } else if self.is_current_suap_request(request_id, SUAP_PROFILE_REQUEST_ID) {
+                    if self.profile_authenticated && self.student_profile.is_some() {
+                        self.request_bulletin(cx);
+                    }
                 }
             }
             NetworkResponse::HttpRequestError(_) => {
-                if request_id == LiveId(SUAP_AUTH_REQUEST_ID) {
+                if self.is_current_suap_request(request_id, SUAP_AUTH_REQUEST_ID) {
                     self.login_flow = None;
                     self.set_profile_status(
                         cx,
@@ -1907,25 +2068,25 @@ impl App {
                     self.ui
                         .widget(id!(profile_official_login_button))
                         .set_visible(cx, true);
-                } else if request_id == LiveId(SUAP_PROFILE_REQUEST_ID) {
+                } else if self.is_current_suap_request(request_id, SUAP_PROFILE_REQUEST_ID) {
                     self.profile_request_pending = false;
                     self.set_profile_status(
                         cx,
                         "Perfil indisponível. Os dados anteriores foram mantidos.",
                     );
-                } else if request_id == LiveId(SUAP_BULLETIN_REQUEST_ID) {
+                } else if self.is_current_suap_request(request_id, SUAP_BULLETIN_REQUEST_ID) {
                     self.bulletin_request_pending = false;
                     self.set_profile_status(
                         cx,
                         "Boletim indisponível. O perfil carregado permanece na tela.",
                     );
-                } else if request_id == LiveId(SUAP_SCHEDULE_REQUEST_ID) {
+                } else if self.is_current_suap_request(request_id, SUAP_SCHEDULE_REQUEST_ID) {
                     self.schedule_request_pending = false;
                     self.set_profile_status(
                         cx,
                         "Não foi possível atualizar os horários. O cache foi mantido.",
                     );
-                } else if request_id == LiveId(SUAP_NOTICES_REQUEST_ID) {
+                } else if self.is_current_suap_request(request_id, SUAP_NOTICES_REQUEST_ID) {
                     self.notices_request_pending = false;
                     self.set_profile_status(
                         cx,
@@ -1933,7 +2094,7 @@ impl App {
                     );
                 } else if request_id == LiveId(SUAP_STORAGE_PATH_REQUEST_ID) {
                     // The app remains usable with its in-memory demonstration if local storage is unavailable.
-                } else if request_id == LiveId(SUAP_WEBVIEW_REQUEST_ID) {
+                } else if self.is_current_suap_request(request_id, SUAP_WEBVIEW_REQUEST_ID) {
                     self.set_profile_status(cx, "Não foi possível abrir a autenticação oficial.");
                 } else if request_id == LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID)
                     || request_id == LiveId(SUAP_CREDENTIAL_STATUS_REQUEST_ID)
@@ -1941,10 +2102,12 @@ impl App {
                 {
                     self.handle_credential_request_error(cx, request_id);
                 }
-                if request_id == LiveId(SUAP_BULLETIN_REQUEST_ID) {
-                    self.request_profile_data(cx);
-                } else if request_id == LiveId(SUAP_PROFILE_REQUEST_ID) {
+                if self.is_current_suap_request(request_id, SUAP_BULLETIN_REQUEST_ID) {
                     self.request_academic_modules(cx);
+                } else if self.is_current_suap_request(request_id, SUAP_PROFILE_REQUEST_ID) {
+                    if self.profile_authenticated && self.student_profile.is_some() {
+                        self.request_bulletin(cx);
+                    }
                 }
             }
             _ => {}
@@ -1963,9 +2126,10 @@ impl App {
             Ok(None) => {
                 self.login_flow = None;
                 self.profile_authenticated = true;
+                self.profile_session_confirmed = false;
                 self.demo_mode = false;
                 self.refresh_profile(cx);
-                self.request_bulletin(cx);
+                self.request_profile_data(cx);
             }
             Err(error) => {
                 self.login_flow = None;
@@ -1988,6 +2152,7 @@ impl App {
             || final_url.contains("/accounts/login")
         {
             self.profile_authenticated = false;
+            self.profile_session_confirmed = false;
             self.set_profile_status(
                 cx,
                 "Sua sessão expirou. Salve as credenciais e role para conectar novamente.",
@@ -2037,16 +2202,21 @@ impl App {
             self.ui.widget(id!(subject_3_summary)),
         ];
 
-        for (index, subject) in subjects.iter().take(3).enumerate() {
-            name_widgets[index].set_text(cx, &subject.name);
-            let average = statistics.subjects[index]
-                .average
-                .map(|value| suap_domain::format_grade(Some(value)))
-                .unwrap_or_else(|| "—".to_owned())
-                .replace('.', ",");
-            let absences = subject.absences.as_deref().unwrap_or("—");
-            let summary = format!("Média {average}  ·  {absences} faltas");
-            summary_widgets[index].set_text(cx, &summary);
+        for index in 0..3 {
+            if let Some(subject) = subjects.get(index) {
+                name_widgets[index].set_text(cx, &subject.name);
+                let average = statistics.subjects[index]
+                    .average
+                    .map(|value| suap_domain::format_grade(Some(value)))
+                    .unwrap_or_else(|| "—".to_owned())
+                    .replace('.', ",");
+                let absences = subject.absences.as_deref().unwrap_or("—");
+                let summary = format!("Média {average}  ·  {absences} faltas");
+                summary_widgets[index].set_text(cx, &summary);
+            } else {
+                name_widgets[index].set_text(cx, "");
+                summary_widgets[index].set_text(cx, "");
+            }
         }
     }
 
