@@ -102,6 +102,34 @@ fn empty_refresh_preserves_last_valid_rows_and_favorites() {
 }
 
 #[test]
+fn favorite_toggle_persists_across_reopen_without_crossing_accounts() {
+    static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "suap-favorite-{}-{}.sqlite",
+        std::process::id(),
+        NEXT_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let student_a = CacheScope::new("account-a", "2026.1").unwrap();
+    let student_b = CacheScope::new("account-b", "2026.1").unwrap();
+    {
+        let mut store = SqliteSubjectStore::open(&path).unwrap();
+        store
+            .sync_subjects(&student_a, &[subject("101", "Matemática")], 1)
+            .unwrap();
+        store
+            .sync_subjects(&student_b, &[subject("101", "Matemática")], 1)
+            .unwrap();
+        assert!(store.set_favorite(&student_a, "101", true).unwrap());
+    }
+    {
+        let store = SqliteSubjectStore::open(&path).unwrap();
+        assert!(store.load_subjects(&student_a).unwrap()[0].is_favorite);
+        assert!(!store.load_subjects(&student_b).unwrap()[0].is_favorite);
+    }
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
 fn empty_refresh_without_cache_does_not_create_a_success_timestamp() {
     let mut store = SqliteSubjectStore::open_in_memory().unwrap();
     let scope = CacheScope::new("student", "2026.1").unwrap();
