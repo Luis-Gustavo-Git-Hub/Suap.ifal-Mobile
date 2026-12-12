@@ -1125,14 +1125,12 @@ fn start_cache_worker(path: String, events: ToUISender<CacheEvent>) -> Sender<Ca
                         subject_id,
                     }
                 }
-                CacheCommand::SaveSubjectClasses(scope, subject_id, classes) => {
-                    CacheEvent::Saved {
-                        module: "subject_classes",
-                        success: store
-                            .save_subject_classes(&scope, &subject_id, &classes)
-                            .is_ok(),
-                    }
-                }
+                CacheCommand::SaveSubjectClasses(scope, subject_id, classes) => CacheEvent::Saved {
+                    module: "subject_classes",
+                    success: store
+                        .save_subject_classes(&scope, &subject_id, &classes)
+                        .is_ok(),
+                },
                 CacheCommand::LoadNotices(scope) => {
                     let has_cache = store
                         .last_module_synced_at_ms(&scope, "notices")
@@ -1647,8 +1645,8 @@ mod mobile_content_tests {
         evaluations_content, is_valid_teacher_email, latest_openable_notice, notice_detail_content,
         notices_content, remaining_subjects_content, schedule_content, scoped_request_id,
         step_openable_notice, subject_classes_content, subject_classes_request_url,
-        subject_materials_content, subject_materials_request_url,
-        teacher_contacts_content, toggle_subject_favorite, utc_year_from_days,
+        subject_materials_content, subject_materials_request_url, teacher_contacts_content,
+        toggle_subject_favorite, utc_year_from_days,
     };
     use suap_domain::{
         AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeAttachment, NoticeDetail,
@@ -1779,7 +1777,10 @@ mod mobile_content_tests {
             subject_classes_request_url("/edu/disciplina/101/?tab=boletim"),
             Some("https://suap.ifal.edu.br/edu/disciplina/101/?tab=aulas".into())
         );
-        assert_eq!(subject_classes_request_url("https://evil.example/edu/disciplina/1/"), None);
+        assert_eq!(
+            subject_classes_request_url("https://evil.example/edu/disciplina/1/"),
+            None
+        );
     }
 
     #[test]
@@ -2582,9 +2583,10 @@ impl App {
             self.fetch_subject_materials(cx);
             self.fetch_subject_classes(cx);
         } else if self.cache_scope.as_ref() == Some(&demo_cache_scope()) {
-            self.ui
-                .widget(id!(subject_materials_status))
-                .set_text(cx, "Aulas e materiais reais aparecem após conectar sua conta SUAP.");
+            self.ui.widget(id!(subject_materials_status)).set_text(
+                cx,
+                "Aulas e materiais reais aparecem após conectar sua conta SUAP.",
+            );
         } else {
             self.ui
                 .widget(id!(subject_materials_status))
@@ -2706,9 +2708,10 @@ impl App {
             return;
         }
         if !self.profile_authenticated || !self.profile_session_confirmed {
-            self.ui
-                .widget(id!(subject_materials_status))
-                .set_text(cx, "Conecte ao SUAP no Perfil para atualizar aulas e materiais.");
+            self.ui.widget(id!(subject_materials_status)).set_text(
+                cx,
+                "Conecte ao SUAP no Perfil para atualizar aulas e materiais.",
+            );
             return;
         }
         let Some(subject) = self.selected_material_subject.as_ref() else {
@@ -2744,10 +2747,9 @@ impl App {
     fn handle_subject_classes_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
         self.subject_classes_request_pending = false;
         if !(200..300).contains(&response.status_code) {
-            self.ui.widget(id!(subject_materials_status)).set_text(
-                cx,
-                "SUAP não carregou as aulas; o cache salvo foi mantido.",
-            );
+            self.ui
+                .widget(id!(subject_materials_status))
+                .set_text(cx, "SUAP não carregou as aulas; o cache salvo foi mantido.");
             return;
         }
         let final_url = suap_response_url(response, "/");
@@ -2757,10 +2759,9 @@ impl App {
             self.profile_authenticated = false;
             self.profile_session_confirmed = false;
             self.refresh_profile(cx);
-            self.ui.widget(id!(subject_materials_status)).set_text(
-                cx,
-                "Sua sessão SUAP expirou. Conecte novamente no Perfil.",
-            );
+            self.ui
+                .widget(id!(subject_materials_status))
+                .set_text(cx, "Sua sessão SUAP expirou. Conecte novamente no Perfil.");
             return;
         }
         let html = response.get_string_body().unwrap_or_default();
