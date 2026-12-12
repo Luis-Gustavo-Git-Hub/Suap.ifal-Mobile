@@ -221,7 +221,7 @@ fn apply_current_stage_class_averages(subjects: &mut [Subject], document: &Html)
     }
 }
 
-fn extract_js_array(source: &str, marker: &str) -> Option<&str> {
+fn extract_js_array<'a>(source: &'a str, marker: &str) -> Option<&'a str> {
     let lowered = source.to_lowercase();
     let marker_position = lowered.find(&marker.to_lowercase())?;
     let tail = source.get(marker_position..)?;
