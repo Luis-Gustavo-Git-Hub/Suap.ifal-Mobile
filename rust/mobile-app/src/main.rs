@@ -354,6 +354,13 @@ live_design! {
                             <Label> { text: "Média geral" draw_text: { color: #x5d6b7a text_style: { font_size: 11 } } }
                             bulletin_average = <Label> { text: "—" draw_text: { color: #x142f4f text_style: { font_size: 28 } } }
                         }
+                        <SurfaceCard> {
+                            <Label> { text: "Resumo acadêmico" draw_text: { color: #x142f4f text_style: { font_size: 13 } } }
+                            bulletin_statistics_summary = <Label> {
+                                text: "As estatísticas aparecem quando o boletim for carregado."
+                                draw_text: { color: #x5d6b7a text_style: { font_size: 11 } }
+                            }
+                        }
                         <Label> { text: "Disciplinas" draw_text: { color: #x142f4f text_style: { font_size: 16 } } }
                         <SurfaceCard> {
                             <View> {
@@ -1148,6 +1155,32 @@ fn latest_openable_notice(notices: &[Notice]) -> Option<&Notice> {
         })
 }
 
+fn bulletin_statistics_content(statistics: &suap_domain::StatisticsSnapshot) -> String {
+    if !statistics.has_data() {
+        return "As estatísticas aparecem quando o boletim for carregado.".to_owned();
+    }
+    let average = statistics
+        .overall_average
+        .map(|value| suap_domain::format_grade(Some(value)).replace('.', ","))
+        .unwrap_or_else(|| "—".to_owned());
+    let frequency = statistics
+        .global_frequency
+        .map(|value| {
+            format!(
+                "{}%",
+                suap_domain::format_grade(Some(value)).replace('.', ",")
+            )
+        })
+        .unwrap_or_else(|| "não informada pelo SUAP".to_owned());
+    format!(
+        "Média {average} · Aprovadas {} · Em andamento {} · Atenção {} · Recuperação {}\nFrequência geral: {frequency}",
+        statistics.approved_count,
+        statistics.ongoing_count,
+        statistics.at_risk_count,
+        statistics.recovery_count
+    )
+}
+
 fn notice_detail_content(detail: &NoticeDetail) -> String {
     if detail.attachments.is_empty() {
         return detail.content.clone();
@@ -1243,9 +1276,9 @@ fn scoped_request_id(base: u64, generation: u64) -> LiveId {
 #[cfg(test)]
 mod mobile_content_tests {
     use super::{
-        academic_events_content, evaluations_content, latest_openable_notice,
-        notice_detail_content, notices_content, remaining_subjects_content, schedule_content,
-        scoped_request_id, toggle_subject_favorite, utc_year_from_days,
+        academic_events_content, bulletin_statistics_content, evaluations_content,
+        latest_openable_notice, notice_detail_content, notices_content, remaining_subjects_content,
+        schedule_content, scoped_request_id, toggle_subject_favorite, utc_year_from_days,
     };
     use suap_domain::{
         AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeAttachment, NoticeDetail,
@@ -1358,6 +1391,26 @@ mod mobile_content_tests {
             latest_openable_notice(&[read, malicious, unread]).map(|notice| notice.id.as_str()),
             Some("unread")
         );
+    }
+
+    #[test]
+    fn bulletin_statistics_are_honest_about_missing_global_frequency() {
+        let statistics = suap_domain::calculate_statistics(
+            &[Subject {
+                name: "Matemática".into(),
+                grades: [Some("8".into()), Some("7".into()), None, None],
+                status: "Cursando".into(),
+                ..Subject::default()
+            }],
+            None,
+            None,
+            None,
+            None,
+        );
+        let rendered = bulletin_statistics_content(&statistics);
+        assert!(rendered.contains("Média 7,5"));
+        assert!(rendered.contains("Em andamento 1"));
+        assert!(rendered.contains("Frequência geral: não informada pelo SUAP"));
     }
 
     #[test]
@@ -2175,6 +2228,7 @@ impl App {
             | CacheEvent::SubjectsLoaded { .. }
             | CacheEvent::ScheduleLoaded { .. }
             | CacheEvent::NoticesLoaded { .. }
+            | CacheEvent::NoticeDetailLoaded { .. }
             | CacheEvent::EvaluationsLoaded { .. }
             | CacheEvent::AcademicEventsLoaded { .. } => {}
         }
@@ -3136,6 +3190,9 @@ impl App {
         };
         self.subject_entries = subjects.clone();
         let statistics = suap_domain::calculate_statistics(&subjects, None, None, None, None);
+        self.ui
+            .widget(id!(bulletin_statistics_summary))
+            .set_text(cx, &bulletin_statistics_content(&statistics));
         let overall = statistics
             .overall_average
             .map(|value| suap_domain::format_grade(Some(value)))
