@@ -3,7 +3,7 @@
 | Campo | Definição |
 | --- | --- |
 | Status da PRD | Completa como plano de migração; decisões de produto e validações pendentes estão registradas abaixo |
-| Status da implementação | Em implementação incremental (fase 0 e base da fase 1) |
+| Status da implementação | Fases 1 e 2 parcialmente implementadas; fase 3 ainda pendente |
 | Referência da análise funcional | Branch `main`, commit `de9b37b` |
 | Público | Estudantes do IFAL que consultam dados acadêmicos e utilizam serviços SUAP/SIGAA pelo celular |
 | Plataforma inicial | Android. Compatibilidade atual a preservar a partir da API 24, sujeita à validação técnica do Makepad |
@@ -113,6 +113,16 @@ A fronteira Android deve cobrir lifecycle e morte do processo, Keystore, WebView
 | 4. Rede acadêmica | Integrar Google/Firebase, convites, QR, amizade, perfil, foto opcional, boletim compartilhado, revogação e exclusão. Testar regras antes de dirigir a versão nova ao projeto utilizado pelo app. | Emulador ou ambiente de teste comprova permissões para dono, amigos aceitos e terceiros; alterações de consentimento e exclusão validadas. |
 | 5. Migração e distribuição | Concluir importação, compatibilidade de assinatura, testes de instalação e atualização, acessibilidade, desempenho, créditos e diagnósticos. Liberar primeiro a um grupo de teste e ensaiar reversão. | Critérios de aceite aprovados, atualização offline comprovada, logs higienizados e regressões de severidade alta resolvidas. |
 
+### Progresso de implementação — 12/12/2026
+
+| Fase | Estado verificável | Falta para cumprir o critério de saída |
+| --- | --- | --- |
+| 1. Núcleo e fatia vertical | Domínio, cálculo, autenticação, parser do perfil e do boletim, armazenamento seguro Android e perfil com conexão por rolagem existem. A thread SQLite Android agora carrega e grava boletim, horários e avisos em escopo separado por conta; testes cobrem parsers e reabertura do banco. | CI desta revisão, prova de abertura offline no emulador, fluxo completo com conta SUAP autorizada e validação em aparelho físico. Favoritos/período ainda não estão ligados à tela Makepad. |
+| 2. Consulta acadêmica | Horários, diário e caixa de avisos possuem parser, cache, renderização e atualização manual. Estatísticas existentes mostram média e contagem no boletim. | Calendário e avaliações, contatos de professores, detalhes de aviso, assuntos/aulas/materiais, estatísticas completas, PDF e exportação continuam sem portabilidade funcional para Makepad. A tela ainda precisa mostrar conteúdo em componentes próprios com navegação de detalhe. |
+| 3. Serviços e integrações mobile | Ainda não há implementação funcional no app Makepad para os serviços desta fase. | SIGAA, almoço, certificado, justificativas/reposição, lembretes e sync em segundo plano, permissões, câmera/QR, arquivos, temas, escala de fonte e revisão da navegação/ícones. Cada envio institucional precisa de confirmação e reconciliação de status. |
+
+Esta tabela registra implementação, não aprovação de produto. Builds da PR continuam sendo prévias de teste até os gates acima passarem.
+
 ### Caminho crítico da implementação
 
 1. **Diagnosticar e validar a prévia instalada.** A incompatibilidade entre o host Java e o runtime Rust do Makepad foi corrigida, e o smoke test no emulador confirmou instalação e abertura da interface. Reinstalar o APK corrigido no Galaxy A17 e registrar abertura a frio, navegação inferior, gesto de rolagem, entrada no Boletim e retorno pelo gesto/botão Voltar. Esta verificação valida somente a prévia com dados de demonstração.
@@ -121,7 +131,7 @@ A fronteira Android deve cobrir lifecycle e morte do processo, Keystore, WebView
 4. **Adicionar uma sessão institucional real.** Homologar primeiro o fluxo de autenticação e cookies em conta de teste autorizada. Manter a demonstração isolada, modelar sessão expirada e verificação interativa e não armazenar segredos em logs ou fixtures.
 5. **Completar a autenticação e portar por módulos.** Validar o armazenamento Keystore no emulador, testar com conta SUAP autorizada a autenticação iniciada pelo gesto e a extração de perfil, preservando o cache em falhas. Em seguida, ligar e comprovar o SQLite offline e integrar boletim real antes de horários e avisos; depois avançar pelas fases 2–5 na ordem da tabela. Não iniciar distribuição até que a matriz de rotas, dados legados, assinatura, atualização e reversão estejam verificadas.
 
-**Gate atual:** O baseline do CI #133 compilou o APK ARM64 e passou pelos testes Rust e smoke test no emulador Android 15/API 35 com páginas de 16 KB e tradução ARM64. Esta evidência confirmou as cinco abas, rolagem do Perfil, privacidade e WebView; não substitui homologação física no Galaxy A17 Android 17. A implementação atual do login disparado por rolagem, do parser do perfil e do armazenamento Keystore aguarda os novos checks do CI e homologação SUAP com conta autorizada. A integração da persistência SQLite Android também continua pendente.
+**Gate atual:** O baseline do CI #133 compilou o APK ARM64 e passou pelos testes Rust e smoke test no emulador Android 15/API 35 com páginas de 16 KB e tradução ARM64. Esta evidência confirmou as cinco abas, rolagem do Perfil, privacidade e WebView; não substitui homologação física no Galaxy A17 Android 17. A integração SQLite Android e os parsers acadêmicos foram implementados nesta revisão e aguardam os novos checks do CI; abertura após reinício em modo avião e homologação SUAP com conta autorizada continuam pendentes.
 
 ## 5. Aceite e verificação
 

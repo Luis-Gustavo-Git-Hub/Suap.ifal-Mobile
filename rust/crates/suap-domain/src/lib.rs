@@ -165,6 +165,40 @@ pub struct Subject {
     pub is_favorite: bool,
 }
 
+/// Aula exibida na grade semanal do SUAP.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ScheduleEntry {
+    pub id: String,
+    pub day_of_week: String,
+    pub time_slot: String,
+    pub shift: String,
+    pub subject_code: String,
+    pub subject_name: String,
+    pub teacher: String,
+    pub room: String,
+}
+
+/// Diário vinculado à grade de aulas do estudante.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct DiaryEntry {
+    pub code: String,
+    pub component: String,
+    pub teacher: String,
+    pub room: String,
+    pub schedule_code: String,
+}
+
+/// Mensagem recebida na caixa de avisos do SUAP.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Notice {
+    pub id: String,
+    pub sender: String,
+    pub subject: String,
+    pub date: String,
+    pub is_read: bool,
+    pub detail_url: String,
+}
+
 /// Merges a refreshed bulletin with locally stored subject state.
 ///
 /// An empty response is treated as an invalid/unknown refresh and keeps the

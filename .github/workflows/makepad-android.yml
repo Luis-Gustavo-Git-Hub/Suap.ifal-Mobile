@@ -147,7 +147,7 @@ jobs:
           retention-days: 7
       - name: Check Makepad crate
         run: cargo check --locked --manifest-path rust/mobile-app/Cargo.toml --bin suap-mobile
-      - name: Test Profile scroll login trigger
-        run: cargo test --locked --manifest-path rust/mobile-app/Cargo.toml --lib profile_login_trigger_tests
+      - name: Test Makepad app logic
+        run: cargo test --locked --manifest-path rust/mobile-app/Cargo.toml --lib
       - name: Test Rust domain
         run: cargo test --locked --workspace

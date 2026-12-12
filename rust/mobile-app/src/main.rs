@@ -2,11 +2,19 @@ use makepad_widgets::event::{ScrollEvent, TouchState};
 use makepad_widgets::makepad_platform::event::{
     HttpMethod, HttpRequest, NetworkResponse, NetworkResponseItem,
 };
+use makepad_widgets::makepad_platform::thread::{ToUIReceiver, ToUISender};
 use makepad_widgets::makepad_platform::{HttpResponse, LiveId};
 use makepad_widgets::*;
 use std::cell::Cell;
+use std::sync::mpsc::{self, Sender};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use suap_domain::{DiaryEntry, Notice, ScheduleEntry, Subject};
+use suap_application::sync::SyncModule;
 use suap_integrations::auth::{AuthMethod, AuthPage, AuthRequest, LoginFlow};
+use suap_integrations::notices::parse_notices;
+use suap_integrations::schedule::parse_schedule;
 use suap_integrations::student_profile::StudentProfile;
+use suap_storage::{CacheScope, SqliteSubjectStore};
 
 // Keep this manifest compatible with makepad-widgets 1.0.0. The CI's current
 // cargo-makepad packaging tool reads the font list from the linked native app.
@@ -335,7 +343,7 @@ live_design! {
                             text: "Boletim"
                             draw_text: { color: #x142f4f text_style: { font_size: 18 } }
                         }
-                        <DemoBadge> {}
+                        bulletin_demo_badge = <DemoBadge> {}
                         <SurfaceCard> {
                             <Label> { text: "PERÍODO LETIVO" draw_text: { color: #x5d6b7a text_style: { font_size: 10 } } }
                             <Label> { text: "Boletim atual" draw_text: { color: #x142f4f text_style: { font_size: 16 } } }
@@ -365,23 +373,43 @@ live_design! {
                         flow: Down
                         spacing: 8
                         padding: 16
-                        <Label> { text: "Horários" draw_text: { color: #x142f4f text_style: { font_size: 18 } } }
-                        <DemoBadge> {}
+                        <View> {
+                            width: Fill
+                            height: Fit
+                            flow: Right
+                            align: { y: 0.5 }
+                            <Label> { text: "Horários" draw_text: { color: #x142f4f text_style: { font_size: 18 } } }
+                            schedule_refresh_button = <QuickAction> { text: "Atualizar" width: 88 height: 40 }
+                        }
+                        schedule_demo_badge = <DemoBadge> {}
                         <Label> { text: "Hoje  ·  Sexta-feira" draw_text: { color: #x5d6b7a text_style: { font_size: 12 } } }
-                        <SurfaceCard> {
-                            <Label> { text: "08:00 — 09:30" draw_text: { color: #x087f72 text_style: { font_size: 11 } } }
-                            <Label> { text: "Programação I" draw_text: { color: #x142f4f text_style: { font_size: 15 } } }
-                            <Label> { text: "Laboratório 02" draw_text: { color: #x5d6b7a text_style: { font_size: 12 } } }
+                        schedule_demo_content = <View> {
+                            width: Fill
+                            height: Fit
+                            flow: Down
+                            spacing: 8
+                            <SurfaceCard> {
+                                <Label> { text: "08:00 — 09:30" draw_text: { color: #x087f72 text_style: { font_size: 11 } } }
+                                <Label> { text: "Programação I" draw_text: { color: #x142f4f text_style: { font_size: 15 } } }
+                                <Label> { text: "Laboratório 02" draw_text: { color: #x5d6b7a text_style: { font_size: 12 } } }
+                            }
+                            <SurfaceCard> {
+                                <Label> { text: "09:40 — 11:10" draw_text: { color: #x087f72 text_style: { font_size: 11 } } }
+                                <Label> { text: "Matemática" draw_text: { color: #x142f4f text_style: { font_size: 15 } } }
+                                <Label> { text: "Sala 04" draw_text: { color: #x5d6b7a text_style: { font_size: 12 } } }
+                            }
+                            <SurfaceCard> {
+                                <Label> { text: "11:20 — 12:50" draw_text: { color: #x087f72 text_style: { font_size: 11 } } }
+                                <Label> { text: "Física" draw_text: { color: #x142f4f text_style: { font_size: 15 } } }
+                                <Label> { text: "Sala 08" draw_text: { color: #x5d6b7a text_style: { font_size: 12 } } }
+                            }
                         }
-                        <SurfaceCard> {
-                            <Label> { text: "09:40 — 11:10" draw_text: { color: #x087f72 text_style: { font_size: 11 } } }
-                            <Label> { text: "Matemática" draw_text: { color: #x142f4f text_style: { font_size: 15 } } }
-                            <Label> { text: "Sala 04" draw_text: { color: #x5d6b7a text_style: { font_size: 12 } } }
-                        }
-                        <SurfaceCard> {
-                            <Label> { text: "11:20 — 12:50" draw_text: { color: #x087f72 text_style: { font_size: 11 } } }
-                            <Label> { text: "Física" draw_text: { color: #x142f4f text_style: { font_size: 15 } } }
-                            <Label> { text: "Sala 08" draw_text: { color: #x5d6b7a text_style: { font_size: 12 } } }
+                        schedule_live_card = <SurfaceCard> {
+                            visible: false
+                            schedule_live_content = <Label> {
+                                text: "Horários carregados do SUAP"
+                                draw_text: { color: #x142f4f text_style: { font_size: 12 } }
+                            }
                         }
                         <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x718096 text_style: { font_size: 10 } } }
                     }
@@ -393,18 +421,38 @@ live_design! {
                         flow: Down
                         spacing: 8
                         padding: 16
-                        <Label> { text: "Avisos" draw_text: { color: #x142f4f text_style: { font_size: 18 } } }
-                        <DemoBadge> {}
-                        <Label> { text: "Comunicados recentes" draw_text: { color: #x5d6b7a text_style: { font_size: 12 } } }
-                        <SurfaceCard> {
-                            <Label> { text: "ACADÊMICO  ·  HOJE" draw_text: { color: #x087f72 text_style: { font_size: 10 } } }
-                            <Label> { text: "Calendário de avaliações" draw_text: { color: #x142f4f text_style: { font_size: 16 } } }
-                            <Label> { text: "Consulte as próximas datas no portal." draw_text: { color: #x5d6b7a text_style: { font_size: 12 } } }
+                        <View> {
+                            width: Fill
+                            height: Fit
+                            flow: Right
+                            align: { y: 0.5 }
+                            <Label> { text: "Avisos" draw_text: { color: #x142f4f text_style: { font_size: 18 } } }
+                            notices_refresh_button = <QuickAction> { text: "Atualizar" width: 88 height: 40 }
                         }
-                        <SurfaceCard> {
-                            <Label> { text: "CAMPUS  ·  ONTEM" draw_text: { color: #x087f72 text_style: { font_size: 10 } } }
-                            <Label> { text: "Funcionamento da biblioteca" draw_text: { color: #x142f4f text_style: { font_size: 16 } } }
-                            <Label> { text: "Veja o horário da biblioteca." draw_text: { color: #x5d6b7a text_style: { font_size: 12 } } }
+                        notices_demo_badge = <DemoBadge> {}
+                        <Label> { text: "Comunicados recentes" draw_text: { color: #x5d6b7a text_style: { font_size: 12 } } }
+                        notices_demo_content = <View> {
+                            width: Fill
+                            height: Fit
+                            flow: Down
+                            spacing: 8
+                            <SurfaceCard> {
+                                <Label> { text: "ACADÊMICO  ·  HOJE" draw_text: { color: #x087f72 text_style: { font_size: 10 } } }
+                                <Label> { text: "Calendário de avaliações" draw_text: { color: #x142f4f text_style: { font_size: 16 } } }
+                                <Label> { text: "Consulte as próximas datas no portal." draw_text: { color: #x5d6b7a text_style: { font_size: 12 } } }
+                            }
+                            <SurfaceCard> {
+                                <Label> { text: "CAMPUS  ·  ONTEM" draw_text: { color: #x087f72 text_style: { font_size: 10 } } }
+                                <Label> { text: "Funcionamento da biblioteca" draw_text: { color: #x142f4f text_style: { font_size: 16 } } }
+                                <Label> { text: "Veja o horário da biblioteca." draw_text: { color: #x5d6b7a text_style: { font_size: 12 } } }
+                            }
+                        }
+                        notices_live_card = <SurfaceCard> {
+                            visible: false
+                            notices_live_content = <Label> {
+                                text: "Avisos carregados do SUAP"
+                                draw_text: { color: #x142f4f text_style: { font_size: 12 } }
+                            }
                         }
                         <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x718096 text_style: { font_size: 10 } } }
                     }
@@ -721,7 +769,165 @@ const SUAP_CREDENTIAL_SAVE_REQUEST_ID: u64 = 0x5355_4150_0004;
 const SUAP_CREDENTIAL_STATUS_REQUEST_ID: u64 = 0x5355_4150_0005;
 const SUAP_CREDENTIAL_LOAD_REQUEST_ID: u64 = 0x5355_4150_0006;
 const SUAP_PROFILE_REQUEST_ID: u64 = 0x5355_4150_0007;
+const SUAP_SCHEDULE_REQUEST_ID: u64 = 0x5355_4150_0008;
+const SUAP_NOTICES_REQUEST_ID: u64 = 0x5355_4150_0009;
+const SUAP_STORAGE_PATH_REQUEST_ID: u64 = 0x5355_4150_000a;
 const SUAP_ORIGIN: &str = "https://suap.ifal.edu.br";
+
+enum CacheCommand {
+    LoadSubjects(CacheScope),
+    SaveSubjects(CacheScope, Vec<Subject>, i64),
+    LoadSchedule(CacheScope),
+    SaveSchedule(CacheScope, Vec<ScheduleEntry>, Vec<DiaryEntry>, i64),
+    LoadNotices(CacheScope),
+    SaveNotices(CacheScope, Vec<Notice>, i64),
+}
+
+enum CacheEvent {
+    Ready(bool),
+    SubjectsLoaded {
+        scope: CacheScope,
+        subjects: Vec<Subject>,
+        has_cache: bool,
+    },
+    ScheduleLoaded {
+        scope: CacheScope,
+        lessons: Vec<ScheduleEntry>,
+        diaries: Vec<DiaryEntry>,
+        has_cache: bool,
+    },
+    NoticesLoaded {
+        scope: CacheScope,
+        notices: Vec<Notice>,
+        has_cache: bool,
+    },
+    Saved {
+        module: &'static str,
+        success: bool,
+    },
+}
+
+fn start_cache_worker(path: String, events: ToUISender<CacheEvent>) -> Sender<CacheCommand> {
+    let (sender, receiver) = mpsc::channel::<CacheCommand>();
+    std::thread::spawn(move || {
+        let mut store = SqliteSubjectStore::open(path).ok();
+        let _ = events.send(CacheEvent::Ready(store.is_some()));
+        let Some(mut store) = store.take() else {
+            return;
+        };
+
+        while let Ok(command) = receiver.recv() {
+            let event = match command {
+                CacheCommand::LoadSubjects(scope) => {
+                    let has_cache = store.last_synced_at_ms(&scope).ok().flatten().is_some();
+                    CacheEvent::SubjectsLoaded {
+                        subjects: store.load_subjects(&scope).unwrap_or_default(),
+                        scope,
+                        has_cache,
+                    }
+                }
+                CacheCommand::SaveSubjects(scope, subjects, at_ms) => CacheEvent::Saved {
+                    module: "bulletin",
+                    success: store.sync_subjects(&scope, &subjects, at_ms).is_ok(),
+                },
+                CacheCommand::LoadSchedule(scope) => {
+                    let has_cache = store
+                        .last_module_synced_at_ms(&scope, "schedule")
+                        .ok()
+                        .flatten()
+                        .is_some();
+                    CacheEvent::ScheduleLoaded {
+                        lessons: store.load_schedule(&scope).unwrap_or_default(),
+                        diaries: store.load_diaries(&scope).unwrap_or_default(),
+                        scope,
+                        has_cache,
+                    }
+                }
+                CacheCommand::SaveSchedule(scope, lessons, diaries, at_ms) => CacheEvent::Saved {
+                    module: "schedule",
+                    success: store
+                        .sync_schedule(&scope, &lessons, &diaries, at_ms)
+                        .is_ok(),
+                },
+                CacheCommand::LoadNotices(scope) => {
+                    let has_cache = store
+                        .last_module_synced_at_ms(&scope, "notices")
+                        .ok()
+                        .flatten()
+                        .is_some();
+                    CacheEvent::NoticesLoaded {
+                        notices: store.load_notices(&scope).unwrap_or_default(),
+                        scope,
+                        has_cache,
+                    }
+                }
+                CacheCommand::SaveNotices(scope, notices, at_ms) => CacheEvent::Saved {
+                    module: "notices",
+                    success: store.sync_notices(&scope, &notices, at_ms).is_ok(),
+                },
+            };
+            let _ = events.send(event);
+        }
+    });
+    sender
+}
+
+fn now_unix_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+        .min(i64::MAX as u128) as i64
+}
+
+fn manual_refresh_is_allowed(last: Option<Instant>, now: Instant) -> bool {
+    last.is_none_or(|last| now.saturating_duration_since(last) >= Duration::from_secs(60))
+}
+
+#[cfg(test)]
+mod manual_refresh_tests {
+    use super::manual_refresh_is_allowed;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn permits_first_refresh_and_enforces_sixty_second_cooldown() {
+        let start = Instant::now();
+        assert!(manual_refresh_is_allowed(None, start));
+        assert!(!manual_refresh_is_allowed(Some(start), start + Duration::from_secs(59)));
+        assert!(manual_refresh_is_allowed(Some(start), start + Duration::from_secs(60)));
+    }
+}
+
+fn cache_scope_for_registration(registration: &str) -> Option<CacheScope> {
+    let registration = registration.trim();
+    if registration.is_empty()
+        || !registration
+            .chars()
+            .all(|character| character.is_ascii_digit())
+    {
+        return None;
+    }
+    // Stable FNV-1a pseudonym. The raw registration stays in memory only and
+    // is never written into SQLite or diagnostics.
+    let hash = registration
+        .as_bytes()
+        .iter()
+        .fold(0xcbf29ce484222325u64, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
+        });
+    CacheScope::new(format!("student-{hash:016x}"), "active").ok()
+}
+
+fn demo_cache_scope() -> CacheScope {
+    CacheScope::new("demo", "active").expect("static demo cache scope is valid")
+}
+
+const DEMO_BULLETIN: &str =
+    include_str!("../../crates/suap-integrations/tests/fixtures/boletim.html");
+const DEMO_SCHEDULE: &str =
+    include_str!("../../crates/suap-integrations/tests/fixtures/horarios.html");
+const DEMO_NOTICES: &str =
+    include_str!("../../crates/suap-integrations/tests/fixtures/avisos.html");
 
 #[derive(Live, LiveHook)]
 pub struct App {
@@ -752,6 +958,8 @@ pub struct App {
     #[rust]
     profile_request_pending: bool,
     #[rust]
+    bulletin_request_pending: bool,
+    #[rust]
     profile_scroll_pending: bool,
     #[rust]
     profile_credential_hint_shown: bool,
@@ -759,6 +967,26 @@ pub struct App {
     student_profile: Option<StudentProfile>,
     #[rust]
     profile_login_trigger: ProfileLoginTrigger,
+    #[rust]
+    cache_sender: Option<Sender<CacheCommand>>,
+    #[rust]
+    cache_events: ToUIReceiver<CacheEvent>,
+    #[rust]
+    cache_scope: Option<CacheScope>,
+    #[rust]
+    schedule_entries: Vec<ScheduleEntry>,
+    #[rust]
+    schedule_diaries: Vec<DiaryEntry>,
+    #[rust]
+    notices: Vec<Notice>,
+    #[rust]
+    schedule_request_pending: bool,
+    #[rust]
+    notices_request_pending: bool,
+    #[rust]
+    last_manual_refresh: Option<Instant>,
+    #[rust]
+    demo_mode: bool,
 }
 
 fn suap_response_url(response: &HttpResponse, fallback_path: &str) -> String {
@@ -909,6 +1137,243 @@ impl App {
             .set_text(cx, message);
     }
 
+    fn request_cache_directory(&mut self, cx: &mut Cx) {
+        #[cfg(target_os = "android")]
+        {
+            let request =
+                HttpRequest::new("suap-native://storage/path".to_owned(), HttpMethod::GET);
+            cx.http_request(LiveId(SUAP_STORAGE_PATH_REQUEST_ID), request);
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = cx;
+        }
+    }
+
+    fn start_cache_worker(&mut self, path: String) {
+        if self.cache_sender.is_some() || path.trim().is_empty() {
+            return;
+        }
+        self.cache_sender = Some(start_cache_worker(path, self.cache_events.sender()));
+    }
+
+    fn load_cache_scope(&self, scope: CacheScope) {
+        if let Some(sender) = &self.cache_sender {
+            let _ = sender.send(CacheCommand::LoadSubjects(scope.clone()));
+            let _ = sender.send(CacheCommand::LoadSchedule(scope.clone()));
+            let _ = sender.send(CacheCommand::LoadNotices(scope));
+        }
+    }
+
+    fn set_cache_scope_for_registration(&mut self, registration: &str) {
+        let Some(scope) = cache_scope_for_registration(registration) else {
+            return;
+        };
+        self.demo_mode = false;
+        self.cache_scope = Some(scope.clone());
+        self.load_cache_scope(scope);
+    }
+
+    fn save_subjects_to_cache(&self, subjects: &[Subject]) {
+        if let (Some(sender), Some(scope)) = (&self.cache_sender, &self.cache_scope) {
+            let _ = sender.send(CacheCommand::SaveSubjects(
+                scope.clone(),
+                subjects.to_vec(),
+                now_unix_ms(),
+            ));
+        }
+    }
+
+    fn save_schedule_to_cache(&self) {
+        if let (Some(sender), Some(scope)) = (&self.cache_sender, &self.cache_scope) {
+            let _ = sender.send(CacheCommand::SaveSchedule(
+                scope.clone(),
+                self.schedule_entries.clone(),
+                self.schedule_diaries.clone(),
+                now_unix_ms(),
+            ));
+        }
+    }
+
+    fn save_notices_to_cache(&self) {
+        if let (Some(sender), Some(scope)) = (&self.cache_sender, &self.cache_scope) {
+            let _ = sender.send(CacheCommand::SaveNotices(
+                scope.clone(),
+                self.notices.clone(),
+                now_unix_ms(),
+            ));
+        }
+    }
+
+    fn render_schedule(&mut self, cx: &mut Cx) {
+        if self.schedule_entries.is_empty() {
+            return;
+        }
+        let content = self
+            .schedule_entries
+            .iter()
+            .map(|lesson| {
+                let location = if lesson.room.is_empty() {
+                    String::new()
+                } else {
+                    format!("\n{}", lesson.room)
+                };
+                let teacher = if lesson.teacher.is_empty() {
+                    String::new()
+                } else {
+                    format!("\n{}", lesson.teacher)
+                };
+                format!(
+                    "{}  ·  {}\n{}{}{}",
+                    lesson.day_of_week, lesson.time_slot, lesson.subject_name, location, teacher
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        self.ui
+            .widget(id!(schedule_live_content))
+            .set_text(cx, &content);
+        self.ui
+            .widget(id!(schedule_demo_content))
+            .set_visible(cx, false);
+        self.ui
+            .widget(id!(schedule_live_card))
+            .set_visible(cx, true);
+        self.ui
+            .widget(id!(schedule_demo_badge))
+            .set_visible(cx, self.demo_mode);
+    }
+
+    fn render_notices(&mut self, cx: &mut Cx) {
+        let content = if self.notices.is_empty() {
+            "Nenhum aviso recebido no SUAP.".to_owned()
+        } else {
+            self.notices
+                .iter()
+                .map(|notice| {
+                    format!(
+                        "{}  ·  {}\n{}\n{}",
+                        if notice.is_read { "Lido" } else { "Novo" },
+                        notice.date,
+                        notice.subject,
+                        notice.sender
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n\n")
+        };
+        self.ui
+            .widget(id!(notices_live_content))
+            .set_text(cx, &content);
+        self.ui
+            .widget(id!(notices_demo_content))
+            .set_visible(cx, false);
+        self.ui.widget(id!(notices_live_card)).set_visible(cx, true);
+        self.ui
+            .widget(id!(notices_demo_badge))
+            .set_visible(cx, self.demo_mode);
+    }
+
+    fn handle_cache_event(&mut self, cx: &mut Cx, event: CacheEvent) {
+        match event {
+            CacheEvent::Ready(false) => {}
+            CacheEvent::Ready(true) => {
+                if self.cache_scope.is_none() {
+                    self.cache_scope = Some(demo_cache_scope());
+                    self.demo_mode = true;
+                }
+                if let Some(scope) = self.cache_scope.clone() {
+                    self.load_cache_scope(scope);
+                }
+            }
+            CacheEvent::SubjectsLoaded {
+                scope,
+                subjects,
+                has_cache,
+            } if self.cache_scope.as_ref() == Some(&scope) => {
+                if has_cache {
+                    self.demo_mode = scope == demo_cache_scope();
+                    self.apply_subjects(cx, &subjects);
+                    self.ui
+                        .widget(id!(home_demo_badge))
+                        .set_visible(cx, self.demo_mode);
+                    self.ui
+                        .widget(id!(bulletin_demo_badge))
+                        .set_visible(cx, self.demo_mode);
+                } else if scope == demo_cache_scope() {
+                    if let Ok(subjects) = suap_integrations::bulletin::parse_subjects(DEMO_BULLETIN)
+                    {
+                        if let Some(sender) = &self.cache_sender {
+                            let _ = sender.send(CacheCommand::SaveSubjects(
+                                scope,
+                                subjects,
+                                now_unix_ms(),
+                            ));
+                        }
+                    }
+                }
+            }
+            CacheEvent::ScheduleLoaded {
+                scope,
+                lessons,
+                diaries,
+                has_cache,
+            } if self.cache_scope.as_ref() == Some(&scope) => {
+                if has_cache {
+                    self.demo_mode = scope == demo_cache_scope();
+                    self.schedule_entries = lessons;
+                    self.schedule_diaries = diaries;
+                    self.render_schedule(cx);
+                } else if scope == demo_cache_scope() {
+                    if let Ok(parsed) = parse_schedule(DEMO_SCHEDULE) {
+                        if let Some(sender) = &self.cache_sender {
+                            let _ = sender.send(CacheCommand::SaveSchedule(
+                                scope,
+                                parsed.lessons,
+                                parsed.diaries,
+                                now_unix_ms(),
+                            ));
+                        }
+                    }
+                }
+            }
+            CacheEvent::NoticesLoaded {
+                scope,
+                notices,
+                has_cache,
+            } if self.cache_scope.as_ref() == Some(&scope) => {
+                if has_cache {
+                    self.demo_mode = scope == demo_cache_scope();
+                    self.notices = notices;
+                    self.render_notices(cx);
+                } else if scope == demo_cache_scope() {
+                    if let Ok(notices) = parse_notices(DEMO_NOTICES) {
+                        if let Some(sender) = &self.cache_sender {
+                            let _ = sender.send(CacheCommand::SaveNotices(
+                                scope,
+                                notices,
+                                now_unix_ms(),
+                            ));
+                        }
+                    }
+                }
+            }
+            CacheEvent::Saved { module, success } if success && module == "bulletin" => {
+                self.set_profile_status(cx, "Boletim salvo para consulta offline.");
+            }
+            CacheEvent::Saved { .. }
+            | CacheEvent::SubjectsLoaded { .. }
+            | CacheEvent::ScheduleLoaded { .. }
+            | CacheEvent::NoticesLoaded { .. } => {}
+        }
+    }
+
+    fn drain_cache_events(&mut self, cx: &mut Cx) {
+        while let Ok(event) = self.cache_events.try_recv() {
+            self.handle_cache_event(cx, event);
+        }
+    }
+
     fn request_credential_status(&mut self, cx: &mut Cx) {
         self.credential_status_pending = true;
         let request = HttpRequest::new(
@@ -963,6 +1428,7 @@ impl App {
             return;
         }
         self.login_username = username.trim().to_owned();
+        self.set_cache_scope_for_registration(&self.login_username.clone());
         self.login_password.clear();
         match LoginFlow::begin(self.login_username.clone(), password) {
             Ok((flow, request)) => {
@@ -977,7 +1443,10 @@ impl App {
     }
 
     fn request_profile_data(&mut self, cx: &mut Cx) {
-        if self.login_username.is_empty() || self.profile_request_pending {
+        if !self.profile_authenticated
+            || self.login_username.is_empty()
+            || self.profile_request_pending
+        {
             return;
         }
         self.profile_request_pending = true;
@@ -1037,6 +1506,7 @@ impl App {
                 }
                 self.student_profile = Some(profile);
                 self.profile_authenticated = true;
+                self.set_cache_scope_for_registration(&self.login_username.clone());
                 self.refresh_profile(cx);
                 self.set_profile_status(cx, "Perfil carregado do SUAP.");
             }
@@ -1071,6 +1541,9 @@ impl App {
                     self.credentials_saved = false;
                     self.login_username.clear();
                 }
+                if self.credentials_saved {
+                    self.set_cache_scope_for_registration(&self.login_username.clone());
+                }
             }
             self.refresh_profile(cx);
             if self.credentials_saved {
@@ -1083,8 +1556,15 @@ impl App {
                     cx,
                     "Não foi possível ler o armazenamento seguro do Android.",
                 );
-            } else if self.profile_scroll_pending {
-                self.set_profile_status(cx, "Salve suas credenciais para conectar ao SUAP.");
+            } else {
+                self.demo_mode = true;
+                self.cache_scope = Some(demo_cache_scope());
+                if self.cache_sender.is_some() {
+                    self.load_cache_scope(demo_cache_scope());
+                }
+                if self.profile_scroll_pending {
+                    self.set_profile_status(cx, "Salve suas credenciais para conectar ao SUAP.");
+                }
             }
             self.start_pending_profile_login(cx);
         } else if request_id == LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID) {
@@ -1093,6 +1573,7 @@ impl App {
             if response.status_code == 200 {
                 self.credentials_saved = true;
                 self.login_username = self.login_username.trim().to_owned();
+                self.set_cache_scope_for_registration(&self.login_username.clone());
                 self.login_password.clear();
                 self.ui
                     .text_input(id!(profile_password_input))
@@ -1222,7 +1703,7 @@ impl App {
     }
 
     fn request_bulletin(&mut self, cx: &mut Cx) {
-        if self.login_username.is_empty() {
+        if self.login_username.is_empty() || self.bulletin_request_pending {
             return;
         }
         let url = format!(
@@ -1235,17 +1716,151 @@ impl App {
             "User-Agent".to_owned(),
             "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36".to_owned(),
         );
+        self.bulletin_request_pending = true;
         cx.http_request(LiveId(SUAP_BULLETIN_REQUEST_ID), request);
+    }
+
+    fn request_schedule(&mut self, cx: &mut Cx) {
+        if self.login_username.is_empty() || self.schedule_request_pending {
+            return;
+        }
+        self.schedule_request_pending = true;
+        let url = format!(
+            "{SUAP_ORIGIN}/edu/aluno/{}/?tab=locais_aula_aluno",
+            self.login_username
+        );
+        let mut request = HttpRequest::new(url, HttpMethod::GET);
+        request.set_header("X-SUAP-Request".to_owned(), "1".to_owned());
+        request.set_header(
+            "User-Agent".to_owned(),
+            "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36".to_owned(),
+        );
+        cx.http_request(LiveId(SUAP_SCHEDULE_REQUEST_ID), request);
+    }
+
+    fn request_notices(&mut self, cx: &mut Cx) {
+        if self.notices_request_pending {
+            return;
+        }
+        self.notices_request_pending = true;
+        let mut request = HttpRequest::new(
+            format!("{SUAP_ORIGIN}/admin/edu/mensagementrada/?tab=tab_todas"),
+            HttpMethod::GET,
+        );
+        request.set_header("X-SUAP-Request".to_owned(), "1".to_owned());
+        request.set_header(
+            "User-Agent".to_owned(),
+            "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36".to_owned(),
+        );
+        cx.http_request(LiveId(SUAP_NOTICES_REQUEST_ID), request);
+    }
+
+    fn request_academic_modules(&mut self, cx: &mut Cx) {
+        if !self.profile_authenticated {
+            return;
+        }
+        self.request_schedule(cx);
+        self.request_notices(cx);
+    }
+
+    fn manual_refresh(&mut self, cx: &mut Cx, module: Option<SyncModule>) {
+        if !self.profile_authenticated {
+            self.set_profile_status(cx, "Conecte ao SUAP no Perfil antes de atualizar.");
+            return;
+        }
+        if !manual_refresh_is_allowed(self.last_manual_refresh, Instant::now()) {
+            self.set_profile_status(cx, "Aguarde um minuto antes de atualizar novamente.");
+            return;
+        }
+        self.last_manual_refresh = Some(Instant::now());
+        match module {
+            Some(SyncModule::Schedule) => self.request_schedule(cx),
+            Some(SyncModule::Notices) => self.request_notices(cx),
+            _ => self.request_bulletin(cx),
+        }
+        self.set_profile_status(cx, "Atualizando dados do SUAP…");
+    }
+
+    fn handle_schedule_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
+        self.schedule_request_pending = false;
+        if !(200..300).contains(&response.status_code) {
+            self.set_profile_status(cx, "Horários indisponíveis. O último cache foi mantido.");
+            return;
+        }
+        let final_url = suap_response_url(response, "/");
+        if !suap_integrations::auth::is_official_suap_url(&final_url)
+            || final_url.contains("/accounts/login")
+        {
+            self.profile_authenticated = false;
+            self.set_profile_status(
+                cx,
+                "Sua sessão expirou. Os horários salvos continuam disponíveis.",
+            );
+            return;
+        }
+        let html = response.get_string_body().unwrap_or_default();
+        match parse_schedule(&html) {
+            Ok(parsed) => {
+                self.demo_mode = false;
+                self.schedule_entries = parsed.lessons;
+                self.schedule_diaries = parsed.diaries;
+                self.render_schedule(cx);
+                self.save_schedule_to_cache();
+                self.set_profile_status(cx, "Horários atualizados do SUAP.");
+            }
+            Err(_) => {
+                self.set_profile_status(cx, "O formato dos horários mudou. O cache foi mantido.")
+            }
+        }
+    }
+
+    fn handle_notices_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
+        self.notices_request_pending = false;
+        if !(200..300).contains(&response.status_code) {
+            self.set_profile_status(cx, "Avisos indisponíveis. O último cache foi mantido.");
+            return;
+        }
+        let final_url = suap_response_url(response, "/");
+        if !suap_integrations::auth::is_official_suap_url(&final_url)
+            || final_url.contains("/accounts/login")
+        {
+            self.profile_authenticated = false;
+            self.set_profile_status(
+                cx,
+                "Sua sessão expirou. Os avisos salvos continuam disponíveis.",
+            );
+            return;
+        }
+        let html = response.get_string_body().unwrap_or_default();
+        match parse_notices(&html) {
+            Ok(notices) => {
+                self.demo_mode = false;
+                self.notices = notices;
+                self.render_notices(cx);
+                self.save_notices_to_cache();
+                self.set_profile_status(cx, "Avisos atualizados do SUAP.");
+            }
+            Err(_) => {
+                self.set_profile_status(cx, "O formato dos avisos mudou. O cache foi mantido.")
+            }
+        }
     }
 
     fn handle_network_response(&mut self, cx: &mut Cx, item: &NetworkResponseItem) {
         let request_id = item.request_id;
         match &item.response {
             NetworkResponse::HttpResponse(response) => {
-                if request_id == LiveId(SUAP_AUTH_REQUEST_ID) {
+                if request_id == LiveId(SUAP_STORAGE_PATH_REQUEST_ID) {
+                    let path = response.get_string_body().unwrap_or_default();
+                    self.start_cache_worker(path);
+                } else if request_id == LiveId(SUAP_AUTH_REQUEST_ID) {
                     self.handle_auth_response(cx, response);
                 } else if request_id == LiveId(SUAP_BULLETIN_REQUEST_ID) {
                     self.handle_bulletin_response(cx, response);
+                } else if request_id == LiveId(SUAP_SCHEDULE_REQUEST_ID) {
+                    self.handle_schedule_response(cx, response);
+                } else if request_id == LiveId(SUAP_NOTICES_REQUEST_ID) {
+                    self.handle_notices_response(cx, response);
                 } else if request_id == LiveId(SUAP_PROFILE_REQUEST_ID) {
                     self.handle_profile_response(cx, response);
                 } else if request_id == LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID)
@@ -1262,13 +1877,18 @@ impl App {
                             );
                         } else {
                             self.profile_authenticated = true;
+                            self.demo_mode = false;
                             self.refresh_profile(cx);
-                            self.request_profile_data(cx);
                             self.request_bulletin(cx);
                         }
                     } else {
                         self.set_profile_status(cx, "A autenticação oficial foi cancelada.");
                     }
+                }
+                if request_id == LiveId(SUAP_BULLETIN_REQUEST_ID) {
+                    self.request_profile_data(cx);
+                } else if request_id == LiveId(SUAP_PROFILE_REQUEST_ID) {
+                    self.request_academic_modules(cx);
                 }
             }
             NetworkResponse::HttpRequestError(_) => {
@@ -1288,10 +1908,25 @@ impl App {
                         "Perfil indisponível. Os dados anteriores foram mantidos.",
                     );
                 } else if request_id == LiveId(SUAP_BULLETIN_REQUEST_ID) {
+                    self.bulletin_request_pending = false;
                     self.set_profile_status(
                         cx,
                         "Boletim indisponível. O perfil carregado permanece na tela.",
                     );
+                } else if request_id == LiveId(SUAP_SCHEDULE_REQUEST_ID) {
+                    self.schedule_request_pending = false;
+                    self.set_profile_status(
+                        cx,
+                        "Não foi possível atualizar os horários. O cache foi mantido.",
+                    );
+                } else if request_id == LiveId(SUAP_NOTICES_REQUEST_ID) {
+                    self.notices_request_pending = false;
+                    self.set_profile_status(
+                        cx,
+                        "Não foi possível atualizar os avisos. O cache foi mantido.",
+                    );
+                } else if request_id == LiveId(SUAP_STORAGE_PATH_REQUEST_ID) {
+                    // The app remains usable with its in-memory demonstration if local storage is unavailable.
                 } else if request_id == LiveId(SUAP_WEBVIEW_REQUEST_ID) {
                     self.set_profile_status(cx, "Não foi possível abrir a autenticação oficial.");
                 } else if request_id == LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID)
@@ -1299,6 +1934,11 @@ impl App {
                     || request_id == LiveId(SUAP_CREDENTIAL_LOAD_REQUEST_ID)
                 {
                     self.handle_credential_request_error(cx, request_id);
+                }
+                if request_id == LiveId(SUAP_BULLETIN_REQUEST_ID) {
+                    self.request_profile_data(cx);
+                } else if request_id == LiveId(SUAP_PROFILE_REQUEST_ID) {
+                    self.request_academic_modules(cx);
                 }
             }
             _ => {}
@@ -1317,8 +1957,8 @@ impl App {
             Ok(None) => {
                 self.login_flow = None;
                 self.profile_authenticated = true;
+                self.demo_mode = false;
                 self.refresh_profile(cx);
-                self.request_profile_data(cx);
                 self.request_bulletin(cx);
             }
             Err(error) => {
@@ -1332,6 +1972,7 @@ impl App {
     }
 
     fn handle_bulletin_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
+        self.bulletin_request_pending = false;
         if !(200..300).contains(&response.status_code) {
             self.set_profile_status(cx, "O SUAP não conseguiu carregar o boletim.");
             return;
@@ -1340,6 +1981,7 @@ impl App {
         if !suap_integrations::auth::is_official_suap_url(&final_url)
             || final_url.contains("/accounts/login")
         {
+            self.profile_authenticated = false;
             self.set_profile_status(
                 cx,
                 "Sua sessão expirou. Salve as credenciais e role para conectar novamente.",
@@ -1350,7 +1992,12 @@ impl App {
         match suap_integrations::bulletin::parse_subjects(&html) {
             Ok(subjects) => {
                 self.apply_subjects(cx, &subjects);
+                self.demo_mode = false;
                 self.ui.widget(id!(home_demo_badge)).set_visible(cx, false);
+                self.ui
+                    .widget(id!(bulletin_demo_badge))
+                    .set_visible(cx, false);
+                self.save_subjects_to_cache(&subjects);
                 self.set_profile_status(cx, "Dados acadêmicos atualizados do SUAP.");
             }
             Err(_) => self.set_profile_status(
@@ -1460,12 +2107,10 @@ impl App {
 
 impl MatchEvent for App {
     fn handle_startup(&mut self, cx: &mut Cx) {
-        const DEMO_BULLETIN: &str =
-            include_str!("../../crates/suap-integrations/tests/fixtures/boletim.html");
-
         if let Ok(subjects) = suap_integrations::bulletin::parse_subjects(DEMO_BULLETIN) {
             self.apply_subjects(cx, &subjects);
         }
+        self.demo_mode = true;
         self.ui
             .text_input(id!(profile_password_input))
             .set_is_password(cx, true);
@@ -1475,11 +2120,23 @@ impl MatchEvent for App {
         self.profile_censored = true;
         self.refresh_profile(cx);
         self.request_credential_status(cx);
+        self.request_cache_directory(cx);
         cx.redraw_all();
     }
 
     fn handle_actions(&mut self, cx: &mut Cx, actions: &Actions) {
         let connect_account_clicked = self.ui.button(id!(connect_account_button)).clicked(actions);
+        let refresh_schedule_clicked = self
+            .ui
+            .button(id!(schedule_refresh_button))
+            .clicked(actions);
+        let refresh_notices_clicked = self.ui.button(id!(notices_refresh_button)).clicked(actions);
+        if refresh_schedule_clicked {
+            self.manual_refresh(cx, Some(SyncModule::Schedule));
+        }
+        if refresh_notices_clicked {
+            self.manual_refresh(cx, Some(SyncModule::Notices));
+        }
         if let Some(username) = self
             .ui
             .text_input(id!(profile_username_input))
@@ -1605,6 +2262,9 @@ impl MatchEvent for App {
 
 impl AppMain for App {
     fn handle_event(&mut self, cx: &mut Cx, event: &Event) {
+        if matches!(event, Event::Signal) {
+            self.drain_cache_events(cx);
+        }
         self.handle_touch_scroll(cx, event);
         if let Event::NetworkResponses(responses) = event {
             for response in responses {

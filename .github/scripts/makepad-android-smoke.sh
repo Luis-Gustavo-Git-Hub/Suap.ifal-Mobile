@@ -298,6 +298,66 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
     echo "Profile credential controls remained outside the visible area after three swipes." >&2
     exit 1
   fi
+
+  # Test the official portal button before writing synthetic credentials. The
+  # CTA sits below the form, so detect its position from the screenshot and
+  # scroll to it instead of tapping a fixed screen coordinate.
+  official_login_found=false
+  official_login_error=""
+  for attempt in $(seq 1 3); do
+    if official_login_controls="$(python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+      --find-profile-official-login "$profile_credentials_screen" 2>&1)"; then
+      official_login_found=true
+      break
+    fi
+    official_login_error="$official_login_controls"
+    if [ "$attempt" -lt 3 ]; then
+      adb_input swipe "$scroll_x" "$scroll_start_y" "$scroll_x" "$scroll_end_y" 600
+      sleep 1
+      assert_app_foreground "while scrolling to the official login action" || exit 1
+      capture_screen "$profile_credentials_screen"
+    fi
+  done
+  if [ "$official_login_found" != true ]; then
+    echo "$official_login_error" >&2
+    echo "The official SUAP action remained outside the visible Profile area after three swipes." >&2
+    exit 1
+  fi
+  read -r official_login_x official_login_y <<< "$official_login_controls"
+  adb_input tap "$official_login_x" "$official_login_y"
+  sleep 2
+  verification_screen="$workspace/artifacts/suap-makepad-login-webview.png"
+  capture_screen "$verification_screen"
+  python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+    --check-login-webview "$verification_screen"
+  close_x=$((screen_width * 88 / 100))
+  close_y=$((52 * density / 160))
+  adb_input tap "$close_x" "$close_y"
+  sleep 1
+  assert_app_foreground "after closing SUAP login WebView" || exit 1
+
+  # Return to the form before entering the synthetic local-storage values.
+  credential_controls_found=false
+  credential_control_error=""
+  for attempt in $(seq 1 3); do
+    if credential_controls="$(python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+      --find-profile-credential-controls "$profile_credentials_screen" 2>&1)"; then
+      credential_controls_found=true
+      break
+    fi
+    credential_control_error="$credential_controls"
+    if [ "$attempt" -lt 3 ]; then
+      adb_input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
+      sleep 1
+      assert_app_foreground "while returning to Profile credentials" || exit 1
+      capture_screen "$profile_credentials_screen"
+    fi
+  done
+  if [ "$credential_controls_found" != true ]; then
+    echo "$credential_control_error" >&2
+    echo "Profile credential controls did not return to view after closing the official portal." >&2
+    exit 1
+  fi
   read -r username_x username_y password_x password_y save_x save_y <<< "$credential_controls"
   echo "Detected Profile credential controls at y=$username_y,$password_y,$save_y."
   adb_input tap "$username_x" "$username_y"
@@ -313,28 +373,6 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   capture_screen "$profile_credentials_saved_screen"
   python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
     --check-profile-credentials-saved "$profile_credentials_screen" "$profile_credentials_saved_screen"
-
-  # Login stays an explicit user action on the Profile screen. Opening the
-  # official portal here does not read saved credentials or submit a login.
-  verification_y=$((screen_height * 65 / 100))
-  adb_input tap "$((screen_width / 2))" "$verification_y"
-  sleep 2
-  verification_screen="$workspace/artifacts/suap-makepad-login-webview.png"
-  capture_screen "$verification_screen"
-  python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
-    --check-login-webview "$verification_screen"
-  close_x=$((screen_width * 88 / 100))
-  close_y=$((52 * density / 160))
-  adb_input tap "$close_x" "$close_y"
-  sleep 1
-  if ! assert_app_foreground "after closing SUAP login WebView"; then
-    if grep -Fq 'reason=3 (LOW_MEMORY)' "$workspace/artifacts/android-exit-info.txt"; then
-      echo "The emulator reclaimed the app for low memory while closing WebView; profile and tab checks already passed."
-      echo "The Android emulator reclaimed the app for LOW_MEMORY while closing the login WebView. Dashboard, profile, profile scrolling, privacy, and tab screenshots completed before opening WebView." >> "$smoke_notes_path"
-    else
-      exit 1
-    fi
-  fi
 
   # Restart and verify that the Keystore-encrypted credential record is still
   # readable. Do not scroll after restart: this checks persistence without

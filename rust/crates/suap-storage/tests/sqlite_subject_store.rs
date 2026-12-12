@@ -1,5 +1,5 @@
 use std::sync::atomic::{AtomicU64, Ordering};
-use suap_domain::Subject;
+use suap_domain::{DiaryEntry, Notice, ScheduleEntry, Subject};
 use suap_storage::{CacheScope, SqliteSubjectStore, StorageError};
 
 fn subject(id: &str, name: &str) -> Subject {
@@ -10,6 +10,19 @@ fn subject(id: &str, name: &str) -> Subject {
         grades: [Some("8.0".to_owned()), Some("7.5".to_owned()), None, None],
         status: "Cursando".to_owned(),
         ..Subject::default()
+    }
+}
+
+fn schedule_lesson(id: &str, day: &str, name: &str) -> ScheduleEntry {
+    ScheduleEntry {
+        id: id.to_owned(),
+        day_of_week: day.to_owned(),
+        time_slot: "07:30 - 08:20".to_owned(),
+        shift: "Matutino".to_owned(),
+        subject_code: "MAT001".to_owned(),
+        subject_name: name.to_owned(),
+        teacher: "Prof. Silva".to_owned(),
+        room: "Sala 12".to_owned(),
     }
 }
 
@@ -126,4 +139,81 @@ fn scope_requires_account_and_period() {
         CacheScope::new("student", " "),
         Err(StorageError::EmptyScopeField("academic_period"))
     ));
+}
+
+#[test]
+fn schedule_and_diaries_survive_reopening_the_database() {
+    static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "suap-schedule-{}-{}.sqlite",
+        std::process::id(),
+        NEXT_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let scope = CacheScope::new("account-a", "active").unwrap();
+    {
+        let mut store = SqliteSubjectStore::open(&path).unwrap();
+        store
+            .sync_schedule(
+                &scope,
+                &[schedule_lesson("mon-1", "Segunda", "Matemática")],
+                &[DiaryEntry {
+                    code: "MAT001".into(),
+                    component: "Matemática".into(),
+                    teacher: "Prof. Silva".into(),
+                    room: "Sala 12".into(),
+                    schedule_code: "2M12".into(),
+                }],
+                1234,
+            )
+            .unwrap();
+    }
+    let store = SqliteSubjectStore::open(&path).unwrap();
+
+    assert_eq!(
+        store.load_schedule(&scope).unwrap()[0].subject_name,
+        "Matemática"
+    );
+    assert_eq!(store.load_diaries(&scope).unwrap()[0].schedule_code, "2M12");
+    assert_eq!(
+        store.last_module_synced_at_ms(&scope, "schedule").unwrap(),
+        Some(1234)
+    );
+    drop(store);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn notice_cache_accepts_a_valid_empty_inbox_and_keeps_accounts_separate() {
+    let mut store = SqliteSubjectStore::open_in_memory().unwrap();
+    let student_a = CacheScope::new("account-a", "active").unwrap();
+    let student_b = CacheScope::new("account-b", "active").unwrap();
+    store
+        .sync_notices(
+            &student_a,
+            &[Notice {
+                id: "/admin/edu/mensagem/1/".into(),
+                sender: "Coordenação".into(),
+                subject: "Aviso".into(),
+                date: "12/12/2026".into(),
+                is_read: false,
+                detail_url: "/admin/edu/mensagem/1/".into(),
+            }],
+            100,
+        )
+        .unwrap();
+    store.sync_notices(&student_a, &[], 200).unwrap();
+
+    assert!(store.load_notices(&student_a).unwrap().is_empty());
+    assert_eq!(
+        store
+            .last_module_synced_at_ms(&student_a, "notices")
+            .unwrap(),
+        Some(200)
+    );
+    assert_eq!(
+        store
+            .last_module_synced_at_ms(&student_b, "notices")
+            .unwrap(),
+        None
+    );
 }

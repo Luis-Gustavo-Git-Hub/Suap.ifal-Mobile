@@ -78,6 +78,23 @@ def patch_activity(root):
     )
 
     request_method = r'''public void requestHttp(long id, long metadataId, String url, String method, String headers, byte[] body) {
+        if ("suap-native://storage/path".equals(url)) {
+            CompletableFuture.supplyAsync(() -> {
+                File databaseFile = getDatabasePath("suap-mobile-cache.sqlite");
+                File databaseDirectory = databaseFile.getParentFile();
+                if (databaseDirectory == null || (!databaseDirectory.exists() && !databaseDirectory.mkdirs())) {
+                    throw new IllegalStateException("private database directory unavailable");
+                }
+                return databaseFile.getAbsolutePath().getBytes(StandardCharsets.UTF_8);
+            }).thenAccept(path -> runOnUiThread(() -> {
+                MakepadNative.onHttpResponse(id, metadataId, 200, "", path);
+                Arrays.fill(path, (byte) 0);
+            })).exceptionally(error -> {
+                runOnUiThread(() -> MakepadNative.onHttpRequestError(id, metadataId, "private database unavailable"));
+                return null;
+            });
+            return;
+        }
         if (url != null && url.startsWith("suap-native://credentials/")) {
             handleSuapCredentialsRequest(id, metadataId, url, body);
             return;

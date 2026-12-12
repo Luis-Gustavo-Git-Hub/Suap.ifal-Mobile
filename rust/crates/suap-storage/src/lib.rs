@@ -2,7 +2,7 @@
 
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::{error::Error, fmt, path::Path};
-use suap_domain::{merge_subjects, Subject};
+use suap_domain::{merge_subjects, DiaryEntry, Notice, ScheduleEntry, Subject};
 
 const SUBJECT_COLUMNS: &str = "id, name, url, grade1, grade2, grade3, grade4, \
 class_grade1, class_grade2, class_grade3, class_grade4, final_recovery, \
@@ -112,6 +112,47 @@ impl SqliteSubjectStore {
                  academic_period TEXT NOT NULL,
                  last_synced_at_ms INTEGER NOT NULL,
                  PRIMARY KEY (account_scope, academic_period)
+             );
+             CREATE TABLE IF NOT EXISTS rust_schedule_cache (
+                 account_scope TEXT NOT NULL,
+                 academic_period TEXT NOT NULL,
+                 id TEXT NOT NULL,
+                 day_of_week TEXT NOT NULL,
+                 time_slot TEXT NOT NULL,
+                 shift TEXT NOT NULL,
+                 subject_code TEXT NOT NULL,
+                 subject_name TEXT NOT NULL,
+                 teacher TEXT NOT NULL,
+                 room TEXT NOT NULL,
+                 PRIMARY KEY (account_scope, academic_period, id)
+             );
+             CREATE TABLE IF NOT EXISTS rust_diary_cache (
+                 account_scope TEXT NOT NULL,
+                 academic_period TEXT NOT NULL,
+                 code TEXT NOT NULL,
+                 component TEXT NOT NULL,
+                 teacher TEXT NOT NULL,
+                 room TEXT NOT NULL,
+                 schedule_code TEXT NOT NULL,
+                 PRIMARY KEY (account_scope, academic_period, code)
+             );
+             CREATE TABLE IF NOT EXISTS rust_notice_cache (
+                 account_scope TEXT NOT NULL,
+                 academic_period TEXT NOT NULL,
+                 id TEXT NOT NULL,
+                 sender TEXT NOT NULL,
+                 subject TEXT NOT NULL,
+                 date TEXT NOT NULL,
+                 is_read INTEGER NOT NULL,
+                 detail_url TEXT NOT NULL,
+                 PRIMARY KEY (account_scope, academic_period, id)
+             );
+             CREATE TABLE IF NOT EXISTS rust_module_metadata (
+                 account_scope TEXT NOT NULL,
+                 academic_period TEXT NOT NULL,
+                 module TEXT NOT NULL,
+                 last_synced_at_ms INTEGER NOT NULL,
+                 PRIMARY KEY (account_scope, academic_period, module)
              );",
         )?;
         Ok(Self { connection })
@@ -194,6 +235,210 @@ impl SqliteSubjectStore {
         )?;
         Ok(changed > 0)
     }
+
+    pub fn load_schedule(&self, scope: &CacheScope) -> Result<Vec<ScheduleEntry>, StorageError> {
+        let mut statement = self.connection.prepare(
+            "SELECT id, day_of_week, time_slot, shift, subject_code, subject_name, teacher, room
+             FROM rust_schedule_cache
+             WHERE account_scope = ?1 AND academic_period = ?2
+             ORDER BY CASE day_of_week
+                 WHEN 'Segunda' THEN 1 WHEN 'Terça' THEN 2 WHEN 'Terca' THEN 2
+                 WHEN 'Quarta' THEN 3 WHEN 'Quinta' THEN 4 WHEN 'Sexta' THEN 5
+                 WHEN 'Sábado' THEN 6 WHEN 'Sabado' THEN 6 WHEN 'Domingo' THEN 7 ELSE 8 END,
+                 time_slot, subject_name COLLATE NOCASE",
+        )?;
+        let entries = statement
+            .query_map(params![scope.account_scope, scope.academic_period], |row| {
+                Ok(ScheduleEntry {
+                    id: row.get(0)?,
+                    day_of_week: row.get(1)?,
+                    time_slot: row.get(2)?,
+                    shift: row.get(3)?,
+                    subject_code: row.get(4)?,
+                    subject_name: row.get(5)?,
+                    teacher: row.get(6)?,
+                    room: row.get(7)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(entries)
+    }
+
+    pub fn load_diaries(&self, scope: &CacheScope) -> Result<Vec<DiaryEntry>, StorageError> {
+        let mut statement = self.connection.prepare(
+            "SELECT code, component, teacher, room, schedule_code
+             FROM rust_diary_cache
+             WHERE account_scope = ?1 AND academic_period = ?2
+             ORDER BY component COLLATE NOCASE",
+        )?;
+        let entries = statement
+            .query_map(params![scope.account_scope, scope.academic_period], |row| {
+                Ok(DiaryEntry {
+                    code: row.get(0)?,
+                    component: row.get(1)?,
+                    teacher: row.get(2)?,
+                    room: row.get(3)?,
+                    schedule_code: row.get(4)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(entries)
+    }
+
+    /// Replaces a schedule only with a non-empty parsed snapshot.
+    pub fn sync_schedule(
+        &mut self,
+        scope: &CacheScope,
+        lessons: &[ScheduleEntry],
+        diaries: &[DiaryEntry],
+        synced_at_ms: i64,
+    ) -> Result<(), StorageError> {
+        if lessons.is_empty() && diaries.is_empty() {
+            return Ok(());
+        }
+        let transaction = self.connection.transaction()?;
+        transaction.execute(
+            "DELETE FROM rust_schedule_cache WHERE account_scope = ?1 AND academic_period = ?2",
+            params![scope.account_scope, scope.academic_period],
+        )?;
+        transaction.execute(
+            "DELETE FROM rust_diary_cache WHERE account_scope = ?1 AND academic_period = ?2",
+            params![scope.account_scope, scope.academic_period],
+        )?;
+        for lesson in lessons {
+            transaction.execute(
+                "INSERT INTO rust_schedule_cache (
+                     account_scope, academic_period, id, day_of_week, time_slot, shift,
+                     subject_code, subject_name, teacher, room
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    scope.account_scope,
+                    scope.academic_period,
+                    lesson.id,
+                    lesson.day_of_week,
+                    lesson.time_slot,
+                    lesson.shift,
+                    lesson.subject_code,
+                    lesson.subject_name,
+                    lesson.teacher,
+                    lesson.room
+                ],
+            )?;
+        }
+        for diary in diaries {
+            transaction.execute(
+                "INSERT INTO rust_diary_cache (
+                     account_scope, academic_period, code, component, teacher, room, schedule_code
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    scope.account_scope,
+                    scope.academic_period,
+                    diary.code,
+                    diary.component,
+                    diary.teacher,
+                    diary.room,
+                    diary.schedule_code
+                ],
+            )?;
+        }
+        update_module_timestamp(&transaction, scope, "schedule", synced_at_ms)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn load_notices(&self, scope: &CacheScope) -> Result<Vec<Notice>, StorageError> {
+        let mut statement = self.connection.prepare(
+            "SELECT id, sender, subject, date, is_read, detail_url
+             FROM rust_notice_cache
+             WHERE account_scope = ?1 AND academic_period = ?2
+             ORDER BY date DESC, subject COLLATE NOCASE",
+        )?;
+        let notices = statement
+            .query_map(params![scope.account_scope, scope.academic_period], |row| {
+                Ok(Notice {
+                    id: row.get(0)?,
+                    sender: row.get(1)?,
+                    subject: row.get(2)?,
+                    date: row.get(3)?,
+                    is_read: row.get::<_, i64>(4)? != 0,
+                    detail_url: row.get(5)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(notices)
+    }
+
+    /// A structurally valid empty inbox replaces the previous notice snapshot.
+    pub fn sync_notices(
+        &mut self,
+        scope: &CacheScope,
+        notices: &[Notice],
+        synced_at_ms: i64,
+    ) -> Result<(), StorageError> {
+        let transaction = self.connection.transaction()?;
+        transaction.execute(
+            "DELETE FROM rust_notice_cache WHERE account_scope = ?1 AND academic_period = ?2",
+            params![scope.account_scope, scope.academic_period],
+        )?;
+        for notice in notices {
+            transaction.execute(
+                "INSERT INTO rust_notice_cache (
+                     account_scope, academic_period, id, sender, subject, date, is_read, detail_url
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    scope.account_scope,
+                    scope.academic_period,
+                    notice.id,
+                    notice.sender,
+                    notice.subject,
+                    notice.date,
+                    notice.is_read,
+                    notice.detail_url
+                ],
+            )?;
+        }
+        update_module_timestamp(&transaction, scope, "notices", synced_at_ms)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn last_module_synced_at_ms(
+        &self,
+        scope: &CacheScope,
+        module: &str,
+    ) -> Result<Option<i64>, StorageError> {
+        let timestamp = self
+            .connection
+            .query_row(
+                "SELECT last_synced_at_ms FROM rust_module_metadata
+                 WHERE account_scope = ?1 AND academic_period = ?2 AND module = ?3",
+                params![scope.account_scope, scope.academic_period, module],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(timestamp)
+    }
+}
+
+fn update_module_timestamp(
+    transaction: &Transaction<'_>,
+    scope: &CacheScope,
+    module: &str,
+    synced_at_ms: i64,
+) -> Result<(), rusqlite::Error> {
+    transaction.execute(
+        "INSERT INTO rust_module_metadata (account_scope, academic_period, module, last_synced_at_ms)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (account_scope, academic_period, module) DO UPDATE
+         SET last_synced_at_ms = excluded.last_synced_at_ms",
+        params![
+            scope.account_scope,
+            scope.academic_period,
+            module,
+            synced_at_ms
+        ],
+    )?;
+    Ok(())
 }
 
 fn load_from_transaction(

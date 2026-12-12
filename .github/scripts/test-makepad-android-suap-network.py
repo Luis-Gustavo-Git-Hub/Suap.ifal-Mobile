@@ -103,6 +103,24 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         )
         self.assertNotIn("Log.", patched[patched.index("private void handleSuapCredentialsRequest"):])
 
+    def test_rust_cache_uses_android_private_database_directory(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            activity = root / "tools/cargo_makepad/src/android/java/dev/makepad/android/MakepadActivity.java"
+            activity.parent.mkdir(parents=True)
+            activity.write_text(ACTIVITY_STUB, encoding="utf-8")
+
+            PATCH.patch_activity(root)
+            patched = activity.read_text(encoding="utf-8")
+
+        path_handler = patched.split('if ("suap-native://storage/path".equals(url))', 1)[1].split(
+            'if (url != null && url.startsWith("suap-native://credentials/")', 1
+        )[0]
+        self.assertIn('getDatabasePath("suap-mobile-cache.sqlite")', path_handler)
+        self.assertIn("private database directory unavailable", path_handler)
+        self.assertIn("Arrays.fill(path, (byte) 0)", path_handler)
+        self.assertLess(patched.index('if ("suap-native://storage/path"'), patched.index("new MakepadNetwork()"))
+
 
 if __name__ == "__main__":
     unittest.main()
