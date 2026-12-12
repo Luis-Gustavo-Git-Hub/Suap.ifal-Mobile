@@ -403,6 +403,16 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertIn('setCookie(url, cookie', patched)
         self.assertIn('isOfficialServiceUrl(url, "sigaa.ifal.edu.br")', patched)
 
+    def test_sigaa_meal_profile_supports_a_full_month_of_options(self):
+        rust_source = (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8")
+        for index in range(31):
+            self.assertEqual(
+                rust_source.count(f"sigaa_meal_option_{index} = <QuickAction>"), 1
+            )
+            self.assertEqual(rust_source.count(f"id!(sigaa_meal_option_{index}),"), 2)
+        self.assertIn("Ok(options) if options.len() <= 31", rust_source)
+        self.assertIn("mais de 31 datas", rust_source)
+
 
 if __name__ == "__main__":
     unittest.main()

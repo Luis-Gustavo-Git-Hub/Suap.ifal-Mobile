@@ -953,6 +953,23 @@ live_design! {
                                 sigaa_meal_option_11 = <QuickAction> { visible: false text: "" }
                                 sigaa_meal_option_12 = <QuickAction> { visible: false text: "" }
                                 sigaa_meal_option_13 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_14 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_15 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_16 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_17 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_18 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_19 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_20 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_21 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_22 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_23 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_24 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_25 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_26 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_27 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_28 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_29 = <QuickAction> { visible: false text: "" }
+                                sigaa_meal_option_30 = <QuickAction> { visible: false text: "" }
                                 sigaa_meals_confirm_button = <PrimaryAction> {
                                     visible: false
                                     text: "Confirmar marcações no SIGAA"
@@ -4733,6 +4750,23 @@ impl App {
             id!(sigaa_meal_option_11),
             id!(sigaa_meal_option_12),
             id!(sigaa_meal_option_13),
+            id!(sigaa_meal_option_14),
+            id!(sigaa_meal_option_15),
+            id!(sigaa_meal_option_16),
+            id!(sigaa_meal_option_17),
+            id!(sigaa_meal_option_18),
+            id!(sigaa_meal_option_19),
+            id!(sigaa_meal_option_20),
+            id!(sigaa_meal_option_21),
+            id!(sigaa_meal_option_22),
+            id!(sigaa_meal_option_23),
+            id!(sigaa_meal_option_24),
+            id!(sigaa_meal_option_25),
+            id!(sigaa_meal_option_26),
+            id!(sigaa_meal_option_27),
+            id!(sigaa_meal_option_28),
+            id!(sigaa_meal_option_29),
+            id!(sigaa_meal_option_30),
         ];
         for (index, button_id) in buttons.into_iter().enumerate() {
             let button = self.ui.widget(button_id);
@@ -4821,7 +4855,7 @@ impl App {
             return;
         }
         match parse_meal_options(&html) {
-            Ok(options) if options.len() <= 14 => {
+            Ok(options) if options.len() <= 31 => {
                 self.sigaa_meal_options = options;
                 self.sigaa_meal_options_current = true;
                 self.render_sigaa_meal_options(cx);
@@ -4839,7 +4873,7 @@ impl App {
                 self.render_sigaa_meal_options(cx);
                 self.ui.widget(id!(sigaa_meal_status)).set_text(
                     cx,
-                    "O SIGAA retornou mais de 14 datas; atualize o app antes de confirmar opções incompletas.",
+                    "O SIGAA retornou mais de 31 datas; atualize o app antes de confirmar opções incompletas.",
                 );
             }
             Err(suap_integrations::sigaa::SigaaMealParseError::LoginRequired) => {
@@ -6248,6 +6282,23 @@ impl MatchEvent for App {
             id!(sigaa_meal_option_11),
             id!(sigaa_meal_option_12),
             id!(sigaa_meal_option_13),
+            id!(sigaa_meal_option_14),
+            id!(sigaa_meal_option_15),
+            id!(sigaa_meal_option_16),
+            id!(sigaa_meal_option_17),
+            id!(sigaa_meal_option_18),
+            id!(sigaa_meal_option_19),
+            id!(sigaa_meal_option_20),
+            id!(sigaa_meal_option_21),
+            id!(sigaa_meal_option_22),
+            id!(sigaa_meal_option_23),
+            id!(sigaa_meal_option_24),
+            id!(sigaa_meal_option_25),
+            id!(sigaa_meal_option_26),
+            id!(sigaa_meal_option_27),
+            id!(sigaa_meal_option_28),
+            id!(sigaa_meal_option_29),
+            id!(sigaa_meal_option_30),
         ];
         if let Some(index) = meal_option_buttons
             .into_iter()
