@@ -4134,10 +4134,7 @@ impl App {
 
     fn save_sigaa_credentials(&mut self, cx: &mut Cx) {
         let username = self.sigaa_username.trim().to_owned();
-        if username.is_empty()
-            || username.len() > 128
-            || username.chars().any(char::is_control)
-        {
+        if username.is_empty() || username.len() > 128 || username.chars().any(char::is_control) {
             self.ui
                 .widget(id!(profile_sigaa_credentials_status))
                 .set_text(cx, "Informe um usuário ou CPF válido.");
@@ -4461,7 +4458,10 @@ impl App {
             if !self.sigaa_credentials_saved && response.status_code != 404 {
                 self.ui
                     .widget(id!(profile_sigaa_credentials_status))
-                    .set_text(cx, "Não foi possível ler o armazenamento protegido do Android.");
+                    .set_text(
+                        cx,
+                        "Não foi possível ler o armazenamento protegido do Android.",
+                    );
             }
         } else if request_id == LiveId(SIGAA_CREDENTIAL_SAVE_REQUEST_ID) {
             self.sigaa_credential_save_pending = false;
@@ -4499,22 +4499,21 @@ impl App {
             let payload = response.get_string_body().unwrap_or_default();
             let Some((username, password)) = payload.split_once('\0') else {
                 self.sigaa_login_pending = false;
-                self.ui
-                    .widget(id!(profile_sigaa_status))
-                    .set_text(cx, "As credenciais SIGAA salvas estão inválidas. Salve-as novamente.");
+                self.ui.widget(id!(profile_sigaa_status)).set_text(
+                    cx,
+                    "As credenciais SIGAA salvas estão inválidas. Salve-as novamente.",
+                );
                 return;
             };
             if username.trim().is_empty() || password.is_empty() {
                 self.sigaa_login_pending = false;
-                self.ui
-                    .widget(id!(profile_sigaa_status))
-                    .set_text(cx, "As credenciais SIGAA salvas estão inválidas. Salve-as novamente.");
+                self.ui.widget(id!(profile_sigaa_status)).set_text(
+                    cx,
+                    "As credenciais SIGAA salvas estão inválidas. Salve-as novamente.",
+                );
                 return;
             }
-            self.start_official_sigaa_webview(
-                cx,
-                Some((username.to_owned(), password.to_owned())),
-            );
+            self.start_official_sigaa_webview(cx, Some((username.to_owned(), password.to_owned())));
         }
     }
 
@@ -4641,16 +4640,11 @@ impl App {
         self.start_official_sigaa_webview(cx, None);
     }
 
-    fn start_official_sigaa_webview(
-        &mut self,
-        cx: &mut Cx,
-        credentials: Option<(String, String)>,
-    ) {
+    fn start_official_sigaa_webview(&mut self, cx: &mut Cx, credentials: Option<(String, String)>) {
         self.ui
             .widget(id!(profile_sigaa_status))
             .set_text(cx, "Abrindo sessão segura do SIGAA…");
-        let mut request =
-            HttpRequest::new("sigaa-native://open-login".to_owned(), HttpMethod::GET);
+        let mut request = HttpRequest::new("sigaa-native://open-login".to_owned(), HttpMethod::GET);
         if let Some((username, password)) = credentials {
             let mut body = username.into_bytes();
             body.push(0);
@@ -5245,7 +5239,10 @@ impl App {
                     self.sigaa_credentials_saved = false;
                     self.ui
                         .widget(id!(profile_sigaa_credentials_status))
-                        .set_text(cx, "O armazenamento protegido do Android está indisponível.");
+                        .set_text(
+                            cx,
+                            "O armazenamento protegido do Android está indisponível.",
+                        );
                 } else if request_id == LiveId(SIGAA_CREDENTIAL_LOGIN_LOAD_REQUEST_ID) {
                     self.sigaa_login_credential_load_pending = false;
                     self.sigaa_login_pending = false;
