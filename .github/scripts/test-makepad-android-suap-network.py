@@ -184,7 +184,7 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         )[0]
         self.assertIn("if self.sigaa_credential_status_pending", login_action)
 
-    def test_sigaa_save_response_refreshes_button_after_clearing_password(self):
+    def test_sigaa_save_response_releases_keyboard_before_clearing_password(self):
         source = (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8")
         save_response = source.split(
             "} else if request_id == LiveId(SIGAA_CREDENTIAL_SAVE_REQUEST_ID) {", 1
@@ -192,17 +192,17 @@ class AndroidAdapterPatchTests(unittest.TestCase):
             "} else if request_id == LiveId(SIGAA_CREDENTIAL_LOGIN_LOAD_REQUEST_ID) {", 1
         )[0]
         normalized_response = " ".join(save_response.split())
+        hide_ime = "cx.hide_text_ime();"
+        clear_focus = "cx.set_key_focus(Area::Empty);"
         password_clear = '.text_input(id!(profile_sigaa_password_input)) .set_text(cx, "");'
-        profile_hide = ".widget(id!(profile_page)).set_visible(cx, false);"
-        profile_show = ".widget(id!(profile_page)).set_visible(cx, true);"
         button_enable = ".button(id!(profile_sigaa_save_button)) .set_enabled(cx, true);"
         button_restore = ".button(id!(profile_sigaa_save_button)) .set_visible(cx, true);"
         button_text = '.button(id!(profile_sigaa_save_button)) .set_text(cx, "Salvar credenciais SIGAA");'
         profile_redraw = ".widget(id!(profile_page)).redraw(cx);"
         for expected in (
+            hide_ime,
+            clear_focus,
             password_clear,
-            profile_hide,
-            profile_show,
             button_enable,
             button_restore,
             button_text,
@@ -210,15 +210,9 @@ class AndroidAdapterPatchTests(unittest.TestCase):
             "cx.redraw_all();",
         ):
             self.assertIn(expected, normalized_response)
-        self.assertLess(
-            normalized_response.index(password_clear),
-            normalized_response.index(profile_hide),
-        )
-        self.assertLess(
-            normalized_response.index(profile_show),
-            normalized_response.index(button_restore),
-        )
-        self.assertNotIn("restore_state", save_response)
+        self.assertLess(normalized_response.index(hide_ime), normalized_response.index(password_clear))
+        self.assertLess(normalized_response.index(clear_focus), normalized_response.index(password_clear))
+        self.assertNotIn("button visible=", normalized_response)
 
     def test_sigaa_saved_login_is_quoted_and_rejection_is_distinguished_from_cancel(self):
         with tempfile.TemporaryDirectory() as temporary:

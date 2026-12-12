@@ -4535,6 +4535,11 @@ impl App {
             }
         } else if request_id == LiveId(SIGAA_CREDENTIAL_SAVE_REQUEST_ID) {
             self.sigaa_credential_save_pending = false;
+            // Release the active text field before clearing it. On Android,
+            // keeping the password input focused can cover sibling controls
+            // after the IME closes, even though their layout areas are valid.
+            cx.hide_text_ime();
+            cx.set_key_focus(Area::Empty);
             if response.status_code == 200 {
                 self.sigaa_credentials_saved = true;
                 self.sigaa_session_authenticated = false;
@@ -4563,10 +4568,6 @@ impl App {
                     .widget(id!(profile_sigaa_credentials_status))
                     .set_text(cx, "Não foi possível salvar as credenciais com segurança.");
             }
-            // Restore the action after clearing the password field so the final
-            // widget state is visible when Android dismisses the keyboard.
-            self.ui.widget(id!(profile_page)).set_visible(cx, false);
-            self.ui.widget(id!(profile_page)).set_visible(cx, true);
             self.ui
                 .button(id!(profile_sigaa_save_button))
                 .set_enabled(cx, true);
@@ -4577,19 +4578,6 @@ impl App {
                 .button(id!(profile_sigaa_save_button))
                 .set_visible(cx, true);
             self.ui.widget(id!(profile_page)).redraw(cx);
-            let save_button = self.ui.widget(id!(profile_sigaa_save_button));
-            let save_button_visible = save_button.visible();
-            let save_button_area = save_button.area();
-            let save_button_area_valid = save_button_area.is_valid(cx);
-            let save_button_area_empty = save_button_area.is_empty();
-            self.ui
-                .widget(id!(profile_sigaa_credentials_status))
-                .set_text(
-                    cx,
-                    &format!(
-                        "button visible={save_button_visible} area_valid={save_button_area_valid} area_empty={save_button_area_empty}"
-                    ),
-                );
             cx.redraw_all();
         } else if request_id == LiveId(SIGAA_CREDENTIAL_LOGIN_LOAD_REQUEST_ID) {
             self.sigaa_login_credential_load_pending = false;
