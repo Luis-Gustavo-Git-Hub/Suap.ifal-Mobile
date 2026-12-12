@@ -123,6 +123,10 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertIn("fn record_suap_diagnostic", source)
         self.assertIn('record_suap_diagnostic(cx, "profile_parse_failed")', source)
         self.assertIn('record_suap_diagnostic(cx, "bulletin_parse_failed")', source)
+        self.assertIn('record_suap_diagnostic(cx, "saved_credentials_read_started")', source)
+        self.assertIn('record_suap_diagnostic(cx, "profile_login_triggered")', source)
+        self.assertIn('record_suap_diagnostic(cx, "profile_scroll_detected")', source)
+        self.assertIn('record_suap_diagnostic(cx, "profile_opened")', source)
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -182,6 +186,14 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         )[0]
         allowed_stages = set(re.findall(r'case "([a-z0-9_]+)":', allowlist))
         self.assertTrue(rust_stages.issubset(allowed_stages), rust_stages - allowed_stages)
+        self.assertTrue(
+            {
+                "credential_status_available",
+                "credential_status_missing",
+                "credential_status_failed",
+                "profile_scroll_blocked_no_credentials",
+            }.issubset(allowed_stages)
+        )
         self.assertIn("safeSuapRoute(url)", patched)
         diagnostic_lines = [line for line in patched.splitlines() if "appendDiagnostic(" in line]
         self.assertGreaterEqual(len(diagnostic_lines), 15)
@@ -228,6 +240,37 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertNotIn("LoginFlow::begin", save_action)
         self.assertNotIn("send_auth_request", save_action)
         self.assertNotIn("SUAP_ORIGIN", save_action)
+
+    def test_profile_login_diagnostic_funnel_tracks_each_safe_transition(self):
+        source = (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8")
+        adapter = (ROOT / ".github/scripts/patch-makepad-android-suap-network.py").read_text(
+            encoding="utf-8"
+        )
+        expected_stages = (
+            "profile_opened",
+            "credential_status_requested",
+            "credential_status_available",
+            "credential_status_missing",
+            "credential_save_requested",
+            "credential_save_succeeded",
+            "profile_scroll_detected",
+            "profile_login_triggered",
+            "saved_credentials_read_started",
+            "saved_credentials_read_complete",
+            "saved_login_started",
+            "webview_login_confirmed",
+            "webview_credentials_rejected",
+            "profile_request_started",
+            "profile_validated",
+        )
+        for stage in expected_stages:
+            self.assertIn(stage, source)
+            self.assertIn(f'case "{stage}":', adapter)
+        trigger = source.split("    fn trigger_profile_login_on_scroll(", 1)[1].split(
+            "    fn start_pending_profile_login(", 1
+        )[0]
+        self.assertIn("profile_scroll_diagnostic_logged", trigger)
+        self.assertIn("profile_scroll_block_reason_logged", trigger)
         save_response = source.split(
             "request_id == LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID)", 1
         )[1].split(

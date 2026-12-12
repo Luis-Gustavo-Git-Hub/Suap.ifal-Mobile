@@ -2696,6 +2696,10 @@ pub struct App {
     #[rust]
     profile_login_trigger: ProfileLoginTrigger,
     #[rust]
+    profile_scroll_diagnostic_logged: bool,
+    #[rust]
+    profile_scroll_block_reason_logged: bool,
+    #[rust]
     sigaa_session_authenticated: bool,
     #[rust]
     sigaa_login_pending: bool,
@@ -4180,6 +4184,7 @@ impl App {
 
     fn request_credential_status(&mut self, cx: &mut Cx) {
         self.credential_status_pending = true;
+        self.record_suap_diagnostic(cx, "credential_status_requested");
         let request = HttpRequest::new(
             "suap-native://credentials/status".to_owned(),
             HttpMethod::GET,
@@ -4267,6 +4272,7 @@ impl App {
         );
         request.set_body(body);
         self.credential_save_pending = true;
+        self.record_suap_diagnostic(cx, "credential_save_requested");
         self.set_profile_status(cx, "Salvando com proteção do Android…");
         cx.http_request(LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID), request);
     }
@@ -4276,6 +4282,8 @@ impl App {
             return;
         }
         self.credential_load_pending = true;
+        self.record_suap_diagnostic(cx, "profile_login_triggered");
+        self.record_suap_diagnostic(cx, "saved_credentials_read_started");
         self.set_profile_status(cx, "Lendo as credenciais protegidas…");
         let request =
             HttpRequest::new("suap-native://credentials/load".to_owned(), HttpMethod::GET);
@@ -4441,6 +4449,16 @@ impl App {
                     self.set_cache_scope_for_registration(cx, &self.login_username.clone());
                 }
             }
+            self.record_suap_diagnostic(
+                cx,
+                if self.credentials_saved {
+                    "credential_status_available"
+                } else if response.status_code == 404 {
+                    "credential_status_missing"
+                } else {
+                    "credential_status_failed"
+                },
+            );
             self.refresh_profile(cx);
             if self.credentials_saved {
                 self.set_profile_status(
@@ -4467,6 +4485,7 @@ impl App {
             self.credential_save_pending = false;
             self.profile_scroll_pending = false;
             if response.status_code == 200 {
+                self.record_suap_diagnostic(cx, "credential_save_succeeded");
                 self.credentials_saved = true;
                 self.login_username = self.login_username.trim().to_owned();
                 self.set_cache_scope_for_registration(cx, &self.login_username.clone());
@@ -4483,6 +4502,7 @@ impl App {
                     "Credenciais salvas com segurança. Role para baixo para conectar ao SUAP.",
                 );
             } else {
+                self.record_suap_diagnostic(cx, "credential_save_failed");
                 self.profile_scroll_pending = false;
                 self.login_password.clear();
                 self.ui
@@ -4496,6 +4516,7 @@ impl App {
         } else if request_id == LiveId(SUAP_CREDENTIAL_LOAD_REQUEST_ID) {
             self.credential_load_pending = false;
             if response.status_code != 200 {
+                self.record_suap_diagnostic(cx, "saved_credentials_read_failed");
                 self.set_profile_status(
                     cx,
                     "Não foi possível ler as credenciais salvas. Confira o armazenamento seguro.",
@@ -4504,12 +4525,14 @@ impl App {
             }
             let payload = response.get_string_body().unwrap_or_default();
             let Some((username, password)) = payload.split_once('\0') else {
+                self.record_suap_diagnostic(cx, "saved_credentials_read_invalid");
                 self.set_profile_status(
                     cx,
                     "As credenciais salvas estão inválidas. Salve-as novamente.",
                 );
                 return;
             };
+            self.record_suap_diagnostic(cx, "saved_credentials_read_complete");
             self.begin_saved_login(cx, username.to_owned(), password.to_owned());
         }
     }
@@ -4941,6 +4964,7 @@ impl App {
 
     fn handle_credential_request_error(&mut self, cx: &mut Cx, request_id: LiveId) {
         if request_id == LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID) {
+            self.record_suap_diagnostic(cx, "credential_save_failed");
             self.credential_save_pending = false;
             self.profile_scroll_pending = false;
             self.login_password.clear();
@@ -4949,24 +4973,40 @@ impl App {
                 .restore_state(cx, Default::default());
             self.set_profile_status(cx, "Não foi possível salvar as credenciais com segurança.");
         } else if request_id == LiveId(SUAP_CREDENTIAL_STATUS_REQUEST_ID) {
+            self.record_suap_diagnostic(cx, "credential_status_failed");
             self.credential_status_pending = false;
             self.profile_scroll_pending = false;
             self.set_profile_status(cx, "O armazenamento seguro do Android está indisponível.");
         } else if request_id == LiveId(SUAP_CREDENTIAL_LOAD_REQUEST_ID) {
+            self.record_suap_diagnostic(cx, "saved_credentials_read_failed");
             self.credential_load_pending = false;
             self.set_profile_status(cx, "Não foi possível ler as credenciais salvas.");
         }
     }
 
     fn trigger_profile_login_on_scroll(&mut self, cx: &mut Cx, delta_y: f64) {
+        if !self.profile_scroll_diagnostic_logged {
+            self.profile_scroll_diagnostic_logged = true;
+            self.record_suap_diagnostic(cx, "profile_scroll_detected");
+        }
         if self.credential_save_pending {
+            if !self.profile_scroll_block_reason_logged {
+                self.profile_scroll_block_reason_logged = true;
+                self.record_suap_diagnostic(cx, "profile_scroll_blocked_credential_save");
+            }
             return;
         }
         if !self.credentials_saved {
             if self.credential_status_pending || self.credential_save_pending {
                 self.profile_scroll_pending = true;
+                if !self.profile_scroll_block_reason_logged {
+                    self.profile_scroll_block_reason_logged = true;
+                    self.record_suap_diagnostic(cx, "profile_scroll_waiting_for_credentials");
+                }
             } else if !self.profile_credential_hint_shown {
                 self.profile_credential_hint_shown = true;
+                self.profile_scroll_block_reason_logged = true;
+                self.record_suap_diagnostic(cx, "profile_scroll_blocked_no_credentials");
                 self.set_profile_status(cx, "Salve suas credenciais para conectar ao SUAP.");
             }
             return;
@@ -6460,6 +6500,9 @@ impl MatchEvent for App {
             if selected == 4 {
                 self.profile_login_trigger.begin_profile_visit();
                 self.profile_credential_hint_shown = false;
+                self.profile_scroll_diagnostic_logged = false;
+                self.profile_scroll_block_reason_logged = false;
+                self.record_suap_diagnostic(cx, "profile_opened");
             } else {
                 self.profile_scroll_pending = false;
             }

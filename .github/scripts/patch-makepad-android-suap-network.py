@@ -1139,6 +1139,23 @@ def patch_activity(root):
 
     private boolean isAllowedSuapDiagnosticStage(String stage) {
         switch (stage) {
+            case "credential_status_requested":
+            case "credential_status_available":
+            case "credential_status_missing":
+            case "credential_status_failed":
+            case "credential_save_requested":
+            case "credential_save_succeeded":
+            case "credential_save_failed":
+            case "profile_opened":
+            case "profile_scroll_detected":
+            case "profile_scroll_waiting_for_credentials":
+            case "profile_scroll_blocked_credential_save":
+            case "profile_scroll_blocked_no_credentials":
+            case "profile_login_triggered":
+            case "saved_credentials_read_started":
+            case "saved_credentials_read_complete":
+            case "saved_credentials_read_failed":
+            case "saved_credentials_read_invalid":
             case "saved_credentials_loaded":
             case "saved_login_started":
             case "profile_request_started":
