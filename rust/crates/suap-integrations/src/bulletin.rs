@@ -168,7 +168,8 @@ fn apply_current_stage_class_averages(subjects: &mut [Subject], document: &Html)
         .unwrap_or(1)
         - 1;
 
-    let scripts = document.select(&selector("script"));
+    let script_selector = selector("script");
+    let scripts = document.select(&script_selector);
     for script in scripts {
         let source = script.text().collect::<String>();
         let normalized = normalize_label(&source);
