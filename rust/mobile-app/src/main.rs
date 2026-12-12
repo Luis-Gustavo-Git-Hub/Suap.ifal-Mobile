@@ -65,12 +65,11 @@ live_design! {
     LoginInput = <TextInput> {
         width: Fill
         height: 52
-        padding: Inset{ left: 14 right: 14 top: 10 bottom: 10 }
+        padding: { left: 14, right: 14, top: 10, bottom: 10 }
         draw_bg: {
             color: #xffffff
             color_focus: #xffffff
             color_empty: #xf1f5f8
-            color_empty_focus: #xffffff
             color_dither: 0.0
             border_radius: 12.0
             border_size: 1.0
@@ -80,8 +79,6 @@ live_design! {
             border_color_2_focus: #x005b96
             border_color_1_empty: #xdce5eb
             border_color_2_empty: #xdce5eb
-            border_color_1_empty_focus: #x005b96
-            border_color_2_empty_focus: #x005b96
         }
         draw_text: {
             color: #x142f4f
