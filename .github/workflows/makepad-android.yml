@@ -156,6 +156,8 @@ jobs:
             artifacts/suap-makepad-login-webview.png
             artifacts/suap-makepad-profile-sigaa.png
             artifacts/suap-makepad-sigaa-login-webview.png
+            artifacts/suap-makepad-profile-sigaa-after-keyboard.png
+            artifacts/suap-makepad-profile-sigaa-credentials-saved.png
             artifacts/suap-makepad-profile-private.png
             artifacts/suap-makepad-profile-scrolled.png
             artifacts/suap-makepad-smoke-notes.txt

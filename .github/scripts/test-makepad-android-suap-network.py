@@ -438,6 +438,22 @@ class AndroidAdapterPatchTests(unittest.TestCase):
             smoke[dismiss_second_keyboard:sigaa_credentials],
         )
 
+    def test_android_smoke_rechecks_sigaa_save_button_after_keyboard_dismissal(self):
+        smoke = (ROOT / ".github/scripts/makepad-android-smoke.sh").read_text(
+            encoding="utf-8"
+        )
+        credential_entry = smoke.index("Save synthetic SIGAA credentials")
+        keyboard_dismissal = smoke.index("adb_input keyevent KEYCODE_BACK", credential_entry)
+        save_click = smoke.index('adb_input tap "$sigaa_save_x" "$sigaa_save_y"', keyboard_dismissal)
+        preflight = smoke[keyboard_dismissal:save_click]
+        self.assertIn("suap-makepad-profile-sigaa-after-keyboard.png", preflight)
+        self.assertIn("--find-profile-sigaa-credential-controls", preflight)
+        self.assertIn("refreshed_sigaa_controls", preflight)
+        self.assertIn(
+            "--find-profile-sigaa-credential-controls \"$sigaa_credentials_saved_screen\"",
+            smoke[save_click:],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
