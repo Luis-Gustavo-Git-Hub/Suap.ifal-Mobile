@@ -4563,6 +4563,12 @@ impl App {
                     .widget(id!(profile_sigaa_credentials_status))
                     .set_text(cx, "Não foi possível salvar as credenciais com segurança.");
             }
+            // Restore the action after clearing the password field so the final
+            // widget state is visible when Android dismisses the keyboard.
+            self.ui
+                .widget(id!(profile_sigaa_save_button))
+                .set_visible(cx, true);
+            cx.redraw_all();
         } else if request_id == LiveId(SIGAA_CREDENTIAL_LOGIN_LOAD_REQUEST_ID) {
             self.sigaa_login_credential_load_pending = false;
             if response.status_code != 200 {
