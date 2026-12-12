@@ -493,13 +493,31 @@ live_design! {
                         }
                         notices_open_first_button = <QuickAction> {
                             visible: false
-                            text: "Abrir aviso mais recente"
+                            text: "Abrir detalhes do aviso"
                             width: Fill
                             height: 40
                         }
+                        <View> {
+                            width: Fill
+                            height: Fit
+                            flow: Right
+                            spacing: 8
+                            notice_previous_button = <QuickAction> {
+                                visible: false
+                                text: "‹ Anterior"
+                                width: Fill
+                                height: 40
+                            }
+                            notice_next_button = <QuickAction> {
+                                visible: false
+                                text: "Próximo ›"
+                                width: Fill
+                                height: 40
+                            }
+                        }
                         notices_detail_card = <SurfaceCard> {
                             visible: false
-                            <Label> {
+                            notices_detail_heading = <Label> {
                                 text: "Detalhe do aviso"
                                 draw_text: { color: #x005b96 text_style: { font_size: 13 } }
                             }
@@ -1155,6 +1173,28 @@ fn latest_openable_notice(notices: &[Notice]) -> Option<&Notice> {
         })
 }
 
+fn step_openable_notice<'a>(
+    notices: &'a [Notice],
+    selected_id: Option<&str>,
+    direction: i8,
+) -> Option<&'a Notice> {
+    let openable = notices
+        .iter()
+        .filter(|notice| notice.detail_url.starts_with("/admin/edu/mensagem/"))
+        .collect::<Vec<_>>();
+    if openable.is_empty() {
+        return None;
+    }
+    let current = selected_id.and_then(|id| openable.iter().position(|notice| notice.id == id));
+    let next = match current {
+        None if direction < 0 => openable.len() - 1,
+        None => 0,
+        Some(index) if direction < 0 => (index + openable.len() - 1) % openable.len(),
+        Some(index) => (index + 1) % openable.len(),
+    };
+    openable.get(next).copied()
+}
+
 fn bulletin_statistics_content(statistics: &suap_domain::StatisticsSnapshot) -> String {
     if !statistics.has_data() {
         return "As estatísticas aparecem quando o boletim for carregado.".to_owned();
@@ -1278,7 +1318,8 @@ mod mobile_content_tests {
     use super::{
         academic_events_content, bulletin_statistics_content, evaluations_content,
         latest_openable_notice, notice_detail_content, notices_content, remaining_subjects_content,
-        schedule_content, scoped_request_id, toggle_subject_favorite, utc_year_from_days,
+        schedule_content, scoped_request_id, step_openable_notice, toggle_subject_favorite,
+        utc_year_from_days,
     };
     use suap_domain::{
         AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeAttachment, NoticeDetail,
@@ -1390,6 +1431,35 @@ mod mobile_content_tests {
         assert_eq!(
             latest_openable_notice(&[read, malicious, unread]).map(|notice| notice.id.as_str()),
             Some("unread")
+        );
+    }
+
+    #[test]
+    fn notice_detail_navigation_cycles_only_official_messages() {
+        let notices = [
+            Notice {
+                id: "one".into(),
+                detail_url: "/admin/edu/mensagem/1/".into(),
+                ..Notice::default()
+            },
+            Notice {
+                id: "external".into(),
+                detail_url: "https://evil.example/admin/edu/mensagem/2/".into(),
+                ..Notice::default()
+            },
+            Notice {
+                id: "two".into(),
+                detail_url: "/admin/edu/mensagem/2/".into(),
+                ..Notice::default()
+            },
+        ];
+        assert_eq!(
+            step_openable_notice(&notices, Some("one"), 1).map(|notice| notice.id.as_str()),
+            Some("two")
+        );
+        assert_eq!(
+            step_openable_notice(&notices, Some("one"), -1).map(|notice| notice.id.as_str()),
+            Some("two")
         );
     }
 
@@ -1945,9 +2015,21 @@ impl App {
                 .notices
                 .iter()
                 .any(|notice| notice.detail_url.starts_with("/admin/edu/mensagem/"));
+        let has_multiple_details = self
+            .notices
+            .iter()
+            .filter(|notice| notice.detail_url.starts_with("/admin/edu/mensagem/"))
+            .count()
+            > 1;
         self.ui
             .widget(id!(notices_open_first_button))
             .set_visible(cx, can_open_notice);
+        self.ui
+            .widget(id!(notice_previous_button))
+            .set_visible(cx, can_open_notice && has_multiple_details);
+        self.ui
+            .widget(id!(notice_next_button))
+            .set_visible(cx, can_open_notice && has_multiple_details);
         self.ui
             .widget(id!(notices_demo_badge))
             .set_visible(cx, self.demo_mode);
@@ -1961,6 +2043,15 @@ impl App {
             return;
         };
         let content = notice_detail_content(detail);
+        let heading = self
+            .selected_notice_id
+            .as_deref()
+            .and_then(|id| self.notices.iter().find(|notice| notice.id == id))
+            .map(|notice| format!("{} · {}", notice.subject, notice.date))
+            .unwrap_or_else(|| "Detalhe do aviso".to_owned());
+        self.ui
+            .widget(id!(notices_detail_heading))
+            .set_text(cx, &heading);
         self.ui
             .widget(id!(notices_detail_content))
             .set_text(cx, &content);
@@ -1974,14 +2065,33 @@ impl App {
             self.set_profile_status(cx, "Conecte ao SUAP no Perfil para abrir o aviso.");
             return;
         }
-        if self.notice_detail_request_pending {
-            return;
-        }
         let Some(notice) = latest_openable_notice(&self.notices) else {
             self.set_profile_status(cx, "Este aviso não possui uma página de detalhes válida.");
             return;
         };
-        let notice_id = notice.id.clone();
+        self.load_notice_detail(cx, notice.id.clone());
+    }
+
+    fn step_notice_detail(&mut self, cx: &mut Cx, direction: i8) {
+        if !self.profile_authenticated || !self.profile_session_confirmed {
+            self.set_profile_status(cx, "Conecte ao SUAP no Perfil para abrir o aviso.");
+            return;
+        }
+        if self.notice_detail_request_pending {
+            return;
+        }
+        let Some(notice) =
+            step_openable_notice(&self.notices, self.selected_notice_id.as_deref(), direction)
+        else {
+            return;
+        };
+        self.load_notice_detail(cx, notice.id.clone());
+    }
+
+    fn load_notice_detail(&mut self, cx: &mut Cx, notice_id: String) {
+        if self.notice_detail_request_pending {
+            return;
+        }
         self.selected_notice_id = Some(notice_id.clone());
         self.notice_detail = None;
         self.notice_detail_request_pending = true;
@@ -3381,6 +3491,8 @@ impl MatchEvent for App {
             .ui
             .button(id!(notices_open_first_button))
             .clicked(actions);
+        let previous_notice_clicked = self.ui.button(id!(notice_previous_button)).clicked(actions);
+        let next_notice_clicked = self.ui.button(id!(notice_next_button)).clicked(actions);
         let refresh_evaluations_clicked = self
             .ui
             .button(id!(evaluations_refresh_button))
@@ -3409,6 +3521,12 @@ impl MatchEvent for App {
         }
         if open_latest_notice_clicked {
             self.open_latest_notice_detail(cx);
+        }
+        if previous_notice_clicked {
+            self.step_notice_detail(cx, -1);
+        }
+        if next_notice_clicked {
+            self.step_notice_detail(cx, 1);
         }
         if refresh_evaluations_clicked {
             self.manual_refresh_evaluations(cx);
