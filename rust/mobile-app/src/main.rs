@@ -8,8 +8,8 @@ use makepad_widgets::*;
 use std::cell::Cell;
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use suap_domain::{DiaryEntry, Notice, ScheduleEntry, Subject};
 use suap_application::sync::SyncModule;
+use suap_domain::{DiaryEntry, Notice, ScheduleEntry, Subject};
 use suap_integrations::auth::{AuthMethod, AuthPage, AuthRequest, LoginFlow};
 use suap_integrations::notices::parse_notices;
 use suap_integrations::schedule::parse_schedule;
@@ -893,8 +893,14 @@ mod manual_refresh_tests {
     fn permits_first_refresh_and_enforces_sixty_second_cooldown() {
         let start = Instant::now();
         assert!(manual_refresh_is_allowed(None, start));
-        assert!(!manual_refresh_is_allowed(Some(start), start + Duration::from_secs(59)));
-        assert!(manual_refresh_is_allowed(Some(start), start + Duration::from_secs(60)));
+        assert!(!manual_refresh_is_allowed(
+            Some(start),
+            start + Duration::from_secs(59)
+        ));
+        assert!(manual_refresh_is_allowed(
+            Some(start),
+            start + Duration::from_secs(60)
+        ));
     }
 }
 
