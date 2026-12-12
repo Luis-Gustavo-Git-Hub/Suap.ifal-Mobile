@@ -71,7 +71,7 @@ live_design! {
     QuickAction = <Button> {
         width: Fill
         height: 48
-        draw_bg: { color: #xffffff border_radius: 12.0 border_size: 0.0 }
+        draw_bg: { color: #xeaf2f7 border_radius: 12.0 border_size: 0.0 }
         draw_text: {
             color: #x142f4f
             color_focus: #x142f4f
