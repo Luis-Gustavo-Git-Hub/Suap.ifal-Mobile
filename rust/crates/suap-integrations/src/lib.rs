@@ -2,6 +2,7 @@
 
 pub mod auth;
 pub mod bulletin;
+pub mod evaluations;
 pub mod notices;
 pub mod schedule;
 pub mod student_profile;

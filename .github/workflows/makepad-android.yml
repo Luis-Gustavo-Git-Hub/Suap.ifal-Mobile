@@ -94,6 +94,12 @@ jobs:
           path: rust/mobile-app/artifacts/suap_mobile.apk
           if-no-files-found: error
           retention-days: 7
+      - name: Check Makepad crate
+        run: cargo check --locked --manifest-path rust/mobile-app/Cargo.toml --bin suap-mobile
+      - name: Test Makepad app logic
+        run: cargo test --locked --manifest-path rust/mobile-app/Cargo.toml --lib
+      - name: Test Rust domain
+        run: cargo test --locked --workspace
       - name: Enable KVM access for emulator
         run: |
           if [ -e /dev/kvm ]; then
@@ -145,9 +151,3 @@ jobs:
             artifacts/tombstones/
           if-no-files-found: warn
           retention-days: 7
-      - name: Check Makepad crate
-        run: cargo check --locked --manifest-path rust/mobile-app/Cargo.toml --bin suap-mobile
-      - name: Test Makepad app logic
-        run: cargo test --locked --manifest-path rust/mobile-app/Cargo.toml --lib
-      - name: Test Rust domain
-        run: cargo test --locked --workspace

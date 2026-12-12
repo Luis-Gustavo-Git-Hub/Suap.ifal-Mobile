@@ -199,6 +199,16 @@ pub struct Notice {
     pub detail_url: String,
 }
 
+/// Avaliação acadêmica extraída do calendário oficial do SUAP.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct EvaluationEntry {
+    pub id: String,
+    pub subject_name: String,
+    pub title: String,
+    pub date: String,
+    pub time_or_detail: String,
+}
+
 /// Merges a refreshed bulletin with locally stored subject state.
 ///
 /// An empty response is treated as an invalid/unknown refresh and keeps the

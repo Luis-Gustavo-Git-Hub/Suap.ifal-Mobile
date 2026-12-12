@@ -17,7 +17,47 @@ if [ -z "$arm64_library" ]; then
   unzip -Z1 "$apk_path" | grep '^lib/' || true
   exit 1
 fi
-page_size="$(adb shell getconf PAGE_SIZE | tr -d '\r')"
+adb start-server >/dev/null 2>&1 || true
+adb_device_ready=false
+for attempt in $(seq 1 60); do
+  adb_state="$(adb get-state 2>/dev/null || true)"
+  if [ "$adb_state" = "device" ]; then
+    boot_completed="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+    if [ "$boot_completed" = "1" ]; then
+      adb_device_ready=true
+      break
+    fi
+  fi
+  echo "Waiting for Android emulator ADB and boot completion ($attempt/60)."
+  adb start-server >/dev/null 2>&1 || true
+  sleep 2
+done
+if [ "$adb_device_ready" != true ]; then
+  echo "Android emulator did not become ready through ADB."
+  adb devices -l || true
+  exit 1
+fi
+adb_shell_retry() {
+  local attempt output status
+  for attempt in $(seq 1 5); do
+    if output="$(adb shell "$@" 2>&1)"; then
+      printf '%s\n' "$output"
+      return 0
+    else
+      status=$?
+    fi
+    if [[ "$output" != *"Broken pipe"* && "$output" != *"cannot connect to daemon"* && "$output" != *"device offline"* ]]; then
+      printf '%s\n' "$output" >&2
+      return "$status"
+    fi
+    echo "ADB transport failed; restarting the server ($attempt/5)." >&2
+    adb start-server >/dev/null 2>&1 || true
+    sleep 2
+  done
+  echo "ADB shell did not recover after 5 retries." >&2
+  return 1
+}
+page_size="$(adb_shell_retry getconf PAGE_SIZE | tr -d '\r')"
 if [ "$page_size" != "16384" ]; then
   echo "Expected a 16 KB Android emulator, but getconf PAGE_SIZE returned '$page_size'."
   exit 1
@@ -98,6 +138,12 @@ adb_input() {
       return 0
     else
       status=$?
+    fi
+    if [[ "$output" == *"Broken pipe"* || "$output" == *"cannot connect to daemon"* || "$output" == *"device offline"* ]]; then
+      echo "ADB transport failed during input; restarting the server ($attempt/10)." >&2
+      adb start-server >/dev/null 2>&1 || true
+      sleep 2
+      continue
     fi
     if [[ "$output" != *"Can't find service: input"* ]]; then
       printf '%s\n' "$output" >&2

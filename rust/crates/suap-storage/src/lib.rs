@@ -2,7 +2,7 @@
 
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::{error::Error, fmt, path::Path};
-use suap_domain::{merge_subjects, DiaryEntry, Notice, ScheduleEntry, Subject};
+use suap_domain::{merge_subjects, DiaryEntry, EvaluationEntry, Notice, ScheduleEntry, Subject};
 
 const SUBJECT_COLUMNS: &str = "id, name, url, grade1, grade2, grade3, grade4, \
 class_grade1, class_grade2, class_grade3, class_grade4, final_recovery, \
@@ -145,6 +145,16 @@ impl SqliteSubjectStore {
                  date TEXT NOT NULL,
                  is_read INTEGER NOT NULL,
                  detail_url TEXT NOT NULL,
+                 PRIMARY KEY (account_scope, academic_period, id)
+             );
+             CREATE TABLE IF NOT EXISTS rust_evaluation_cache (
+                 account_scope TEXT NOT NULL,
+                 academic_period TEXT NOT NULL,
+                 id TEXT NOT NULL,
+                 subject_name TEXT NOT NULL,
+                 title TEXT NOT NULL,
+                 date TEXT NOT NULL,
+                 time_or_detail TEXT NOT NULL,
                  PRIMARY KEY (account_scope, academic_period, id)
              );
              CREATE TABLE IF NOT EXISTS rust_module_metadata (
@@ -398,6 +408,63 @@ impl SqliteSubjectStore {
             )?;
         }
         update_module_timestamp(&transaction, scope, "notices", synced_at_ms)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn load_evaluations(
+        &self,
+        scope: &CacheScope,
+    ) -> Result<Vec<EvaluationEntry>, StorageError> {
+        let mut statement = self.connection.prepare(
+            "SELECT id, subject_name, title, date, time_or_detail
+             FROM rust_evaluation_cache
+             WHERE account_scope = ?1 AND academic_period = ?2
+             ORDER BY date, subject_name COLLATE NOCASE",
+        )?;
+        let evaluations = statement
+            .query_map(params![scope.account_scope, scope.academic_period], |row| {
+                Ok(EvaluationEntry {
+                    id: row.get(0)?,
+                    subject_name: row.get(1)?,
+                    title: row.get(2)?,
+                    date: row.get(3)?,
+                    time_or_detail: row.get(4)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(evaluations)
+    }
+
+    /// A valid calendar replaces the previous snapshot, including a valid empty calendar.
+    pub fn sync_evaluations(
+        &mut self,
+        scope: &CacheScope,
+        evaluations: &[EvaluationEntry],
+        synced_at_ms: i64,
+    ) -> Result<(), StorageError> {
+        let transaction = self.connection.transaction()?;
+        transaction.execute(
+            "DELETE FROM rust_evaluation_cache WHERE account_scope = ?1 AND academic_period = ?2",
+            params![scope.account_scope, scope.academic_period],
+        )?;
+        for evaluation in evaluations {
+            transaction.execute(
+                "INSERT INTO rust_evaluation_cache (
+                     account_scope, academic_period, id, subject_name, title, date, time_or_detail
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    scope.account_scope,
+                    scope.academic_period,
+                    evaluation.id,
+                    evaluation.subject_name,
+                    evaluation.title,
+                    evaluation.date,
+                    evaluation.time_or_detail
+                ],
+            )?;
+        }
+        update_module_timestamp(&transaction, scope, "evaluations", synced_at_ms)?;
         transaction.commit()?;
         Ok(())
     }

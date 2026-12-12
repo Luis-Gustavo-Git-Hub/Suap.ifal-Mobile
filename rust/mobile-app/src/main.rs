@@ -9,8 +9,9 @@ use std::cell::Cell;
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use suap_application::sync::SyncModule;
-use suap_domain::{DiaryEntry, Notice, ScheduleEntry, Subject};
+use suap_domain::{DiaryEntry, EvaluationEntry, Notice, ScheduleEntry, Subject};
 use suap_integrations::auth::{AuthMethod, AuthPage, AuthRequest, LoginFlow};
+use suap_integrations::evaluations::parse_evaluations;
 use suap_integrations::notices::parse_notices;
 use suap_integrations::schedule::parse_schedule;
 use suap_integrations::student_profile::StudentProfile;
@@ -455,6 +456,13 @@ live_design! {
                             }
                         }
                         notices_demo_footer = <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x718096 text_style: { font_size: 10 } } }
+                        <Label> { text: "Avaliações" draw_text: { color: #x142f4f text_style: { font_size: 16 } } }
+                        <SurfaceCard> {
+                            evaluations_live_content = <Label> {
+                                text: "Nenhuma avaliação encontrada no calendário do SUAP."
+                                draw_text: { color: #x142f4f text_style: { font_size: 12 } }
+                            }
+                        }
                     }
 
                     profile_page = <ScrollYView> {
@@ -772,6 +780,7 @@ const SUAP_PROFILE_REQUEST_ID: u64 = 0x5355_4150_0007;
 const SUAP_SCHEDULE_REQUEST_ID: u64 = 0x5355_4150_0008;
 const SUAP_NOTICES_REQUEST_ID: u64 = 0x5355_4150_0009;
 const SUAP_STORAGE_PATH_REQUEST_ID: u64 = 0x5355_4150_000a;
+const SUAP_EVALUATIONS_REQUEST_ID: u64 = 0x5355_4150_000b;
 const SUAP_ORIGIN: &str = "https://suap.ifal.edu.br";
 
 enum CacheCommand {
@@ -781,6 +790,8 @@ enum CacheCommand {
     SaveSchedule(CacheScope, Vec<ScheduleEntry>, Vec<DiaryEntry>, i64),
     LoadNotices(CacheScope),
     SaveNotices(CacheScope, Vec<Notice>, i64),
+    LoadEvaluations(CacheScope),
+    SaveEvaluations(CacheScope, Vec<EvaluationEntry>, i64),
 }
 
 enum CacheEvent {
@@ -799,6 +810,11 @@ enum CacheEvent {
     NoticesLoaded {
         scope: CacheScope,
         notices: Vec<Notice>,
+        has_cache: bool,
+    },
+    EvaluationsLoaded {
+        scope: CacheScope,
+        evaluations: Vec<EvaluationEntry>,
         has_cache: bool,
     },
     Saved {
@@ -864,6 +880,22 @@ fn start_cache_worker(path: String, events: ToUISender<CacheEvent>) -> Sender<Ca
                 CacheCommand::SaveNotices(scope, notices, at_ms) => CacheEvent::Saved {
                     module: "notices",
                     success: store.sync_notices(&scope, &notices, at_ms).is_ok(),
+                },
+                CacheCommand::LoadEvaluations(scope) => {
+                    let has_cache = store
+                        .last_module_synced_at_ms(&scope, "evaluations")
+                        .ok()
+                        .flatten()
+                        .is_some();
+                    CacheEvent::EvaluationsLoaded {
+                        evaluations: store.load_evaluations(&scope).unwrap_or_default(),
+                        scope,
+                        has_cache,
+                    }
+                }
+                CacheCommand::SaveEvaluations(scope, evaluations, at_ms) => CacheEvent::Saved {
+                    module: "evaluations",
+                    success: store.sync_evaluations(&scope, &evaluations, at_ms).is_ok(),
                 },
             };
             let _ = events.send(event);
@@ -947,14 +979,35 @@ fn notices_content(notices: &[Notice]) -> String {
         .join("\n\n")
 }
 
+fn evaluations_content(evaluations: &[EvaluationEntry]) -> String {
+    if evaluations.is_empty() {
+        return "Nenhuma avaliação encontrada no calendário do SUAP.".to_owned();
+    }
+    evaluations
+        .iter()
+        .map(|evaluation| {
+            let detail = if evaluation.time_or_detail.is_empty() {
+                String::new()
+            } else {
+                format!("\n{}", evaluation.time_or_detail)
+            };
+            format!(
+                "{}  ·  {}\n{}{}",
+                evaluation.date, evaluation.subject_name, evaluation.title, detail
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
 fn scoped_request_id(base: u64, generation: u64) -> LiveId {
     LiveId(base.wrapping_add(generation.wrapping_mul(1 << 16)))
 }
 
 #[cfg(test)]
 mod mobile_content_tests {
-    use super::{notices_content, schedule_content, scoped_request_id};
-    use suap_domain::{DiaryEntry, Notice, ScheduleEntry};
+    use super::{evaluations_content, notices_content, schedule_content, scoped_request_id};
+    use suap_domain::{DiaryEntry, EvaluationEntry, Notice, ScheduleEntry};
 
     #[test]
     fn schedule_shows_empty_state_instead_of_sample_data() {
@@ -1004,6 +1057,23 @@ mod mobile_content_tests {
     fn account_generation_makes_stale_network_responses_distinguishable() {
         assert_ne!(scoped_request_id(0x10001, 1), scoped_request_id(0x10001, 2));
         assert_ne!(scoped_request_id(0x10001, 1), scoped_request_id(0x10002, 1));
+    }
+
+    #[test]
+    fn evaluation_content_has_explicit_empty_and_populated_states() {
+        assert_eq!(
+            evaluations_content(&[]),
+            "Nenhuma avaliação encontrada no calendário do SUAP."
+        );
+        let exam = EvaluationEntry {
+            subject_name: "Matemática I".into(),
+            title: "Prova final".into(),
+            date: "15/12/2026".into(),
+            ..EvaluationEntry::default()
+        };
+        let rendered = evaluations_content(&[exam]);
+        assert!(rendered.contains("15/12/2026  ·  Matemática I"));
+        assert!(rendered.contains("Prova final"));
     }
 }
 
@@ -1113,9 +1183,15 @@ pub struct App {
     #[rust]
     notices: Vec<Notice>,
     #[rust]
+    evaluations: Vec<EvaluationEntry>,
+    #[rust]
     schedule_request_pending: bool,
     #[rust]
     notices_request_pending: bool,
+    #[rust]
+    evaluations_request_pending: bool,
+    #[rust]
+    academic_sync_pending: bool,
     #[rust]
     last_manual_refresh: Option<Instant>,
     #[rust]
@@ -1294,8 +1370,21 @@ impl App {
         if let Some(sender) = &self.cache_sender {
             let _ = sender.send(CacheCommand::LoadSubjects(scope.clone()));
             let _ = sender.send(CacheCommand::LoadSchedule(scope.clone()));
-            let _ = sender.send(CacheCommand::LoadNotices(scope));
+            let _ = sender.send(CacheCommand::LoadNotices(scope.clone()));
+            let _ = sender.send(CacheCommand::LoadEvaluations(scope));
         }
+    }
+
+    /// Fence responses from an earlier authentication attempt, even for the same account.
+    fn advance_session_generation(&mut self) {
+        self.account_generation = self.account_generation.wrapping_add(1);
+        self.login_flow = None;
+        self.profile_request_pending = false;
+        self.bulletin_request_pending = false;
+        self.schedule_request_pending = false;
+        self.notices_request_pending = false;
+        self.evaluations_request_pending = false;
+        self.academic_sync_pending = false;
     }
 
     fn set_cache_scope_for_registration(&mut self, cx: &mut Cx, registration: &str) {
@@ -1304,21 +1393,18 @@ impl App {
         };
         self.demo_mode = false;
         if self.cache_scope.as_ref() != Some(&scope) {
-            self.account_generation = self.account_generation.wrapping_add(1);
+            self.advance_session_generation();
             self.profile_authenticated = false;
             self.profile_session_confirmed = false;
-            self.login_flow = None;
             self.student_profile = None;
             self.schedule_entries.clear();
             self.schedule_diaries.clear();
             self.notices.clear();
-            self.profile_request_pending = false;
-            self.bulletin_request_pending = false;
-            self.schedule_request_pending = false;
-            self.notices_request_pending = false;
+            self.evaluations.clear();
             self.apply_subjects(cx, &[]);
             self.render_schedule(cx);
             self.render_notices(cx);
+            self.render_evaluations(cx);
             self.ui.widget(id!(home_demo_badge)).set_visible(cx, false);
             self.ui
                 .widget(id!(bulletin_demo_badge))
@@ -1364,6 +1450,16 @@ impl App {
         }
     }
 
+    fn save_evaluations_to_cache(&self) {
+        if let (Some(sender), Some(scope)) = (&self.cache_sender, &self.cache_scope) {
+            let _ = sender.send(CacheCommand::SaveEvaluations(
+                scope.clone(),
+                self.evaluations.clone(),
+                now_unix_ms(),
+            ));
+        }
+    }
+
     fn render_schedule(&mut self, cx: &mut Cx) {
         let content = schedule_content(&self.schedule_entries, &self.schedule_diaries);
         self.ui
@@ -1398,6 +1494,13 @@ impl App {
         self.ui
             .widget(id!(notices_demo_footer))
             .set_visible(cx, self.demo_mode);
+    }
+
+    fn render_evaluations(&mut self, cx: &mut Cx) {
+        let content = evaluations_content(&self.evaluations);
+        self.ui
+            .widget(id!(evaluations_live_content))
+            .set_text(cx, &content);
     }
 
     fn handle_cache_event(&mut self, cx: &mut Cx, event: CacheEvent) {
@@ -1488,13 +1591,27 @@ impl App {
                     self.render_notices(cx);
                 }
             }
+            CacheEvent::EvaluationsLoaded {
+                scope,
+                evaluations,
+                has_cache,
+            } if self.cache_scope.as_ref() == Some(&scope) => {
+                if has_cache {
+                    self.evaluations = evaluations;
+                    self.render_evaluations(cx);
+                } else if scope != demo_cache_scope() {
+                    self.evaluations.clear();
+                    self.render_evaluations(cx);
+                }
+            }
             CacheEvent::Saved { module, success } if success && module == "bulletin" => {
                 self.set_profile_status(cx, "Boletim salvo para consulta offline.");
             }
             CacheEvent::Saved { .. }
             | CacheEvent::SubjectsLoaded { .. }
             | CacheEvent::ScheduleLoaded { .. }
-            | CacheEvent::NoticesLoaded { .. } => {}
+            | CacheEvent::NoticesLoaded { .. }
+            | CacheEvent::EvaluationsLoaded { .. } => {}
         }
     }
 
@@ -1559,6 +1676,7 @@ impl App {
         }
         self.login_username = username.trim().to_owned();
         self.set_cache_scope_for_registration(cx, &self.login_username.clone());
+        self.advance_session_generation();
         self.login_password.clear();
         self.profile_session_confirmed = false;
         match LoginFlow::begin(self.login_username.clone(), password) {
@@ -1715,6 +1833,9 @@ impl App {
                 self.credentials_saved = true;
                 self.login_username = self.login_username.trim().to_owned();
                 self.set_cache_scope_for_registration(cx, &self.login_username.clone());
+                self.advance_session_generation();
+                self.profile_authenticated = false;
+                self.profile_session_confirmed = false;
                 self.login_password.clear();
                 self.ui
                     .text_input(id!(profile_password_input))
@@ -1842,6 +1963,7 @@ impl App {
     }
 
     fn open_official_login(&mut self, cx: &mut Cx) {
+        self.advance_session_generation();
         self.profile_authenticated = false;
         self.profile_session_confirmed = false;
         let request = HttpRequest::new("suap-native://open-login".to_owned(), HttpMethod::GET);
@@ -1916,10 +2038,46 @@ impl App {
         );
     }
 
+    fn request_evaluations(&mut self, cx: &mut Cx) {
+        if !self.profile_session_confirmed || self.evaluations_request_pending {
+            return;
+        }
+        self.evaluations_request_pending = true;
+        let mut request = HttpRequest::new(
+            format!("{SUAP_ORIGIN}/edu/calendario_avaliacao/"),
+            HttpMethod::GET,
+        );
+        request.set_header("X-SUAP-Request".to_owned(), "1".to_owned());
+        request.set_header(
+            "User-Agent".to_owned(),
+            "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36".to_owned(),
+        );
+        cx.http_request(
+            scoped_request_id(SUAP_EVALUATIONS_REQUEST_ID, self.account_generation),
+            request,
+        );
+    }
+
+    fn advance_academic_sync(&mut self, cx: &mut Cx) {
+        if !self.academic_sync_pending
+            || self.schedule_request_pending
+            || self.notices_request_pending
+            || self.evaluations_request_pending
+        {
+            return;
+        }
+        if self.profile_authenticated && self.profile_session_confirmed {
+            self.request_evaluations(cx);
+        } else {
+            self.academic_sync_pending = false;
+        }
+    }
+
     fn request_academic_modules(&mut self, cx: &mut Cx) {
         if !self.profile_authenticated || !self.profile_session_confirmed {
             return;
         }
+        self.academic_sync_pending = true;
         self.request_schedule(cx);
         self.request_notices(cx);
     }
@@ -2009,6 +2167,43 @@ impl App {
         }
     }
 
+    fn handle_evaluations_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
+        self.evaluations_request_pending = false;
+        self.academic_sync_pending = false;
+        if !(200..300).contains(&response.status_code) {
+            self.set_profile_status(
+                cx,
+                "Calendário de avaliações indisponível. O último cache foi mantido.",
+            );
+            return;
+        }
+        let final_url = suap_response_url(response, "/");
+        if !suap_integrations::auth::is_official_suap_url(&final_url)
+            || final_url.contains("/accounts/login")
+        {
+            self.profile_authenticated = false;
+            self.profile_session_confirmed = false;
+            self.set_profile_status(
+                cx,
+                "Sua sessão expirou. As avaliações salvas continuam disponíveis.",
+            );
+            return;
+        }
+        let html = response.get_string_body().unwrap_or_default();
+        match parse_evaluations(&html) {
+            Ok(evaluations) => {
+                self.evaluations = evaluations;
+                self.render_evaluations(cx);
+                self.save_evaluations_to_cache();
+                self.set_profile_status(cx, "Calendário de avaliações atualizado do SUAP.");
+            }
+            Err(_) => self.set_profile_status(
+                cx,
+                "O formato do calendário mudou. O último cache foi mantido.",
+            ),
+        }
+    }
+
     fn handle_network_response(&mut self, cx: &mut Cx, item: &NetworkResponseItem) {
         let request_id = item.request_id;
         match &item.response {
@@ -2024,6 +2219,8 @@ impl App {
                     self.handle_schedule_response(cx, response);
                 } else if self.is_current_suap_request(request_id, SUAP_NOTICES_REQUEST_ID) {
                     self.handle_notices_response(cx, response);
+                } else if self.is_current_suap_request(request_id, SUAP_EVALUATIONS_REQUEST_ID) {
+                    self.handle_evaluations_response(cx, response);
                 } else if self.is_current_suap_request(request_id, SUAP_PROFILE_REQUEST_ID) {
                     self.handle_profile_response(cx, response);
                 } else if request_id == LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID)
@@ -2056,6 +2253,13 @@ impl App {
                     if self.profile_authenticated && self.student_profile.is_some() {
                         self.request_bulletin(cx);
                     }
+                } else if self.is_current_suap_request(request_id, SUAP_SCHEDULE_REQUEST_ID)
+                    || self.is_current_suap_request(request_id, SUAP_NOTICES_REQUEST_ID)
+                {
+                    self.advance_academic_sync(cx);
+                } else if self.is_current_suap_request(request_id, SUAP_EVALUATIONS_REQUEST_ID) {
+                    self.evaluations_request_pending = false;
+                    self.academic_sync_pending = false;
                 }
             }
             NetworkResponse::HttpRequestError(_) => {
@@ -2092,6 +2296,13 @@ impl App {
                         cx,
                         "Não foi possível atualizar os avisos. O cache foi mantido.",
                     );
+                } else if self.is_current_suap_request(request_id, SUAP_EVALUATIONS_REQUEST_ID) {
+                    self.evaluations_request_pending = false;
+                    self.academic_sync_pending = false;
+                    self.set_profile_status(
+                        cx,
+                        "Não foi possível atualizar as avaliações. O cache foi mantido.",
+                    );
                 } else if request_id == LiveId(SUAP_STORAGE_PATH_REQUEST_ID) {
                     // The app remains usable with its in-memory demonstration if local storage is unavailable.
                 } else if self.is_current_suap_request(request_id, SUAP_WEBVIEW_REQUEST_ID) {
@@ -2108,6 +2319,10 @@ impl App {
                     if self.profile_authenticated && self.student_profile.is_some() {
                         self.request_bulletin(cx);
                     }
+                } else if self.is_current_suap_request(request_id, SUAP_SCHEDULE_REQUEST_ID)
+                    || self.is_current_suap_request(request_id, SUAP_NOTICES_REQUEST_ID)
+                {
+                    self.advance_academic_sync(cx);
                 }
             }
             _ => {}

@@ -1,5 +1,5 @@
 use std::sync::atomic::{AtomicU64, Ordering};
-use suap_domain::{DiaryEntry, Notice, ScheduleEntry, Subject};
+use suap_domain::{DiaryEntry, EvaluationEntry, Notice, ScheduleEntry, Subject};
 use suap_storage::{CacheScope, SqliteSubjectStore, StorageError};
 
 fn subject(id: &str, name: &str) -> Subject {
@@ -216,4 +216,55 @@ fn notice_cache_accepts_a_valid_empty_inbox_and_keeps_accounts_separate() {
             .unwrap(),
         None
     );
+}
+
+#[test]
+fn evaluation_cache_survives_reopen_and_accepts_a_valid_empty_calendar() {
+    static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "suap-evaluations-{}-{}.sqlite",
+        std::process::id(),
+        NEXT_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let scope = CacheScope::new("account-a", "active").unwrap();
+    {
+        let mut store = SqliteSubjectStore::open(&path).unwrap();
+        store
+            .sync_evaluations(
+                &scope,
+                &[EvaluationEntry {
+                    id: "exam-1".into(),
+                    subject_name: "Matemática I".into(),
+                    title: "Prova final".into(),
+                    date: "15/12/2026".into(),
+                    time_or_detail: "08:00 · Sala 2".into(),
+                }],
+                100,
+            )
+            .unwrap();
+    }
+    {
+        let store = SqliteSubjectStore::open(&path).unwrap();
+        assert_eq!(
+            store.load_evaluations(&scope).unwrap()[0].title,
+            "Prova final"
+        );
+        assert_eq!(
+            store
+                .last_module_synced_at_ms(&scope, "evaluations")
+                .unwrap(),
+            Some(100)
+        );
+    }
+    let mut store = SqliteSubjectStore::open(&path).unwrap();
+    store.sync_evaluations(&scope, &[], 200).unwrap();
+    assert!(store.load_evaluations(&scope).unwrap().is_empty());
+    assert_eq!(
+        store
+            .last_module_synced_at_ms(&scope, "evaluations")
+            .unwrap(),
+        Some(200)
+    );
+    drop(store);
+    std::fs::remove_file(path).unwrap();
 }
