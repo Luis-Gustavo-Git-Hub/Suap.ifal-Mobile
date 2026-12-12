@@ -35,9 +35,8 @@ impl Error for SigaaMealParseError {}
 /// valid empty results, so they cannot erase a previously loaded list.
 pub fn parse_meal_options(html: &str) -> Result<Vec<MealOption>, SigaaMealParseError> {
     let document = Html::parse_document(html);
-    let login_selector = selector(
-        "input[name='user.login'], input[name='user.senha'], input[type='password']",
-    );
+    let login_selector =
+        selector("input[name='user.login'], input[name='user.senha'], input[type='password']");
     if document.select(&login_selector).next().is_some() {
         return Err(SigaaMealParseError::LoginRequired);
     }
@@ -75,12 +74,12 @@ pub fn parse_meal_options(html: &str) -> Result<Vec<MealOption>, SigaaMealParseE
             let name = value.attr("name").unwrap_or_default().trim();
             if id.is_empty()
                 || name.is_empty()
-                || !id.bytes().all(|byte| {
-                    byte.is_ascii_alphanumeric() || b"_:-.".contains(&byte)
-                })
-                || !name.bytes().all(|byte| {
-                    byte.is_ascii_alphanumeric() || b"_:-.".contains(&byte)
-                })
+                || !id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"_:-.".contains(&byte))
+                || !name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"_:-.".contains(&byte))
                 || !seen_ids.insert(id.to_owned())
             {
                 return Err(SigaaMealParseError::InvalidMealOption);
@@ -130,7 +129,7 @@ pub fn meal_confirmation_succeeded(html: &str) -> bool {
         .unwrap_or_default();
     let text = body_text.to_lowercase();
     text.contains("comparecimento")
-        && ["sucesso", "confirmad", "registrad", "salv" ]
+        && ["sucesso", "confirmad", "registrad", "salv"]
             .iter()
             .any(|marker| text.contains(marker))
 }
@@ -313,7 +312,9 @@ mod tests {
     #[test]
     fn rejects_login_and_unrelated_pages_instead_of_clearing_options() {
         assert_eq!(
-            parse_meal_options("<form><input name='user.login'><input type='password' name='user.senha'></form>"),
+            parse_meal_options(
+                "<form><input name='user.login'><input type='password' name='user.senha'></form>"
+            ),
             Err(SigaaMealParseError::LoginRequired)
         );
         assert_eq!(
