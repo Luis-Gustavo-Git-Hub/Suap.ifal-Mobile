@@ -195,6 +195,51 @@ def find_profile_credential_controls(path):
     return find_profile_credential_controls_from_pixels(*read_png(path))
 
 
+def find_profile_official_login_button_from_pixels(width, height, channels, pixels):
+    x_start = width // 20
+    x_end = width * 19 // 20
+    first_y = height // 10
+    last_y = height * 85 // 100
+    row_counts = {}
+    for y in range(first_y, last_y):
+        count = 0
+        for x in range(x_start, x_end):
+            index = (y * width + x) * channels
+            if all(
+                abs(pixels[index + channel] - color) <= 3
+                for channel, color in enumerate((234, 242, 247))
+            ):
+                count += 1
+        row_counts[y] = count
+
+    active = [y for y, count in row_counts.items() if count >= width * 0.45]
+    if not active:
+        raise ValueError("the official SUAP action was not found in the Profile screenshot")
+    groups = []
+    start = previous = active[0]
+    for y in active[1:]:
+        if y - previous > 3:
+            groups.append((start, previous, max(row_counts[row] for row in range(start, previous + 1))))
+            start = y
+        previous = y
+    groups.append((start, previous, max(row_counts[row] for row in range(start, previous + 1))))
+    minimum_height = max(4, int(height * 0.01))
+    maximum_height = max(minimum_height, int(height * 0.10))
+    buttons = [
+        group
+        for group in groups
+        if minimum_height <= group[1] - group[0] + 1 <= maximum_height
+    ]
+    if not buttons:
+        raise ValueError("the official SUAP action band was not found in the Profile screenshot")
+    button = max(buttons, key=lambda group: (group[1] - group[0] + 1) * group[2])
+    return width // 2, (button[0] + button[1]) // 2
+
+
+def find_profile_official_login_button(path):
+    return find_profile_official_login_button_from_pixels(*read_png(path))
+
+
 def check_profile_credentials_saved(before_path, after_path):
     before = read_png(before_path)
     after = read_png(after_path)
@@ -299,6 +344,9 @@ def main(paths):
         return
     if len(paths) == 2 and paths[0] == "--find-profile-credential-controls":
         print(" ".join(str(value) for value in find_profile_credential_controls(paths[1])))
+        return
+    if len(paths) == 2 and paths[0] == "--find-profile-official-login":
+        print(" ".join(str(value) for value in find_profile_official_login_button(paths[1])))
         return
     if len(paths) == 3 and paths[0] == "--check-profile-credentials-saved":
         check_profile_credentials_saved(paths[1], paths[2])
