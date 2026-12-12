@@ -450,6 +450,9 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   adb_input tap "$close_x" "$close_y"
   sleep 1
   assert_app_foreground "after closing SIGAA login WebView" || exit 1
+  adb_input keyevent 4
+  sleep 1
+  assert_app_foreground "after dismissing the Profile keyboard following SIGAA login" || exit 1
 
   # Save synthetic SIGAA credentials locally and verify the UI changes without
   # submitting them to the official portal. This exercises the SIGAA-specific

@@ -425,6 +425,14 @@ class AndroidAdapterPatchTests(unittest.TestCase):
             'assert_app_foreground "after dismissing the Profile keyboard"',
             smoke[dismiss_keyboard:sigaa_controls],
         )
+        close_sigaa_webview = smoke.index('after closing SIGAA login WebView')
+        dismiss_second_keyboard = smoke.index('adb_input keyevent 4', close_sigaa_webview)
+        sigaa_credentials = smoke.index('Save synthetic SIGAA credentials', dismiss_second_keyboard)
+        self.assertLess(dismiss_second_keyboard, sigaa_credentials)
+        self.assertIn(
+            'assert_app_foreground "after dismissing the Profile keyboard following SIGAA login"',
+            smoke[dismiss_second_keyboard:sigaa_credentials],
+        )
 
 
 if __name__ == "__main__":
