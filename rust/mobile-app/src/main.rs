@@ -1398,7 +1398,11 @@ fn step_material_index(current: usize, length: usize, direction: i8) -> usize {
     }
     let current = current.min(length - 1);
     if direction < 0 {
-        if current == 0 { length - 1 } else { current - 1 }
+        if current == 0 {
+            length - 1
+        } else {
+            current - 1
+        }
     } else {
         (current + 1) % length
     }
@@ -1416,7 +1420,11 @@ fn suap_document_download_payload(url: &str, title: &str) -> Option<Vec<u8>> {
         return None;
     }
     let name = title.trim();
-    let name = if name.is_empty() { "arquivo-suap" } else { name };
+    let name = if name.is_empty() {
+        "arquivo-suap"
+    } else {
+        name
+    };
     if name.len() > 240 {
         return None;
     }
@@ -1781,10 +1789,10 @@ mod mobile_content_tests {
         academic_events_content, bulletin_statistics_content, bulletin_statistics_details_content,
         calendar_agenda_content, evaluations_content, is_valid_teacher_email,
         latest_openable_notice, notice_detail_content, notices_content, remaining_subjects_content,
-        schedule_content, scoped_request_id, step_openable_notice, subject_classes_content,
-        subject_classes_request_url, subject_materials_content, subject_materials_request_url,
-        step_material_index, suap_document_download_payload,
-        teacher_contacts_content, toggle_subject_favorite, utc_year_from_days, BulletinMetrics,
+        schedule_content, scoped_request_id, step_material_index, step_openable_notice,
+        suap_document_download_payload, subject_classes_content, subject_classes_request_url,
+        subject_materials_content, subject_materials_request_url, teacher_contacts_content,
+        toggle_subject_favorite, utc_year_from_days, BulletinMetrics,
     };
     use suap_domain::{
         AcademicEvent, DiaryEntry, EvaluationEntry, Notice, NoticeAttachment, NoticeDetail,
@@ -1867,11 +1875,14 @@ mod mobile_content_tests {
             subject_materials_content(&[], 0),
             "Nenhum material salvo para esta disciplina."
         );
-        let rendered = subject_materials_content(&[SubjectMaterial {
-            title: "Apostila".into(),
-            url: "https://suap.ifal.edu.br/media/apostila.pdf".into(),
-            date: "10/12/2026".into(),
-        }], 0);
+        let rendered = subject_materials_content(
+            &[SubjectMaterial {
+                title: "Apostila".into(),
+                url: "https://suap.ifal.edu.br/media/apostila.pdf".into(),
+                date: "10/12/2026".into(),
+            }],
+            0,
+        );
         assert!(rendered.contains("Apostila\n10/12/2026"));
         assert!(rendered.contains("https://suap.ifal.edu.br/media/apostila.pdf"));
     }
@@ -1882,16 +1893,34 @@ mod mobile_content_tests {
         assert_eq!(step_material_index(2, 3, 1), 0);
         assert_eq!(step_material_index(0, 0, 1), 0);
         assert_eq!(
-            suap_document_download_payload(
-                "https://suap.ifal.edu.br/media/aula.pdf",
-                "Aula 1.pdf"
-            ),
+            suap_document_download_payload("https://suap.ifal.edu.br/media/aula.pdf", "Aula 1.pdf"),
             Some(b"https://suap.ifal.edu.br/media/aula.pdf\0Aula 1.pdf".to_vec())
         );
-        assert!(suap_document_download_payload("http://suap.ifal.edu.br/aula.pdf", "aula.pdf").is_none());
-        assert!(suap_document_download_payload("https://suap.ifal.edu.br.evil.test/aula.pdf", "aula.pdf").is_none());
-        assert!(suap_document_download_payload("https://suap.ifal.edu.br/accounts/login/", "aula.pdf").is_none());
-        assert!(suap_document_download_payload("https://suap.ifal.edu.br/aula.pdf\nX-Header: 1", "aula.pdf").is_none());
+        assert!(
+            suap_document_download_payload("http://suap.ifal.edu.br/aula.pdf", "aula.pdf")
+                .is_none()
+        );
+        assert!(
+            suap_document_download_payload(
+                "https://suap.ifal.edu.br.evil.test/aula.pdf",
+                "aula.pdf"
+            )
+            .is_none()
+        );
+        assert!(
+            suap_document_download_payload(
+                "https://suap.ifal.edu.br/accounts/login/",
+                "aula.pdf"
+            )
+            .is_none()
+        );
+        assert!(
+            suap_document_download_payload(
+                "https://suap.ifal.edu.br/aula.pdf\nX-Header: 1",
+                "aula.pdf"
+            )
+            .is_none()
+        );
     }
 
     #[test]
@@ -2724,15 +2753,10 @@ impl App {
         self.ui
             .widget(id!(subject_materials_title))
             .set_text(cx, &title);
-        self.ui
-            .widget(id!(subject_materials_content))
-            .set_text(
-                cx,
-                &subject_materials_content(
-                    &self.subject_materials,
-                    self.selected_material_index,
-                ),
-            );
+        self.ui.widget(id!(subject_materials_content)).set_text(
+            cx,
+            &subject_materials_content(&self.subject_materials, self.selected_material_index),
+        );
         self.ui
             .widget(id!(subject_classes_content))
             .set_text(cx, &subject_classes_content(&self.subject_classes));
@@ -2768,24 +2792,21 @@ impl App {
             return;
         }
         if !self.profile_authenticated || !self.profile_session_confirmed {
-            self.ui.widget(id!(subject_materials_status)).set_text(
-                cx,
-                "Conecte ao SUAP no Perfil para baixar este material.",
-            );
+            self.ui
+                .widget(id!(subject_materials_status))
+                .set_text(cx, "Conecte ao SUAP no Perfil para baixar este material.");
             return;
         }
         let Some(material) = self.subject_materials.get(self.selected_material_index) else {
-            self.ui.widget(id!(subject_materials_status)).set_text(
-                cx,
-                "Não há material selecionado para baixar.",
-            );
+            self.ui
+                .widget(id!(subject_materials_status))
+                .set_text(cx, "Não há material selecionado para baixar.");
             return;
         };
         let Some(payload) = suap_document_download_payload(&material.url, &material.title) else {
-            self.ui.widget(id!(subject_materials_status)).set_text(
-                cx,
-                "O link do arquivo não pertence a uma rota SUAP válida.",
-            );
+            self.ui
+                .widget(id!(subject_materials_status))
+                .set_text(cx, "O link do arquivo não pertence a uma rota SUAP válida.");
             return;
         };
         let mut request = HttpRequest::new(
@@ -2794,8 +2815,7 @@ impl App {
         );
         request.set_body(payload);
         self.subject_download_request_pending = true;
-        self.subject_download_request_serial =
-            self.subject_download_request_serial.wrapping_add(1);
+        self.subject_download_request_serial = self.subject_download_request_serial.wrapping_add(1);
         let request_id = scoped_request_id(
             SUAP_DOCUMENT_DOWNLOAD_REQUEST_ID,
             self.account_generation
@@ -4446,10 +4466,9 @@ impl App {
                     );
                 } else if request_id == LiveId(self.subject_download_request_id) {
                     self.subject_download_request_pending = false;
-                    self.ui.widget(id!(subject_materials_status)).set_text(
-                        cx,
-                        "Falha de conexão. Tente baixar o material novamente.",
-                    );
+                    self.ui
+                        .widget(id!(subject_materials_status))
+                        .set_text(cx, "Falha de conexão. Tente baixar o material novamente.");
                 } else if request_id == LiveId(self.subject_materials_request_id) {
                     self.subject_materials_request_pending = false;
                     self.ui
