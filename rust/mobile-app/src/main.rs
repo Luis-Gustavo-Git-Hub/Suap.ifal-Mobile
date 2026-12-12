@@ -456,7 +456,14 @@ live_design! {
                             }
                         }
                         notices_demo_footer = <Label> { text: "Dados demonstrativos para validar a interface." draw_text: { color: #x718096 text_style: { font_size: 10 } } }
-                        <Label> { text: "Avaliações" draw_text: { color: #x142f4f text_style: { font_size: 16 } } }
+                        <View> {
+                            width: Fill
+                            height: Fit
+                            flow: Right
+                            align: { y: 0.5 }
+                            <Label> { text: "Avaliações" draw_text: { color: #x142f4f text_style: { font_size: 16 } } }
+                            evaluations_refresh_button = <QuickAction> { text: "Atualizar" width: 88 height: 40 }
+                        }
                         <SurfaceCard> {
                             evaluations_live_content = <Label> {
                                 text: "Nenhuma avaliação encontrada no calendário do SUAP."
@@ -2039,7 +2046,10 @@ impl App {
     }
 
     fn request_evaluations(&mut self, cx: &mut Cx) {
-        if !self.profile_session_confirmed || self.evaluations_request_pending {
+        if !self.profile_authenticated
+            || !self.profile_session_confirmed
+            || self.evaluations_request_pending
+        {
             return;
         }
         self.evaluations_request_pending = true;
@@ -2098,6 +2108,24 @@ impl App {
             _ => self.request_bulletin(cx),
         }
         self.set_profile_status(cx, "Atualizando dados do SUAP…");
+    }
+
+    fn manual_refresh_evaluations(&mut self, cx: &mut Cx) {
+        if !self.profile_authenticated || !self.profile_session_confirmed {
+            self.set_profile_status(cx, "Conecte ao SUAP no Perfil antes de atualizar.");
+            return;
+        }
+        if self.evaluations_request_pending {
+            self.set_profile_status(cx, "O calendário já está sendo atualizado.");
+            return;
+        }
+        if !manual_refresh_is_allowed(self.last_manual_refresh, Instant::now()) {
+            self.set_profile_status(cx, "Aguarde um minuto antes de atualizar novamente.");
+            return;
+        }
+        self.last_manual_refresh = Some(Instant::now());
+        self.request_evaluations(cx);
+        self.set_profile_status(cx, "Atualizando o calendário de avaliações…");
     }
 
     fn handle_schedule_response(&mut self, cx: &mut Cx, response: &HttpResponse) {
@@ -2522,11 +2550,18 @@ impl MatchEvent for App {
             .button(id!(schedule_refresh_button))
             .clicked(actions);
         let refresh_notices_clicked = self.ui.button(id!(notices_refresh_button)).clicked(actions);
+        let refresh_evaluations_clicked = self
+            .ui
+            .button(id!(evaluations_refresh_button))
+            .clicked(actions);
         if refresh_schedule_clicked {
             self.manual_refresh(cx, Some(SyncModule::Schedule));
         }
         if refresh_notices_clicked {
             self.manual_refresh(cx, Some(SyncModule::Notices));
+        }
+        if refresh_evaluations_clicked {
+            self.manual_refresh_evaluations(cx);
         }
         if let Some(username) = self
             .ui
@@ -2689,10 +2724,11 @@ mod profile_login_trigger_tests {
     #[test]
     fn triggers_at_most_once_during_a_profile_visit() {
         let mut trigger = ProfileLoginTrigger::default();
+        assert!(!trigger.on_scroll(true, 23.0, true));
         assert!(trigger.on_scroll(true, 1.0, true));
         assert!(!trigger.on_scroll(true, 40.0, true));
         trigger.begin_profile_visit();
-        assert!(trigger.on_scroll(true, 1.0, true));
+        assert!(trigger.on_scroll(true, 24.0, true));
     }
 
     #[test]
