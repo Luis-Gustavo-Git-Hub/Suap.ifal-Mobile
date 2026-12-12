@@ -1164,7 +1164,7 @@ mod mobile_content_tests {
         academic_events_content, evaluations_content, notices_content, remaining_subjects_content,
         schedule_content, scoped_request_id, toggle_subject_favorite, utc_year_from_days,
     };
-    use suap_domain::{AcademicEvent, DiaryEntry, EvaluationEntry, Notice, ScheduleEntry};
+    use suap_domain::{AcademicEvent, DiaryEntry, EvaluationEntry, Notice, ScheduleEntry, Subject};
 
     #[test]
     fn schedule_shows_empty_state_instead_of_sample_data() {
