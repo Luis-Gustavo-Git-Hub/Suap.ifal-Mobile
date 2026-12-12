@@ -444,6 +444,48 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   sleep 1
   assert_app_foreground "after closing SIGAA login WebView" || exit 1
 
+  # Save synthetic SIGAA credentials locally and verify the UI changes without
+  # submitting them to the official portal. This exercises the SIGAA-specific
+  # Keystore alias and vault, independently from the SUAP test below.
+  sigaa_credentials_found=false
+  sigaa_credentials_error=""
+  for attempt in $(seq 1 5); do
+    capture_screen "$sigaa_profile_screen"
+    if sigaa_credential_controls="$(python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+      --find-profile-sigaa-credential-controls "$sigaa_profile_screen" 2>&1)"; then
+      sigaa_credentials_found=true
+      break
+    fi
+    sigaa_credentials_error="$sigaa_credential_controls"
+    if [ "$attempt" -lt 5 ]; then
+      adb_input swipe "$scroll_x" "$scroll_start_y" "$scroll_x" "$scroll_end_y" 600
+      sleep 1
+      assert_app_foreground "while scrolling to SIGAA credentials" || exit 1
+    fi
+  done
+  if [ "$sigaa_credentials_found" != true ]; then
+    echo "$sigaa_credentials_error" >&2
+    echo "SIGAA credential fields remained outside the visible Profile area after five swipes." >&2
+    exit 1
+  fi
+  read -r sigaa_username_x sigaa_username_y sigaa_password_x sigaa_password_y sigaa_save_x sigaa_save_y \
+    <<< "$sigaa_credential_controls"
+  sigaa_credentials_before="$workspace/artifacts/suap-makepad-profile-sigaa-credentials.png"
+  capture_screen "$sigaa_credentials_before"
+  adb_input tap "$sigaa_username_x" "$sigaa_username_y"
+  adb_input text "ciFakeSIGAAUser"
+  adb_input tap "$sigaa_password_x" "$sigaa_password_y"
+  adb_input text "ciFakeSIGAAPassword"
+  adb_input keyevent KEYCODE_BACK
+  sleep 1
+  adb_input tap "$sigaa_save_x" "$sigaa_save_y"
+  sleep 2
+  assert_app_foreground "after saving local SIGAA credentials" || exit 1
+  sigaa_credentials_saved_screen="$workspace/artifacts/suap-makepad-profile-sigaa-credentials-saved.png"
+  capture_screen "$sigaa_credentials_saved_screen"
+  python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+    --check-profile-credentials-saved "$sigaa_credentials_before" "$sigaa_credentials_saved_screen"
+
   # Return to the form before entering the synthetic local-storage values.
   credential_controls_found=false
   credential_control_error=""

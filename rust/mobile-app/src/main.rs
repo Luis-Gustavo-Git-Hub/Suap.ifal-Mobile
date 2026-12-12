@@ -4446,6 +4446,14 @@ impl App {
                     self.sigaa_credentials_saved = false;
                     self.sigaa_username.clear();
                 }
+                if self.sigaa_credentials_saved {
+                    self.ui
+                        .text_input(id!(profile_sigaa_username_input))
+                        .set_text(cx, &self.sigaa_username);
+                    self.ui
+                        .widget(id!(profile_sigaa_credentials_status))
+                        .set_text(cx, "Login só começa quando você tocar em Entrar no SIGAA.");
+                }
             }
             self.ui.widget(id!(profile_sigaa_credentials)).set_text(
                 cx,
@@ -4470,6 +4478,9 @@ impl App {
                 self.sigaa_username = self.sigaa_username.trim().to_owned();
                 self.sigaa_password.clear();
                 self.ui
+                    .text_input(id!(profile_sigaa_username_input))
+                    .set_text(cx, &self.sigaa_username);
+                self.ui
                     .text_input(id!(profile_sigaa_password_input))
                     .restore_state(cx, Default::default());
                 self.ui
@@ -4477,7 +4488,7 @@ impl App {
                     .set_text(cx, "Credenciais protegidas neste dispositivo");
                 self.ui
                     .widget(id!(profile_sigaa_credentials_status))
-                    .set_text(cx, "Credenciais SIGAA salvas. Nenhum login foi iniciado.");
+                    .set_text(cx, "Login só começa quando você tocar em Entrar no SIGAA.");
             } else {
                 self.sigaa_password.clear();
                 self.ui
@@ -5546,7 +5557,20 @@ impl App {
                             _ => self.ui.widget(id!(home_page)),
                         }
                     };
-                    if page.visible() && page.area().rect(cx).contains(touch.abs) {
+                    let touches_bottom_navigation = [
+                        id!(tab_home),
+                        id!(tab_grades),
+                        id!(tab_schedule),
+                        id!(tab_notices),
+                        id!(tab_profile),
+                    ]
+                    .into_iter()
+                    .any(|tab| self.ui.widget(tab).area().rect(cx).contains(touch.abs));
+                    // On Android the ScrollYView's hit rectangle can lag a frame
+                    // after changing tabs. Capture the gesture on any visible page
+                    // outside the fixed navigation so the app-level touch-to-scroll
+                    // bridge still moves long Profile content on real devices.
+                    if page.visible() && !touches_bottom_navigation {
                         self.scroll_touch = Some(ScrollTouch {
                             pointer: touch.uid,
                             last_y: touch.abs.y,

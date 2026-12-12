@@ -58,6 +58,32 @@ class ScreenshotValidatorTests(unittest.TestCase):
                 width, height, channels, pixels
             )
 
+    def test_sigaa_credential_finder_pairs_fields_with_the_save_button_near_sigaa(self):
+        width, height, channels = 200, 400, 3
+        pixels = bytearray([255] * (width * height * channels))
+        for start_y in (100, 300):
+            for y in range(start_y, start_y + 20):
+                for x in range(20, 180):
+                    index = (y * width + x) * channels
+                    pixels[index : index + channels] = bytes((234, 242, 247))
+        for start_y in (80, 130, 190, 220):
+            for y in range(start_y, start_y + 6):
+                for x in range(20, 180):
+                    index = (y * width + x) * channels
+                    pixels[index : index + channels] = bytes((191, 191, 191))
+        for start_y in (40, 250):
+            for y in range(start_y, start_y + 20):
+                for x in range(20, 180):
+                    index = (y * width + x) * channels
+                    pixels[index : index + channels] = bytes((0, 91, 150))
+
+        self.assertEqual(
+            VALIDATOR.find_profile_sigaa_credential_controls_from_pixels(
+                width, height, channels, pixels
+            ),
+            (100, 192, 100, 222, 100, 259),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

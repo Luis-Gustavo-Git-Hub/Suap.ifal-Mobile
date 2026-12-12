@@ -259,6 +259,75 @@ def find_profile_sigaa_login_button(path):
     return find_profile_sigaa_login_button_from_pixels(*read_png(path))
 
 
+def find_profile_sigaa_credential_controls_from_pixels(width, height, channels, pixels):
+    quick_actions = find_profile_quick_action_bands(width, height, channels, pixels)
+    if len(quick_actions) < 2:
+        raise ValueError("both official SUAP and SIGAA actions must be visible to locate SIGAA credentials")
+    sigaa_login = max(quick_actions, key=lambda group: (group[0] + group[1]) // 2)
+    sigaa_login_y = (sigaa_login[0] + sigaa_login[1]) // 2
+
+    def bands(color, tolerance, minimum_row_fraction, minimum_height_fraction, maximum_height_fraction):
+        first_y = height // 10
+        last_y = height * 85 // 100
+        row_counts = {}
+        x_start = width // 20
+        x_end = width * 19 // 20
+        for y in range(first_y, last_y):
+            count = 0
+            for x in range(x_start, x_end):
+                index = (y * width + x) * channels
+                if all(abs(pixels[index + channel] - color[channel]) <= tolerance for channel in range(3)):
+                    count += 1
+            row_counts[y] = count
+
+        active = [y for y, count in row_counts.items() if count >= width * minimum_row_fraction]
+        groups = []
+        if not active:
+            return groups
+        start = previous = active[0]
+        for y in active[1:]:
+            if y - previous > 3:
+                groups.append((start, previous, max(row_counts[row] for row in range(start, previous + 1))))
+                start = y
+            previous = y
+        groups.append((start, previous, max(row_counts[row] for row in range(start, previous + 1))))
+        minimum_height = max(4, int(height * minimum_height_fraction))
+        maximum_height = max(minimum_height, int(height * maximum_height_fraction))
+        return [
+            group
+            for group in groups
+            if minimum_height <= group[1] - group[0] + 1 <= maximum_height
+        ]
+
+    inputs = bands((191, 191, 191), 2, 0.40, 0.01, 0.10)
+    buttons = bands((0, 91, 150), 4, 0.45, 0.01, 0.10)
+    sigaa_save_buttons = [
+        group
+        for group in buttons
+        if 0 < sigaa_login_y - (group[0] + group[1]) // 2 < height // 5
+    ]
+    if not sigaa_save_buttons:
+        raise ValueError("the SIGAA save button was not visible above the SIGAA login action")
+    button = max(sigaa_save_buttons, key=lambda group: (group[0] + group[1]) // 2)
+    fields = [group for group in inputs if group[1] < button[0]]
+    if len(fields) < 2:
+        raise ValueError("expected visible SIGAA username and password inputs above the save button")
+    username, password = fields[-2:]
+    center_x = width // 2
+    return (
+        center_x,
+        (username[0] + username[1]) // 2,
+        center_x,
+        (password[0] + password[1]) // 2,
+        center_x,
+        (button[0] + button[1]) // 2,
+    )
+
+
+def find_profile_sigaa_credential_controls(path):
+    return find_profile_sigaa_credential_controls_from_pixels(*read_png(path))
+
+
 def check_profile_credentials_saved(before_path, after_path):
     before = read_png(before_path)
     after = read_png(after_path)
@@ -273,7 +342,7 @@ def check_profile_credentials_saved(before_path, after_path):
     minimum_changed = before[0] * before[1] // 2_000
     if changed < minimum_changed:
         raise ValueError(
-            "saving SUAP credentials did not change the visible saved state "
+            "saving credentials did not change the visible saved state "
             f"({changed} changed pixels; expected at least {minimum_changed})"
         )
     visual_summary(after_path)
@@ -372,6 +441,9 @@ def main(paths):
         return
     if len(paths) == 2 and paths[0] == "--find-profile-sigaa-login":
         print(" ".join(str(value) for value in find_profile_sigaa_login_button(paths[1])))
+        return
+    if len(paths) == 2 and paths[0] == "--find-profile-sigaa-credential-controls":
+        print(" ".join(str(value) for value in find_profile_sigaa_credential_controls(paths[1])))
         return
     if len(paths) == 3 and paths[0] == "--check-profile-credentials-saved":
         check_profile_credentials_saved(paths[1], paths[2])

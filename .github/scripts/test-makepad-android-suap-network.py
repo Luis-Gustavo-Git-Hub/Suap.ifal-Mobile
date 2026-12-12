@@ -177,7 +177,7 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertIn('"sigaa-native://credentials/save".to_owned()', save_action)
         self.assertNotIn("open_official_sigaa_login", save_action)
         self.assertNotIn("start_official_sigaa_webview", save_action)
-        self.assertIn("Nenhum login foi iniciado.", source)
+        self.assertIn("Login só começa quando você tocar em Entrar no SIGAA.", source)
         self.assertIn("Aguarde a verificação do armazenamento protegido.", save_action)
         login_action = source.split("    fn open_official_sigaa_login(", 1)[1].split(
             "    fn start_official_sigaa_webview(", 1
@@ -200,6 +200,16 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertIn("sigaaLoginSubmitStarted", patched)
         self.assertIn("int responseCode = authenticated ? 200 : credentialsRejected ? 401 : 499", patched)
         self.assertIn("sigaaLoginPassword = null", patched)
+
+    def test_android_scroll_bridge_does_not_depend_on_a_stale_page_hit_rectangle(self):
+        rust_source = (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8")
+        scroll_handler = rust_source.split("    fn handle_touch_scroll(", 1)[1].split(
+            "}\n\nimpl MatchEvent", 1
+        )[0]
+
+        self.assertIn("touches_bottom_navigation", scroll_handler)
+        self.assertIn("if page.visible() && !touches_bottom_navigation", scroll_handler)
+        self.assertIn("tab_profile", scroll_handler)
 
     def test_rust_cache_uses_android_private_database_directory(self):
         with tempfile.TemporaryDirectory() as temporary:
