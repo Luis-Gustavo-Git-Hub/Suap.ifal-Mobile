@@ -17,15 +17,15 @@ class ScreenshotValidatorTests(unittest.TestCase):
         width, height, channels = 100, 100, 3
         before = bytearray([241, 245, 248] * (width * height))
         after = bytearray(before)
-        for y in range(48, 52):
-            for x in range(20, 40):
+        for y in range(44, 56):
+            for x in range(20, 30):
                 index = (y * width + x) * channels
                 after[index : index + channels] = bytes((20, 47, 79))
 
         changed = VALIDATOR.credential_paste_changed_pixels(
             width, height, channels, before, after, 50, 50
         )
-        self.assertEqual(changed, 80)
+        self.assertEqual(changed, 120)
 
     def test_credential_paste_detector_rejects_a_field_that_did_not_change(self):
         width, height, channels = 100, 100, 3

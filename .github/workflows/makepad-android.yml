@@ -165,6 +165,7 @@ jobs:
             artifacts/suap-makepad-profile-sigaa-after-keyboard.png
             artifacts/suap-makepad-profile-sigaa-credentials-saved.png
             artifacts/suap-makepad-paste-*.png
+            artifacts/suap-makepad-share-sheet.xml
             artifacts/suap-makepad-profile-private.png
             artifacts/suap-makepad-profile-scrolled.png
             artifacts/suap-makepad-smoke-notes.txt

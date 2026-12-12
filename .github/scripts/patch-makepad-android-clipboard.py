@@ -116,14 +116,18 @@ def patch_android_runtime(path):
         source,
         "    pub(crate) fn handle_message(&mut self, msg: FromJavaMessage) {\n",
         """    fn paste_android_clipboard(&mut self) {
-        if let Some(input) = unsafe { android_jni::to_java_get_clipboard_text() } {
-            if !input.is_empty() {
+        match unsafe { android_jni::to_java_get_clipboard_text() } {
+            Some(input) if !input.is_empty() => {
+                crate::log!("SUAP_DIAGNOSTIC: clipboard_paste text_available chars={}", input.chars().count());
                 self.call_event_handler(&Event::TextInput(TextInputEvent {
                     input,
                     replace_last: false,
                     was_paste: true,
                 }));
+                crate::log!("SUAP_DIAGNOSTIC: clipboard_paste text_input_dispatched");
             }
+            Some(_) => crate::log!("SUAP_DIAGNOSTIC: clipboard_paste empty"),
+            None => crate::log!("SUAP_DIAGNOSTIC: clipboard_paste unavailable"),
         }
     }
 

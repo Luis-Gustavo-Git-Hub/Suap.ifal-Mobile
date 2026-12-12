@@ -462,7 +462,7 @@ def check_credential_paste(before_path, after_path, center_x, center_y):
     changed = credential_paste_changed_pixels(
         after[0], after[1], after[2], before[3], after[3], center_x, center_y
     )
-    minimum_changed = max(40, after[0] * after[1] // 50_000)
+    minimum_changed = max(100, after[0] * after[1] // 50_000)
     if changed < minimum_changed:
         raise ValueError(
             "clipboard text did not appear in the selected credential field "

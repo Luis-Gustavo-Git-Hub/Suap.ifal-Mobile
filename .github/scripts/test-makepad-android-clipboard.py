@@ -6,6 +6,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
+SHARESHEET_SCRIPT = Path(__file__).with_name("find-android-sharesheet-copy.py")
+SHARESHEET_SPEC = importlib.util.spec_from_file_location(
+    "find_android_sharesheet_copy", SHARESHEET_SCRIPT
+)
+SHARESHEET = importlib.util.module_from_spec(SHARESHEET_SPEC)
+SHARESHEET_SPEC.loader.exec_module(SHARESHEET)
+
 
 SCRIPT = Path(__file__).with_name("patch-makepad-android-clipboard.py")
 SPEC = importlib.util.spec_from_file_location("makepad_android_clipboard_patch", SCRIPT)
@@ -14,6 +21,22 @@ SPEC.loader.exec_module(PATCH)
 
 
 class AndroidClipboardPatchTests(unittest.TestCase):
+    def test_sharesheet_copy_button_bounds_are_resolved(self):
+        xml = '''<hierarchy><node text="" bounds="[0,0][1080,1920]">
+<node text="Copy" content-desc="" clickable="true" bounds="[490,300][590,360]"/>
+</node></hierarchy>'''
+        self.assertEqual(SHARESHEET.copy_action_coordinates(xml), (540, 330))
+
+    def test_sharesheet_copy_button_can_be_found_by_accessibility_label(self):
+        xml = '''<hierarchy><node text="" bounds="[0,0][1080,1920]">
+<node text="" content-desc="Copy to clipboard" clickable="true" bounds="[400,200][680,280]"/>
+</node></hierarchy>'''
+        self.assertEqual(SHARESHEET.copy_action_coordinates(xml), (540, 240))
+
+    def test_sharesheet_copy_button_is_required(self):
+        with self.assertRaisesRegex(ValueError, "Copy action was not found"):
+            SHARESHEET.copy_action_coordinates('<hierarchy><node text="Share"/></hierarchy>')
+
     def test_profile_has_explicit_paste_actions_for_each_credential_field(self):
         main_rs = SCRIPT.parents[2] / "rust/mobile-app/src/main.rs"
         source = main_rs.read_text(encoding="utf-8")
@@ -106,6 +129,9 @@ class AndroidClipboardPatchTests(unittest.TestCase):
         self.assertIn("was_paste: true", android)
         self.assertIn("if keycode == 279", android)
         self.assertIn("self.paste_android_clipboard();", android)
+        self.assertIn("clipboard_paste text_available chars=", android)
+        self.assertIn("clipboard_paste empty", android)
+        self.assertIn("clipboard_paste unavailable", android)
         self.assertIn("Hit::FingerLongPress(_) =>", text_input)
         self.assertIn("cx.paste_from_clipboard();", text_input)
 

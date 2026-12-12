@@ -235,15 +235,42 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
     adb pull /sdcard/suap-makepad.png "$destination" >/dev/null
   }
 
+  set_clipboard_from_sharesheet() {
+    local value="$1"
+    local hierarchy="$workspace/artifacts/suap-makepad-share-sheet.xml"
+    local copy_coordinates
+    adb_shell_retry am start -a android.intent.action.SEND -t text/plain \
+      --es android.intent.extra.TEXT "$value"
+    sleep 2
+    adb_shell_retry uiautomator dump /sdcard/suap-makepad-share-sheet.xml >/dev/null
+    adb pull /sdcard/suap-makepad-share-sheet.xml "$hierarchy" >/dev/null
+    if ! copy_coordinates="$(python3 "$workspace/.github/scripts/find-android-sharesheet-copy.py" \
+      "$hierarchy" 2>&1)"; then
+      echo "$copy_coordinates" >&2
+      cat "$hierarchy" >&2
+      return 1
+    fi
+    read -r copy_x copy_y <<< "$copy_coordinates"
+    adb_input tap "$copy_x" "$copy_y"
+    sleep 1
+    adb_shell_retry am start -W -n "$resolved_activity" >/dev/null
+    sleep 1
+    assert_app_foreground "after copying synthetic text from Android Sharesheet" || return 1
+  }
+
   paste_profile_value() {
     local value="$1" field_x="$2" field_y="$3" label="$4"
     local before="$workspace/artifacts/suap-makepad-paste-$label-before.png"
     local after="$workspace/artifacts/suap-makepad-paste-$label-after.png"
-    adb_shell_retry cmd clipboard set text "$value"
+    local diagnostic_stage="clipboard_paste_requested_${label//-/_}"
+    set_clipboard_from_sharesheet "$value"
+    adb_input tap "$field_x" "$field_y"
+    sleep 1
     capture_screen "$before"
     adb_input tap "$paste_button_x" "$field_y"
     sleep 1
     assert_app_foreground "after pasting into the $label field" || return 1
+    refresh_diagnostics "$diagnostic_stage"
     capture_screen "$after"
     python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
       --check-credential-paste "$before" "$after" "$field_x" "$field_y"
@@ -570,8 +597,25 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   sleep 1
   sigaa_credentials_after_keyboard="$workspace/artifacts/suap-makepad-profile-sigaa-after-keyboard.png"
   capture_screen "$sigaa_credentials_after_keyboard"
-  if ! refreshed_sigaa_controls="$(python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+  sigaa_save_found=false
+  if refreshed_sigaa_controls="$(python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
     --find-profile-sigaa-save-button "$sigaa_credentials_after_keyboard" 2>&1)"; then
+    sigaa_save_found=true
+  fi
+  for attempt in $(seq 1 3); do
+    if [ "$sigaa_save_found" = true ]; then
+      break
+    fi
+    adb_input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
+    sleep 1
+    assert_app_foreground "while returning to the SIGAA save button" || exit 1
+    capture_screen "$sigaa_credentials_after_keyboard"
+    if refreshed_sigaa_controls="$(python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+      --find-profile-sigaa-save-button "$sigaa_credentials_after_keyboard" 2>&1)"; then
+      sigaa_save_found=true
+    fi
+  done
+  if [ "$sigaa_save_found" != true ]; then
     echo "$refreshed_sigaa_controls" >&2
     echo "The SIGAA save button was not visible after entering credentials." >&2
     exit 1
@@ -584,8 +628,19 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   assert_app_foreground "after saving local SIGAA credentials" || exit 1
   sigaa_credentials_saved_screen="$workspace/artifacts/suap-makepad-profile-sigaa-credentials-saved.png"
   capture_screen "$sigaa_credentials_saved_screen"
-  if ! python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
-    --find-profile-sigaa-save-button "$sigaa_credentials_saved_screen"; then
+  sigaa_saved_form_visible=false
+  for attempt in $(seq 1 3); do
+    if python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+      --find-profile-sigaa-save-button "$sigaa_credentials_saved_screen"; then
+      sigaa_saved_form_visible=true
+      break
+    fi
+    adb_input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
+    sleep 1
+    assert_app_foreground "while restoring the saved SIGAA credential form" || exit 1
+    capture_screen "$sigaa_credentials_saved_screen"
+  done
+  if [ "$sigaa_saved_form_visible" != true ]; then
     echo "Saving SIGAA credentials did not return to the visible Profile form." >&2
     exit 1
   fi

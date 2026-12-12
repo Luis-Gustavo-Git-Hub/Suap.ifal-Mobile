@@ -1157,6 +1157,10 @@ def patch_activity(root):
             case "profile_scroll_waiting_for_credentials":
             case "profile_scroll_blocked_credential_save":
             case "profile_scroll_blocked_no_credentials":
+            case "clipboard_paste_requested_suap_username":
+            case "clipboard_paste_requested_suap_password":
+            case "clipboard_paste_requested_sigaa_username":
+            case "clipboard_paste_requested_sigaa_password":
             case "profile_login_triggered":
             case "saved_credentials_read_started":
             case "saved_credentials_read_complete":

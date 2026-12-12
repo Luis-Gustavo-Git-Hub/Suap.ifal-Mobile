@@ -6576,6 +6576,7 @@ impl MatchEvent for App {
         if paste_suap_username_clicked {
             #[cfg(target_os = "android")]
             {
+                self.record_suap_diagnostic(cx, "clipboard_paste_requested_suap_username");
                 self.ui
                     .text_input(id!(profile_username_input))
                     .set_key_focus(cx);
@@ -6585,6 +6586,7 @@ impl MatchEvent for App {
         if paste_suap_password_clicked {
             #[cfg(target_os = "android")]
             {
+                self.record_suap_diagnostic(cx, "clipboard_paste_requested_suap_password");
                 self.ui
                     .text_input(id!(profile_password_input))
                     .set_key_focus(cx);
@@ -6594,6 +6596,7 @@ impl MatchEvent for App {
         if paste_sigaa_username_clicked {
             #[cfg(target_os = "android")]
             {
+                self.record_suap_diagnostic(cx, "clipboard_paste_requested_sigaa_username");
                 self.ui
                     .text_input(id!(profile_sigaa_username_input))
                     .set_key_focus(cx);
@@ -6603,6 +6606,7 @@ impl MatchEvent for App {
         if paste_sigaa_password_clicked {
             #[cfg(target_os = "android")]
             {
+                self.record_suap_diagnostic(cx, "clipboard_paste_requested_sigaa_password");
                 self.ui
                     .text_input(id!(profile_sigaa_password_input))
                     .set_key_focus(cx);
