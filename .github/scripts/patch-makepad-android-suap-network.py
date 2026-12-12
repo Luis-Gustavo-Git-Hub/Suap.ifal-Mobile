@@ -916,6 +916,10 @@ def patch_activity(root):
             WebView webView = new WebView(this);
             sigaaLoginWebView = webView;
             webView.setBackgroundColor(Color.WHITE);
+            // Keep SIGAA page rasterization off the Makepad OpenGL surface. This
+            // avoids exhausting emulator/device tile memory while the portal is
+            // presented as a full-screen native overlay.
+            webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
             WebSettings settings = webView.getSettings();
             settings.setJavaScriptEnabled(true);
             settings.setDomStorageEnabled(true);
@@ -1132,7 +1136,14 @@ def patch_activity(root):
         webView.stopLoading();
         webView.onPause();
         webView.setWebViewClient(null);
-        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(webView::destroy, 500);
+        webView.loadUrl("about:blank");
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            if (webView.getParent() instanceof ViewGroup) {
+                ((ViewGroup) webView.getParent()).removeView(webView);
+            }
+            webView.removeAllViews();
+            webView.destroy();
+        }, 1000);
         byte[] responseBody = html != null
             ? html.getBytes(java.nio.charset.StandardCharsets.UTF_8)
             : authenticated ? "authenticated".getBytes(java.nio.charset.StandardCharsets.UTF_8) : new byte[0];

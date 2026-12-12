@@ -141,7 +141,7 @@ fn certificate_action_url(form: ElementRef<'_>) -> Result<String, SigaaCertifica
             .filter(|_| is_official_sigaa_url(action))
             .map(|value| value.split(['?', '#']).next().unwrap_or_default())
             .ok_or(SigaaCertificateParseError::InvalidAction)?;
-        if !path.starts_with(SIGAA_CERTIFICATE_PATH) || action.contains('#') {
+        if !is_certificate_path(path) || action.contains('#') {
             return Err(SigaaCertificateParseError::InvalidAction);
         }
         return Ok(action.to_owned());
@@ -154,10 +154,17 @@ fn certificate_action_url(form: ElementRef<'_>) -> Result<String, SigaaCertifica
     } else {
         return Err(SigaaCertificateParseError::InvalidAction);
     };
-    if !path.starts_with(SIGAA_CERTIFICATE_PATH) || path.contains(['?', '#']) {
+    if !is_certificate_path(&path) || path.contains(['?', '#']) {
         return Err(SigaaCertificateParseError::InvalidAction);
     }
     official_sigaa_url(&path).ok_or(SigaaCertificateParseError::InvalidAction)
+}
+
+fn is_certificate_path(path: &str) -> bool {
+    path == SIGAA_CERTIFICATE_PATH
+        || path
+            .strip_prefix(SIGAA_CERTIFICATE_PATH)
+            .is_some_and(|suffix| suffix.starts_with('/'))
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -550,6 +557,26 @@ mod tests {
             parse_certificate_form(&off_origin),
             Err(SigaaCertificateParseError::InvalidAction)
         ));
+    }
+
+    #[test]
+    fn rejects_certificate_action_path_prefix_lookalikes() {
+        for action in [
+            "/sigaa/tecnico/registro_atividade_pratica_profissional-evil/form.jsf",
+            "https://sigaa.ifal.edu.br/sigaa/tecnico/registro_atividade_pratica_profissional-evil/form.jsf",
+        ] {
+            let html = CERTIFICATE_FIXTURE.replace(
+                "action=\"form.jsf\"",
+                &format!("action=\"{action}\""),
+            );
+            assert!(
+                matches!(
+                    parse_certificate_form(&html),
+                    Err(SigaaCertificateParseError::InvalidAction)
+                ),
+                "accepted unexpected action {action:?}"
+            );
+        }
     }
 
     #[test]
