@@ -1522,13 +1522,13 @@ fn bulletin_statistics_details_content(
             metrics
                 .student_average
                 .as_deref()
-                .and_then(suap_domain::parse_grade)
+                .and_then(|value| suap_domain::parse_grade(Some(value)))
                 .map(|value| grade(Some(value)))
                 .unwrap_or_else(|| "—".to_owned()),
             metrics
                 .class_average
                 .as_deref()
-                .and_then(suap_domain::parse_grade)
+                .and_then(|value| suap_domain::parse_grade(Some(value)))
                 .map(|value| grade(Some(value)))
                 .unwrap_or_else(|| "—".to_owned())
         ));
