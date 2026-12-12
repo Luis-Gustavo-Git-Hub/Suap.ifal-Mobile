@@ -233,6 +233,47 @@ def find_profile_quick_action_bands(width, height, channels, pixels):
     return buttons
 
 
+def find_profile_primary_action_bands(width, height, channels, pixels):
+    x_start = width // 20
+    x_end = width * 19 // 20
+    first_y = height // 10
+    last_y = height * 85 // 100
+    row_counts = {}
+    for y in range(first_y, last_y):
+        count = 0
+        for x in range(x_start, x_end):
+            index = (y * width + x) * channels
+            if all(
+                abs(pixels[index + channel] - color) <= 4
+                for channel, color in enumerate((0, 91, 150))
+            ):
+                count += 1
+        row_counts[y] = count
+
+    active = [y for y, count in row_counts.items() if count >= width * 0.45]
+    if not active:
+        return []
+    groups = []
+    start = previous = active[0]
+    for y in active[1:]:
+        if y - previous > 3:
+            groups.append(
+                (start, previous, max(row_counts[row] for row in range(start, previous + 1)))
+            )
+            start = y
+        previous = y
+    groups.append(
+        (start, previous, max(row_counts[row] for row in range(start, previous + 1)))
+    )
+    minimum_height = max(4, int(height * 0.01))
+    maximum_height = max(minimum_height, int(height * 0.10))
+    return [
+        group
+        for group in groups
+        if minimum_height <= group[1] - group[0] + 1 <= maximum_height
+    ]
+
+
 def find_profile_official_login_button_from_pixels(width, height, channels, pixels):
     buttons = find_profile_quick_action_bands(width, height, channels, pixels)
     if not buttons:
@@ -246,12 +287,21 @@ def find_profile_official_login_button(path):
 
 
 def find_profile_sigaa_login_button_from_pixels(width, height, channels, pixels):
-    buttons = find_profile_quick_action_bands(width, height, channels, pixels)
-    if len(buttons) < 2:
+    quick_actions = find_profile_quick_action_bands(width, height, channels, pixels)
+    primary_actions = find_profile_primary_action_bands(width, height, channels, pixels)
+    candidates = []
+    for action in quick_actions:
+        action_y = (action[0] + action[1]) // 2
+        if any(
+            0 < action_y - (primary[0] + primary[1]) // 2 < height // 5
+            for primary in primary_actions
+        ):
+            candidates.append(action)
+    if not candidates:
         raise ValueError(
-            "both official SUAP and SIGAA action bands must be visible to identify SIGAA safely"
+            "the SIGAA action band was not visible below its credential save button"
         )
-    button = max(buttons, key=lambda group: (group[0] + group[1]) // 2)
+    button = max(candidates, key=lambda group: (group[0] + group[1]) // 2)
     return width // 2, (button[0] + button[1]) // 2
 
 
@@ -260,11 +310,9 @@ def find_profile_sigaa_login_button(path):
 
 
 def find_profile_sigaa_credential_controls_from_pixels(width, height, channels, pixels):
-    quick_actions = find_profile_quick_action_bands(width, height, channels, pixels)
-    if len(quick_actions) < 2:
-        raise ValueError("both official SUAP and SIGAA actions must be visible to locate SIGAA credentials")
-    sigaa_login = max(quick_actions, key=lambda group: (group[0] + group[1]) // 2)
-    sigaa_login_y = (sigaa_login[0] + sigaa_login[1]) // 2
+    _, sigaa_login_y = find_profile_sigaa_login_button_from_pixels(
+        width, height, channels, pixels
+    )
 
     def bands(color, tolerance, minimum_row_fraction, minimum_height_fraction, maximum_height_fraction):
         first_y = height // 10

@@ -21,6 +21,11 @@ class ScreenshotValidatorTests(unittest.TestCase):
                 for x in range(50, 150):
                     index = (y * width + x) * channels
                     pixels[index : index + channels] = bytes((234, 242, 247))
+        for start_y in (60, 210):
+            for y in range(start_y, start_y + 20):
+                for x in range(20, 180):
+                    index = (y * width + x) * channels
+                    pixels[index : index + channels] = bytes((0, 91, 150))
 
         self.assertEqual(
             VALIDATOR.find_profile_sigaa_login_button_from_pixels(
@@ -41,10 +46,25 @@ class ScreenshotValidatorTests(unittest.TestCase):
             VALIDATOR.find_profile_quick_action_bands(width, height, channels, pixels),
             [],
         )
-        with self.assertRaisesRegex(ValueError, "both official SUAP and SIGAA"):
+        with self.assertRaisesRegex(ValueError, "SIGAA action band"):
             VALIDATOR.find_profile_sigaa_login_button_from_pixels(
                 width, height, channels, pixels
             )
+
+    def test_sigaa_action_finder_accepts_one_button_below_a_save_action(self):
+        width, height, channels = 200, 400, 3
+        pixels = bytearray([255] * (width * height * channels))
+        for start_y, color in ((140, (0, 91, 150)), (190, (234, 242, 247))):
+            for y in range(start_y, start_y + 20):
+                for x in range(20, 180):
+                    index = (y * width + x) * channels
+                    pixels[index : index + channels] = bytes(color)
+        self.assertEqual(
+            VALIDATOR.find_profile_sigaa_login_button_from_pixels(
+                width, height, channels, pixels
+            ),
+            (100, 199),
+        )
 
     def test_sigaa_action_finder_does_not_mistake_a_single_suap_button(self):
         width, height, channels = 200, 400, 3
@@ -53,7 +73,7 @@ class ScreenshotValidatorTests(unittest.TestCase):
             for x in range(50, 150):
                 index = (y * width + x) * channels
                 pixels[index : index + channels] = bytes((234, 242, 247))
-        with self.assertRaisesRegex(ValueError, "both official SUAP and SIGAA"):
+        with self.assertRaisesRegex(ValueError, "SIGAA action band"):
             VALIDATOR.find_profile_sigaa_login_button_from_pixels(
                 width, height, channels, pixels
             )
@@ -82,6 +102,27 @@ class ScreenshotValidatorTests(unittest.TestCase):
                 width, height, channels, pixels
             ),
             (100, 192, 100, 222, 100, 259),
+        )
+
+    def test_sigaa_credential_finder_works_when_only_sigaa_card_is_visible(self):
+        width, height, channels = 200, 400, 3
+        pixels = bytearray([255] * (width * height * channels))
+        for start_y in (80, 130):
+            for y in range(start_y, start_y + 6):
+                for x in range(20, 180):
+                    index = (y * width + x) * channels
+                    pixels[index : index + channels] = bytes((191, 191, 191))
+        for start_y, color in ((190, (0, 91, 150)), (240, (234, 242, 247))):
+            for y in range(start_y, start_y + 20):
+                for x in range(20, 180):
+                    index = (y * width + x) * channels
+                    pixels[index : index + channels] = bytes(color)
+
+        self.assertEqual(
+            VALIDATOR.find_profile_sigaa_credential_controls_from_pixels(
+                width, height, channels, pixels
+            ),
+            (100, 82, 100, 132, 100, 199),
         )
 
 

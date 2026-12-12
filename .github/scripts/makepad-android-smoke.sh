@@ -259,11 +259,14 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   tab_y=$((screen_height - (60 * density / 160)))
   # Visit all four content tabs, then return to the dashboard to exercise all
   # five targets and confirm the home tab restores the dashboard.
+  nav_inset=$((10 * density / 160))
+  nav_gap=$((4 * density / 160))
+  nav_button_width=$(((screen_width - 2 * nav_inset - 4 * nav_gap) / 5))
   for tab in 1 2 3 4; do
     assert_app_foreground "before tapping tab $tab" || exit 1
-    tab_x=$(((2 * tab + 1) * screen_width / 10))
+    tab_x=$((nav_inset + tab * (nav_button_width + nav_gap) + nav_button_width / 2))
     adb_input tap "$tab_x" "$tab_y"
-    sleep 1
+    sleep 2
     assert_app_foreground "after tapping tab $tab" || exit 1
     capture_screen "$workspace/artifacts/suap-makepad-tab-$tab.png"
   done
@@ -421,15 +424,17 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   sigaa_action_found=false
   sigaa_action_error=""
   sigaa_profile_screen="$workspace/artifacts/suap-makepad-profile-sigaa.png"
-  for attempt in $(seq 1 5); do
+  for attempt in $(seq 1 12); do
     capture_screen "$sigaa_profile_screen"
-    if sigaa_action_controls="$(python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
-      --find-profile-sigaa-login "$sigaa_profile_screen" 2>&1)"; then
-      sigaa_action_found=true
-      break
+    if [ "$attempt" -ge 8 ]; then
+      if sigaa_action_controls="$(python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+        --find-profile-sigaa-login "$sigaa_profile_screen" 2>&1)"; then
+        sigaa_action_found=true
+        break
+      fi
+      sigaa_action_error="$sigaa_action_controls"
     fi
-    sigaa_action_error="$sigaa_action_controls"
-    if [ "$attempt" -lt 5 ]; then
+    if [ "$attempt" -lt 12 ]; then
       adb_input swipe "$scroll_x" "$scroll_start_y" "$scroll_x" "$scroll_end_y" 600
       sleep 1
       assert_app_foreground "while scrolling to the SIGAA Profile action" || exit 1
@@ -437,7 +442,7 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   done
   if [ "$sigaa_action_found" != true ]; then
     echo "$sigaa_action_error" >&2
-    echo "The official SIGAA action remained outside the visible Profile area after five swipes." >&2
+    echo "The official SIGAA action remained outside the visible Profile area after twelve swipes." >&2
     exit 1
   fi
   read -r sigaa_login_x sigaa_login_y <<< "$sigaa_action_controls"
@@ -459,7 +464,7 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   # Keystore alias and vault, independently from the SUAP test below.
   sigaa_credentials_found=false
   sigaa_credentials_error=""
-  for attempt in $(seq 1 5); do
+  for attempt in $(seq 1 12); do
     capture_screen "$sigaa_profile_screen"
     if sigaa_credential_controls="$(python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
       --find-profile-sigaa-credential-controls "$sigaa_profile_screen" 2>&1)"; then
@@ -467,7 +472,7 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
       break
     fi
     sigaa_credentials_error="$sigaa_credential_controls"
-    if [ "$attempt" -lt 5 ]; then
+    if [ "$attempt" -lt 12 ]; then
       adb_input swipe "$scroll_x" "$scroll_start_y" "$scroll_x" "$scroll_end_y" 600
       sleep 1
       assert_app_foreground "while scrolling to SIGAA credentials" || exit 1
@@ -475,7 +480,7 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   done
   if [ "$sigaa_credentials_found" != true ]; then
     echo "$sigaa_credentials_error" >&2
-    echo "SIGAA credential fields remained outside the visible Profile area after five swipes." >&2
+    echo "SIGAA credential fields remained outside the visible Profile area after twelve swipes." >&2
     exit 1
   fi
   read -r sigaa_username_x sigaa_username_y sigaa_password_x sigaa_password_y sigaa_save_x sigaa_save_y \
