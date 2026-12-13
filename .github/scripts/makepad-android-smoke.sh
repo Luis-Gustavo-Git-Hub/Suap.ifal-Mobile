@@ -668,26 +668,33 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
     --check-sigaa-credentials-saved "$sigaa_credentials_before" "$sigaa_credentials_saved_screen"
 
-  # Return to the form before entering the synthetic local-storage values.
+  # The SIGAA form is lower in the Profile than the SUAP form. Reset the live
+  # scroll position toward the top, then locate the SUAP controls from fresh
+  # screenshots instead of reusing coordinates captured before opening either
+  # login page.
+  for reset_attempt in $(seq 1 12); do
+    adb_input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
+    sleep 1
+    assert_app_foreground "while returning to the top of Profile before SUAP paste" || exit 1
+  done
+
   credential_controls_found=false
   credential_control_error=""
-  for attempt in $(seq 1 3); do
+  for attempt in $(seq 1 4); do
+    adb_input swipe "$scroll_x" "$scroll_start_y" "$scroll_x" "$scroll_end_y" 600
+    sleep 1
+    assert_app_foreground "while locating the SUAP credential form" || exit 1
+    capture_screen "$profile_credentials_screen"
     if credential_controls="$(python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
       --find-profile-credential-controls "$profile_credentials_screen" 2>&1)"; then
       credential_controls_found=true
       break
     fi
     credential_control_error="$credential_controls"
-    if [ "$attempt" -lt 3 ]; then
-      adb_input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
-      sleep 1
-      assert_app_foreground "while returning to Profile credentials" || exit 1
-      capture_screen "$profile_credentials_screen"
-    fi
   done
   if [ "$credential_controls_found" != true ]; then
     echo "$credential_control_error" >&2
-    echo "Profile credential controls did not return to view after closing the official portal." >&2
+    echo "SUAP credential controls were not visible after scrolling back to their form." >&2
     exit 1
   fi
   read -r username_x username_y password_x password_y save_x save_y <<< "$credential_controls"

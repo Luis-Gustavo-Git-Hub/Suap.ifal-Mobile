@@ -62,6 +62,14 @@ class AndroidClipboardPatchTests(unittest.TestCase):
         self.assertIn('set_clipboard_from_sharesheet "ciPasteAllCredentialFields"', smoke)
         self.assertEqual(smoke.count("paste_profile_value \"$"), 4)
 
+    def test_suap_paste_coordinates_come_from_the_live_profile_screen(self):
+        smoke = Path(__file__).with_name("makepad-android-smoke.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("before SUAP paste", smoke)
+        self.assertIn('capture_screen "$profile_credentials_screen"', smoke)
+        self.assertIn("--find-profile-credential-controls", smoke)
+
     def test_profile_has_explicit_paste_actions_for_each_credential_field(self):
         main_rs = SCRIPT.parents[2] / "rust/mobile-app/src/main.rs"
         source = main_rs.read_text(encoding="utf-8")
