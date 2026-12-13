@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="pt-BR">
+  <body>
+    <form id="form" action="form.jsf" method="post" enctype="multipart/form-data">
+      <select id="form:tipoAtividadeAutonoma" name="form:tipoAtividadeAutonoma">
+        <option value="">Selecione a atividade</option>
+        <option value="431">Projeto de extensão</option>
+        <option value="872">Participação em evento acadêmico</option>
+      </select>
+      <textarea id="form:observacoes" name="form:observacoes"></textarea>
+      <input id="form:arquivo" name="form:arquivo" type="file">
+      <input type="hidden" name="javax.faces.ViewState" value="sanitized-fixture-view-state">
+      <input type="submit" name="form:submeter" value="Próximo Passo &gt;&gt;">
+    </form>
+  </body>
+</html>

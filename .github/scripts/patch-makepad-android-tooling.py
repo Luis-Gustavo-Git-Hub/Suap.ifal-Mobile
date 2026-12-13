@@ -6,6 +6,22 @@ import sys
 from pathlib import Path
 
 
+def patch_activity_d8_input(android_compile):
+    anonymous_activity = '            (compiled_java_classes_dir.join("MakepadActivity$2.class").to_str().unwrap()),'
+    if android_compile.count(anonymous_activity) != 1:
+        raise ValueError("expected MakepadActivity$2 in the D8 input list")
+
+    additional_classes = (
+        '            (compiled_java_classes_dir.join("MakepadActivity$3.class").to_str().unwrap()),\n'
+        '            (compiled_java_classes_dir.join("MakepadActivity$4.class").to_str().unwrap()),'
+    )
+    return android_compile.replace(
+        anonymous_activity,
+        anonymous_activity + "\n" + additional_classes,
+        1,
+    )
+
+
 def main(makepad_root):
     makepad_root = Path(makepad_root)
     manifest_source = makepad_root / "tools/cargo_makepad/src/android/mod.rs"
@@ -224,14 +240,7 @@ def main(makepad_root):
     if android_compile.count(resource_marker) != 1:
         raise ValueError("expected one Android resource insertion point in cargo-makepad")
     android_compile = android_compile.replace(resource_marker, explicit_resources + resource_marker, 1)
-    anonymous_activity = '            (compiled_java_classes_dir.join("MakepadActivity$2.class").to_str().unwrap()),'
-    if android_compile.count(anonymous_activity) != 1:
-        raise ValueError("expected MakepadActivity$2 in the D8 input list")
-    android_compile = android_compile.replace(
-        anonymous_activity,
-        anonymous_activity + '\n            (compiled_java_classes_dir.join("MakepadActivity$3.class").to_str().unwrap()),',
-        1,
-    )
+    android_compile = patch_activity_d8_input(android_compile)
     android_compile_source.write_text(android_compile, encoding="utf-8")
     print(
         "Hardened the Makepad manifest, EGL/GLES config, NDK r28c, "

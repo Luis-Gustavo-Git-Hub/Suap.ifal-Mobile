@@ -169,6 +169,36 @@ capture_exit_info() {
   adb logcat -b crash -d -v threadtime > "$workspace/artifacts/android-crash-log.txt" 2>&1 || true
 }
 
+read_all_diagnostics() {
+  adb shell 'for directory in /sdcard/Documents/SUAP /sdcard/Android/data/org.ifal.suapmobile.prototype/files/Documents/SUAP; do for file in "$directory"/suap-mobile-diagnostics-*.txt; do if [ -f "$file" ]; then cat "$file"; fi; done; done; true' \
+    | tr -d '\r' \
+    | awk '!seen[$0]++'
+}
+
+capture_diagnostics_snapshot() {
+  local snapshot_path="$workspace/artifacts/suap-mobile-diagnostics.txt"
+  local candidate_path="$workspace/artifacts/.suap-mobile-diagnostics-candidate.txt"
+  if ! read_all_diagnostics > "$candidate_path" 2>/dev/null; then
+    rm -f "$candidate_path"
+    return 0
+  fi
+  if [ ! -s "$candidate_path" ]; then
+    rm -f "$candidate_path"
+    return 0
+  fi
+  local candidate_size current_size
+  candidate_size="$(wc -c < "$candidate_path" | tr -d '[:space:]')"
+  current_size=0
+  if [ -s "$snapshot_path" ]; then
+    current_size="$(wc -c < "$snapshot_path" | tr -d '[:space:]')"
+  fi
+  if [ "$candidate_size" -ge "$current_size" ]; then
+    mv "$candidate_path" "$snapshot_path"
+  else
+    rm -f "$candidate_path"
+  fi
+}
+
 assert_app_foreground() {
   local step="$1"
   local foreground
@@ -176,6 +206,7 @@ assert_app_foreground() {
   if [ -z "$foreground" ]; then
     echo "The app left the foreground $step."
     echo "Recent Android process-exit information:"
+    capture_diagnostics_snapshot
     capture_exit_info
     return 1
   fi
@@ -204,6 +235,62 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
     adb pull /sdcard/suap-makepad.png "$destination" >/dev/null
   }
 
+  set_clipboard_from_sharesheet() {
+    local value="$1"
+    local hierarchy="$workspace/artifacts/suap-makepad-share-sheet.xml"
+    local selected_hierarchy="$workspace/artifacts/suap-makepad-share-sheet-selected.xml"
+    local copy_coordinates
+    local confirm_coordinates
+    adb_shell_retry am start -a android.intent.action.SEND -t text/plain \
+      --es android.intent.extra.TEXT "$value"
+    sleep 2
+    adb_shell_retry uiautomator dump /sdcard/suap-makepad-share-sheet.xml >/dev/null
+    adb pull /sdcard/suap-makepad-share-sheet.xml "$hierarchy" >/dev/null
+    if ! copy_coordinates="$(python3 "$workspace/.github/scripts/find-android-sharesheet-copy.py" \
+      "$hierarchy" 2>&1)"; then
+      echo "$copy_coordinates" >&2
+      cat "$hierarchy" >&2
+      return 1
+    fi
+    read -r copy_x copy_y <<< "$copy_coordinates"
+    adb_input tap "$copy_x" "$copy_y"
+    # On this Android image, Copy to clipboard is an app in the Resolver.
+    # Selecting it only enables the one-time confirmation; it does not copy
+    # text until the user taps "Just once".
+    sleep 1
+    adb_shell_retry uiautomator dump /sdcard/suap-makepad-share-sheet-selected.xml >/dev/null
+    adb pull /sdcard/suap-makepad-share-sheet-selected.xml "$selected_hierarchy" >/dev/null
+    if ! confirm_coordinates="$(python3 "$workspace/.github/scripts/find-android-sharesheet-copy.py" \
+      "$selected_hierarchy" --confirm-once 2>&1)"; then
+      echo "$confirm_coordinates" >&2
+      cat "$selected_hierarchy" >&2
+      return 1
+    fi
+    read -r confirm_x confirm_y <<< "$confirm_coordinates"
+    adb_input tap "$confirm_x" "$confirm_y"
+    sleep 1
+    adb_shell_retry am start -W -n "$resolved_activity" >/dev/null
+    sleep 1
+    assert_app_foreground "after copying synthetic text from Android Sharesheet" || return 1
+  }
+
+  paste_profile_value() {
+    local field_x="$1" field_y="$2" label="$3"
+    local before="$workspace/artifacts/suap-makepad-paste-$label-before.png"
+    local after="$workspace/artifacts/suap-makepad-paste-$label-after.png"
+    local diagnostic_stage="clipboard_paste_requested_${label//-/_}"
+    adb_input tap "$field_x" "$field_y"
+    sleep 1
+    capture_screen "$before"
+    adb_input tap "$paste_button_x" "$field_y"
+    sleep 1
+    assert_app_foreground "after pasting into the $label field" || return 1
+    refresh_diagnostics "$diagnostic_stage"
+    capture_screen "$after"
+    python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+      --check-credential-paste "$before" "$after" "$field_x" "$field_y"
+  }
+
   initial_screen="$workspace/artifacts/suap-makepad-emulator.png"
   initial_rendered=false
   for attempt in $(seq 1 12); do
@@ -218,13 +305,14 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   done
   if [ "$initial_rendered" != true ]; then
     echo "Makepad did not render its initial screen after launch."
+    capture_diagnostics_snapshot
     exit 1
   fi
 
-  diagnostics_path="$(adb shell 'find /sdcard/Documents/SUAP -maxdepth 1 -type f -name "suap-mobile-diagnostics-*.txt" -print 2>/dev/null | sort | tail -n 1' | tr -d '\r')"
+  diagnostics_path="$(adb shell 'for directory in /sdcard/Documents/SUAP /sdcard/Android/data/org.ifal.suapmobile.prototype/files/Documents/SUAP; do find "$directory" -maxdepth 1 -type f -name "suap-mobile-diagnostics-*.txt" -print 2>/dev/null; done | sort | tail -n 1' | tr -d '\r')"
   if [ -z "$diagnostics_path" ]; then
-    echo "The app did not create its diagnostics file in Documents/SUAP."
-    adb shell ls -la /sdcard/Documents/SUAP 2>&1 || true
+    echo "The app did not create a shared or app-private diagnostics file."
+    adb shell ls -la /sdcard/Documents/SUAP /sdcard/Android/data/org.ifal.suapmobile.prototype/files/Documents/SUAP 2>&1 || true
     exit 1
   fi
   echo "App diagnostics file: $diagnostics_path"
@@ -240,10 +328,29 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
     if ! grep -Fq "$marker" <<<"$diagnostics_content"; then
       echo "The diagnostics file is missing the startup marker: $marker"
       cat "$workspace/artifacts/suap-mobile-diagnostics.txt"
+      capture_diagnostics_snapshot
       exit 1
     fi
   done
   echo "Automatic Documents diagnostics passed: Activity, native startup, and surface markers were recorded."
+
+  refresh_diagnostics() {
+    local expected_marker="$1"
+    local attempt
+    for attempt in $(seq 1 5); do
+      diagnostics_content="$(read_all_diagnostics)"
+      if grep -Fq "$expected_marker" <<<"$diagnostics_content"; then
+        capture_diagnostics_snapshot
+        tail -n 32 "$workspace/artifacts/suap-mobile-diagnostics.txt"
+        return 0
+      fi
+      sleep 1
+    done
+    echo "The diagnostics file is missing the expected event: $expected_marker"
+    read_all_diagnostics || true
+    capture_diagnostics_snapshot
+    return 1
+  }
 
   screen_size="$(adb shell wm size | tr -d '\r' | awk -F': ' '/Physical size/ { print $2 }' | tail -n 1)"
   density="$(adb shell wm density | tr -d '\r' | awk -F': ' '/Physical density/ { print $2 }' | tail -n 1)"
@@ -259,11 +366,14 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   tab_y=$((screen_height - (60 * density / 160)))
   # Visit all four content tabs, then return to the dashboard to exercise all
   # five targets and confirm the home tab restores the dashboard.
+  nav_inset=$((10 * density / 160))
+  nav_gap=$((4 * density / 160))
+  nav_button_width=$(((screen_width - 2 * nav_inset - 4 * nav_gap) / 5))
   for tab in 1 2 3 4; do
     assert_app_foreground "before tapping tab $tab" || exit 1
-    tab_x=$(((2 * tab + 1) * screen_width / 10))
+    tab_x=$((nav_inset + tab * (nav_button_width + nav_gap) + nav_button_width / 2))
     adb_input tap "$tab_x" "$tab_y"
-    sleep 1
+    sleep 2
     assert_app_foreground "after tapping tab $tab" || exit 1
     capture_screen "$workspace/artifacts/suap-makepad-tab-$tab.png"
   done
@@ -275,7 +385,9 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   # Makepad 1.0 ScrollYView consumes Scroll events, but the Android backend
   # sends direct touch updates. The Profile page is longer than the viewport;
   # verify a real swipe moves its content.
-  scroll_x=$((screen_width / 2))
+  # Keep gestures in the left gutter so ending a scroll on a credential
+  # control does not focus it and reopen Android's keyboard.
+  scroll_x=$((screen_width / 50))
   scroll_start_y=$((screen_height * 4 / 5))
   scroll_end_y=$((screen_height * 2 / 5))
   profile_scrolled_screen="$workspace/artifacts/suap-makepad-profile-scrolled.png"
@@ -298,8 +410,13 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
     echo "$scroll_validation_error" >&2
     exit 1
   fi
-  adb_input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
-  sleep 1
+  # One reverse gesture may not restore the top when the Profile has a long
+  # content stack. Repeat it so the header privacy action is actually visible
+  # before tapping the fixed header coordinate.
+  for attempt in $(seq 1 3); do
+    adb_input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
+    sleep 1
+  done
   capture_screen "$workspace/artifacts/suap-makepad-tab-4.png"
   adb_input tap "$privacy_x" "$privacy_y"
   sleep 1
@@ -402,40 +519,190 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   capture_screen "$verification_screen"
   python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
     --check-login-webview "$verification_screen"
+  refresh_diagnostics 'SUAP_AUTH: stage=webview_open mode=manual'
+  echo "Automatic Documents diagnostics include the SUAP WebView login attempt."
   close_x=$((screen_width * 88 / 100))
   close_y=$((52 * density / 160))
   adb_input tap "$close_x" "$close_y"
   sleep 1
   assert_app_foreground "after closing SUAP login WebView" || exit 1
+  refresh_diagnostics 'SUAP_AUTH: stage=webview_destroyed'
+  echo "Automatic Documents diagnostics include the SUAP WebView teardown."
+  # Returning from the native WebView can restore the previously focused
+  # credential input and reopen Android's IME. Clear it before swiping to the
+  # separate SIGAA controls, otherwise gestures land on keyboard keys instead
+  # of scrolling the Profile.
+  adb_input keyevent 4
+  sleep 1
+  assert_app_foreground "after dismissing the Profile keyboard" || exit 1
 
-  # Return to the form before entering the synthetic local-storage values.
+  # Open SIGAA only after the SUAP WebView's delayed teardown completed. There
+  # are no saved SIGAA credentials yet, so this opens its official login page
+  # without filling or submitting a form. This catches regressions when the
+  # app starts a second WebView in the same process.
+  sigaa_action_found=false
+  sigaa_action_error=""
+  sigaa_profile_screen="$workspace/artifacts/suap-makepad-profile-sigaa.png"
+  for attempt in $(seq 1 12); do
+    capture_screen "$sigaa_profile_screen"
+    if [ "$attempt" -ge 8 ]; then
+      if sigaa_action_controls="$(python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+        --find-profile-sigaa-login "$sigaa_profile_screen" 2>&1)"; then
+        sigaa_action_found=true
+        break
+      fi
+      sigaa_action_error="$sigaa_action_controls"
+    fi
+    if [ "$attempt" -lt 12 ]; then
+      adb_input swipe "$scroll_x" "$scroll_start_y" "$scroll_x" "$scroll_end_y" 600
+      sleep 1
+      assert_app_foreground "while scrolling to the SIGAA Profile action" || exit 1
+    fi
+  done
+  if [ "$sigaa_action_found" != true ]; then
+    echo "$sigaa_action_error" >&2
+    echo "The official SIGAA action remained outside the visible Profile area after twelve swipes." >&2
+    exit 1
+  fi
+  read -r sigaa_login_x sigaa_login_y <<< "$sigaa_action_controls"
+  adb_input tap "$sigaa_login_x" "$sigaa_login_y"
+  sleep 2
+  sigaa_webview_screen="$workspace/artifacts/suap-makepad-sigaa-login-webview.png"
+  capture_screen "$sigaa_webview_screen"
+  python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+    --check-sigaa-login-webview "$sigaa_webview_screen"
+  refresh_diagnostics 'SUAP_AUTH: stage=sigaa_webview_open mode=login credentials=absent'
+  sigaa_close_x=$((screen_width * 88 / 100))
+  adb_input tap "$sigaa_close_x" "$close_y"
+  sleep 1
+  assert_app_foreground "after closing SIGAA login WebView" || exit 1
+  refresh_diagnostics 'SUAP_AUTH: stage=sigaa_webview_destroyed'
+
+  # Save synthetic SIGAA credentials locally and verify the UI changes without
+  # submitting them to the official portal. This exercises the SIGAA-specific
+  # Keystore alias and vault, independently from the SUAP test below.
+  sigaa_credentials_found=false
+  sigaa_credentials_error=""
+  for attempt in $(seq 1 12); do
+    capture_screen "$sigaa_profile_screen"
+    if sigaa_credential_controls="$(python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+      --find-profile-sigaa-credential-controls "$sigaa_profile_screen" 2>&1)"; then
+      sigaa_credentials_found=true
+      break
+    fi
+    sigaa_credentials_error="$sigaa_credential_controls"
+    if [ "$attempt" -lt 12 ]; then
+      # The SIGAA login action is below the credential fields. Returning from
+      # its WebView can leave the Profile scrolled past the top of the form, so
+      # move back toward the username and password instead of farther down.
+      adb_input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
+      sleep 1
+      assert_app_foreground "while scrolling to SIGAA credentials" || exit 1
+    fi
+  done
+  if [ "$sigaa_credentials_found" != true ]; then
+    echo "$sigaa_credentials_error" >&2
+    echo "SIGAA credential fields remained outside the visible Profile area after twelve swipes." >&2
+    exit 1
+  fi
+  read -r sigaa_username_x sigaa_username_y sigaa_password_x sigaa_password_y sigaa_save_x sigaa_save_y \
+    <<< "$sigaa_credential_controls"
+  sigaa_credentials_before="$workspace/artifacts/suap-makepad-profile-sigaa-credentials.png"
+  capture_screen "$sigaa_credentials_before"
+  paste_button_x=$((screen_width * 84 / 100))
+  set_clipboard_from_sharesheet "ciPasteAllCredentialFields"
+  paste_profile_value "$sigaa_username_x" "$sigaa_username_y" "sigaa-username"
+  paste_profile_value "$sigaa_password_x" "$sigaa_password_y" "sigaa-password"
+  adb_input tap "$sigaa_password_x" "$sigaa_password_y"
+  adb_input keyevent KEYCODE_BACK
+  sleep 1
+  sigaa_credentials_after_keyboard="$workspace/artifacts/suap-makepad-profile-sigaa-after-keyboard.png"
+  capture_screen "$sigaa_credentials_after_keyboard"
+  sigaa_save_found=false
+  if refreshed_sigaa_controls="$(python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+    --find-profile-sigaa-save-button "$sigaa_credentials_after_keyboard" 2>&1)"; then
+    sigaa_save_found=true
+  fi
+  for attempt in $(seq 1 3); do
+    if [ "$sigaa_save_found" = true ]; then
+      break
+    fi
+    adb_input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
+    sleep 1
+    assert_app_foreground "while returning to the SIGAA save button" || exit 1
+    capture_screen "$sigaa_credentials_after_keyboard"
+    if refreshed_sigaa_controls="$(python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+      --find-profile-sigaa-save-button "$sigaa_credentials_after_keyboard" 2>&1)"; then
+      sigaa_save_found=true
+    fi
+  done
+  if [ "$sigaa_save_found" != true ]; then
+    echo "$refreshed_sigaa_controls" >&2
+    echo "The SIGAA save button was not visible after entering credentials." >&2
+    exit 1
+  fi
+  # Opening the keyboard can resize and scroll the Profile, so use the current
+  # screenshot for the save-button coordinates instead of reusing stale ones.
+  read -r sigaa_save_x sigaa_save_y <<< "$refreshed_sigaa_controls"
+  adb_input tap "$sigaa_save_x" "$sigaa_save_y"
+  sleep 2
+  assert_app_foreground "after saving local SIGAA credentials" || exit 1
+  sigaa_credentials_saved_screen="$workspace/artifacts/suap-makepad-profile-sigaa-credentials-saved.png"
+  capture_screen "$sigaa_credentials_saved_screen"
+  sigaa_saved_form_visible=false
+  for attempt in $(seq 1 3); do
+    if python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+      --find-profile-sigaa-save-button "$sigaa_credentials_saved_screen"; then
+      sigaa_saved_form_visible=true
+      break
+    fi
+    adb_input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
+    sleep 1
+    assert_app_foreground "while restoring the saved SIGAA credential form" || exit 1
+    capture_screen "$sigaa_credentials_saved_screen"
+  done
+  if [ "$sigaa_saved_form_visible" != true ]; then
+    echo "Saving SIGAA credentials did not return to the visible Profile form." >&2
+    exit 1
+  fi
+  python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
+    --check-sigaa-credentials-saved "$sigaa_credentials_before" "$sigaa_credentials_saved_screen"
+
+  # The SIGAA form is lower in the Profile than the SUAP form. Reset the live
+  # scroll position toward the top, then locate the SUAP controls from fresh
+  # screenshots instead of reusing coordinates captured before opening either
+  # login page.
+  for reset_attempt in $(seq 1 12); do
+    adb_input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
+    sleep 1
+    assert_app_foreground "while returning to the top of Profile before SUAP paste" || exit 1
+  done
+
   credential_controls_found=false
   credential_control_error=""
-  for attempt in $(seq 1 3); do
+  for attempt in $(seq 1 4); do
+    adb_input swipe "$scroll_x" "$scroll_start_y" "$scroll_x" "$scroll_end_y" 600
+    sleep 1
+    assert_app_foreground "while locating the SUAP credential form" || exit 1
+    capture_screen "$profile_credentials_screen"
     if credential_controls="$(python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
       --find-profile-credential-controls "$profile_credentials_screen" 2>&1)"; then
       credential_controls_found=true
       break
     fi
     credential_control_error="$credential_controls"
-    if [ "$attempt" -lt 3 ]; then
-      adb_input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
-      sleep 1
-      assert_app_foreground "while returning to Profile credentials" || exit 1
-      capture_screen "$profile_credentials_screen"
-    fi
   done
   if [ "$credential_controls_found" != true ]; then
     echo "$credential_control_error" >&2
-    echo "Profile credential controls did not return to view after closing the official portal." >&2
+    echo "SUAP credential controls were not visible after scrolling back to their form." >&2
     exit 1
   fi
   read -r username_x username_y password_x password_y save_x save_y <<< "$credential_controls"
   echo "Detected Profile credential controls at y=$username_y,$password_y,$save_y."
-  adb_input tap "$username_x" "$username_y"
-  adb_input text "123456"
+  paste_button_x=$((screen_width * 84 / 100))
+  paste_profile_value "$username_x" "$username_y" "suap-username"
+  paste_profile_value "$password_x" "$password_y" "suap-password"
   adb_input tap "$password_x" "$password_y"
-  adb_input text "ciFakeSUAPPassword"
   adb_input keyevent KEYCODE_BACK
   sleep 1
   adb_input tap "$save_x" "$save_y"
@@ -458,6 +725,7 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
   capture_screen "$profile_credentials_restored_screen"
   python3 "$workspace/.github/scripts/validate-makepad-screenshots.py" \
     --check-profile-credentials-saved "$profile_entry_screen" "$profile_credentials_restored_screen"
+  capture_diagnostics_snapshot
   adb shell pm clear "$app_id" >/dev/null
 
   kill "$logcat_pid" 2>/dev/null || true
@@ -480,6 +748,7 @@ adb shell getprop ro.product.cpu.abilist || true
 echo "Recent process exit info:"
 adb shell dumpsys activity exit-info "$app_id" > "$workspace/artifacts/android-exit-info.txt" 2>&1 || true
 tail -n 80 "$workspace/artifacts/android-exit-info.txt" || true
+capture_diagnostics_snapshot
 echo "Capturing Android logs before collecting root-only tombstones."
 kill "$logcat_pid" 2>/dev/null || true
 wait "$logcat_pid" 2>/dev/null || true
