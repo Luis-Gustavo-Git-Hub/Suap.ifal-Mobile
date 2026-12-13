@@ -427,8 +427,13 @@ if [ -n "${resumed_activity:-}" ] || [ -n "${focused_window:-}" ]; then
     echo "$scroll_validation_error" >&2
     exit 1
   fi
-  adb_input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
-  sleep 1
+  # One reverse gesture may not restore the top when the Profile has a long
+  # content stack. Repeat it so the header privacy action is actually visible
+  # before tapping the fixed header coordinate.
+  for attempt in $(seq 1 3); do
+    adb_input swipe "$scroll_x" "$scroll_end_y" "$scroll_x" "$scroll_start_y" 600
+    sleep 1
+  done
   capture_screen "$workspace/artifacts/suap-makepad-tab-4.png"
   adb_input tap "$privacy_x" "$privacy_y"
   sleep 1
