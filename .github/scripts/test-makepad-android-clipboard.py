@@ -54,13 +54,13 @@ class AndroidClipboardPatchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "confirmation was not found"):
             SHARESHEET.confirm_once_coordinates('<hierarchy><node text="Share"/></hierarchy>')
 
-    def test_emulator_smoke_falls_back_when_resolver_hides_clipboard_target(self):
+    def test_emulator_smoke_copies_one_synthetic_value_for_all_four_fields(self):
         smoke = Path(__file__).with_name("makepad-android-smoke.sh").read_text(
             encoding="utf-8"
         )
-        self.assertIn("Resolver omitted its Copy target", smoke)
-        self.assertIn("com.google.android.apps.docs.drive.clipboard.SendTextToClipboardActivity", smoke)
-        self.assertIn("android.intent.extra.TEXT \"$value\"", smoke)
+        self.assertEqual(smoke.count('set_clipboard_from_sharesheet "'), 1)
+        self.assertIn('set_clipboard_from_sharesheet "ciPasteAllCredentialFields"', smoke)
+        self.assertEqual(smoke.count("paste_profile_value \"$"), 4)
 
     def test_profile_has_explicit_paste_actions_for_each_credential_field(self):
         main_rs = SCRIPT.parents[2] / "rust/mobile-app/src/main.rs"
