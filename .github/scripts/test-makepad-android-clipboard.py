@@ -19,6 +19,13 @@ SPEC = importlib.util.spec_from_file_location("makepad_android_clipboard_patch",
 PATCH = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PATCH)
 
+VALIDATOR_SCRIPT = Path(__file__).with_name("validate-makepad-screenshots.py")
+VALIDATOR_SPEC = importlib.util.spec_from_file_location(
+    "makepad_screenshot_checks", VALIDATOR_SCRIPT
+)
+VALIDATOR = importlib.util.module_from_spec(VALIDATOR_SPEC)
+VALIDATOR_SPEC.loader.exec_module(VALIDATOR)
+
 
 class AndroidClipboardPatchTests(unittest.TestCase):
     def test_sharesheet_copy_button_bounds_are_resolved(self):
@@ -165,8 +172,34 @@ class AndroidClipboardPatchTests(unittest.TestCase):
         self.assertIn("clipboard_paste text_available chars=", android)
         self.assertIn("clipboard_paste empty", android)
         self.assertIn("clipboard_paste unavailable", android)
+        self.assertIn("for character in input.chars()", android)
+        self.assertIn("input: character.to_string()", android)
+        self.assertIn("text_input_dispatched chars={}", android)
         self.assertIn("Hit::FingerLongPress(_) =>", text_input)
         self.assertIn("cx.paste_from_clipboard();", text_input)
+
+    def test_credential_paste_check_rejects_a_single_character_prefix(self):
+        width, height, channels = 1080, 48, 3
+        before = bytes([255] * (width * height * channels))
+
+        def after_with_glyph_span(span):
+            after = bytearray(before)
+            for y in range(20, 28):
+                for x in range(100, 100 + span):
+                    offset = (y * width + x) * channels
+                    after[offset : offset + channels] = b"\x00\x00\x00"
+            return bytes(after)
+
+        minimum_span = VALIDATOR.credential_paste_minimum_span(width)
+        one_character_span = VALIDATOR.credential_paste_changed_span(
+            width, height, channels, before, after_with_glyph_span(12), 400, 24
+        )
+        whole_string_span = VALIDATOR.credential_paste_changed_span(
+            width, height, channels, before, after_with_glyph_span(180), 400, 24
+        )
+
+        self.assertLess(one_character_span, minimum_span)
+        self.assertGreaterEqual(whole_string_span, minimum_span)
 
 
 if __name__ == "__main__":

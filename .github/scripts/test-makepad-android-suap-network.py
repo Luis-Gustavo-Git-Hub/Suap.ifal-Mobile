@@ -319,6 +319,36 @@ class AndroidAdapterPatchTests(unittest.TestCase):
         self.assertNotIn("start_pending_profile_login(cx)", save_response)
         self.assertIn("self.profile_scroll_pending = false;", save_response)
 
+    def test_suap_save_response_hides_keyboard_and_explains_cleared_password(self):
+        source = (ROOT / "rust/mobile-app/src/main.rs").read_text(encoding="utf-8")
+        save_response = source.split(
+            "request_id == LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID)", 1
+        )[1].split(
+            "else if request_id == LiveId(SUAP_CREDENTIAL_LOAD_REQUEST_ID)", 1
+        )[0]
+        normalized_response = " ".join(save_response.split())
+        self.assertIn("cx.hide_text_ime();", normalized_response)
+        self.assertIn("cx.set_key_focus(Area::Empty);", normalized_response)
+        self.assertIn(
+            "Senha salva com proteção do Android; campo limpo por segurança.",
+            normalized_response,
+        )
+        self.assertIn(
+            "Deslize para cima para continuar abaixo e conectar ao SUAP.",
+            normalized_response,
+        )
+        self.assertIn("self.login_password.clear();", normalized_response)
+        self.assertIn("self.ui.widget(id!(profile_page)).redraw(cx);", normalized_response)
+        self.assertIn("cx.redraw_all();", normalized_response)
+        self.assertLess(
+            normalized_response.index("cx.hide_text_ime();"),
+            normalized_response.index("self.login_password.clear();"),
+        )
+        self.assertLess(
+            normalized_response.index("cx.set_key_focus(Area::Empty);"),
+            normalized_response.index("self.login_password.clear();"),
+        )
+
     def test_credentials_are_keystore_encrypted_and_local_only(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

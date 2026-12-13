@@ -119,12 +119,16 @@ def patch_android_runtime(path):
         match unsafe { android_jni::to_java_get_clipboard_text() } {
             Some(input) if !input.is_empty() => {
                 crate::log!("SUAP_DIAGNOSTIC: clipboard_paste text_available chars={}", input.chars().count());
-                self.call_event_handler(&Event::TextInput(TextInputEvent {
-                    input,
-                    replace_last: false,
-                    was_paste: true,
-                }));
-                crate::log!("SUAP_DIAGNOSTIC: clipboard_paste text_input_dispatched");
+                let mut dispatched = 0;
+                for character in input.chars() {
+                    self.call_event_handler(&Event::TextInput(TextInputEvent {
+                        input: character.to_string(),
+                        replace_last: false,
+                        was_paste: true,
+                    }));
+                    dispatched += 1;
+                }
+                crate::log!("SUAP_DIAGNOSTIC: clipboard_paste text_input_dispatched chars={}", dispatched);
             }
             Some(_) => crate::log!("SUAP_DIAGNOSTIC: clipboard_paste empty"),
             None => crate::log!("SUAP_DIAGNOSTIC: clipboard_paste unavailable"),

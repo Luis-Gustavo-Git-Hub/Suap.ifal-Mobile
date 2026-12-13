@@ -4637,6 +4637,10 @@ impl App {
         } else if request_id == LiveId(SUAP_CREDENTIAL_SAVE_REQUEST_ID) {
             self.credential_save_pending = false;
             self.profile_scroll_pending = false;
+            // Release the active field before clearing it; an open Android IME
+            // can consume the next Profile swipe instead of scrolling the page.
+            cx.hide_text_ime();
+            cx.set_key_focus(Area::Empty);
             if response.status_code == 200 {
                 self.record_suap_diagnostic(cx, "credential_save_succeeded");
                 self.credentials_saved = true;
@@ -4652,7 +4656,7 @@ impl App {
                 self.refresh_profile(cx);
                 self.set_profile_status(
                     cx,
-                    "Credenciais salvas com segurança. Role para baixo para conectar ao SUAP.",
+                    "Senha salva com proteção do Android; campo limpo por segurança. Deslize para cima para continuar abaixo e conectar ao SUAP.",
                 );
             } else {
                 self.record_suap_diagnostic(cx, "credential_save_failed");
@@ -4666,6 +4670,8 @@ impl App {
                     "Não foi possível salvar as credenciais com segurança.",
                 );
             }
+            self.ui.widget(id!(profile_page)).redraw(cx);
+            cx.redraw_all();
         } else if request_id == LiveId(SUAP_CREDENTIAL_LOAD_REQUEST_ID) {
             self.credential_load_pending = false;
             if response.status_code != 200 {

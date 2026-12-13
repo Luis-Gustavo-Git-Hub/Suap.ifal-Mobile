@@ -454,6 +454,31 @@ def credential_paste_changed_pixels(width, height, channels, before_pixels, afte
     return changed
 
 
+def credential_paste_changed_span(
+    width, height, channels, before_pixels, after_pixels, center_x, center_y
+):
+    x_start = max(0, width // 20)
+    x_end = min(width, width * 4 // 5)
+    y_radius = max(12, height // 100)
+    y_start = max(0, center_y - y_radius)
+    y_end = min(height, center_y + y_radius + 1)
+    changed_columns = []
+    for x in range(x_start, x_end):
+        if any(
+            before_pixels[(y * width + x) * channels : (y * width + x) * channels + 3]
+            != after_pixels[(y * width + x) * channels : (y * width + x) * channels + 3]
+            for y in range(y_start, y_end)
+        ):
+            changed_columns.append(x)
+    if not changed_columns:
+        return 0
+    return changed_columns[-1] - changed_columns[0] + 1
+
+
+def credential_paste_minimum_span(width):
+    return max(40, width // 30)
+
+
 def check_credential_paste(before_path, after_path, center_x, center_y):
     before = read_png(before_path)
     after = read_png(after_path)
@@ -463,12 +488,20 @@ def check_credential_paste(before_path, after_path, center_x, center_y):
         after[0], after[1], after[2], before[3], after[3], center_x, center_y
     )
     minimum_changed = max(100, after[0] * after[1] // 50_000)
-    if changed < minimum_changed:
+    changed_span = credential_paste_changed_span(
+        after[0], after[1], after[2], before[3], after[3], center_x, center_y
+    )
+    minimum_span = credential_paste_minimum_span(after[0])
+    if changed < minimum_changed or changed_span < minimum_span:
         raise ValueError(
-            "clipboard text did not appear in the selected credential field "
-            f"({changed} changed pixels; expected at least {minimum_changed})"
+            "complete clipboard text did not appear in the selected credential field "
+            f"({changed} changed pixels, {changed_span}px span; expected at least "
+            f"{minimum_changed} pixels and {minimum_span}px span)"
         )
-    print(f"Clipboard paste changed the selected credential field ({changed} pixels).")
+    print(
+        "Clipboard paste changed the selected credential field "
+        f"({changed} pixels, {changed_span}px span)."
+    )
 
 
 def check_profile_privacy(before_path, after_path):
